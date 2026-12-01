@@ -43,6 +43,8 @@ feature list and behavior changes.
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
   Archived conversations restore at a clean prompt with a resume hint.
   Sleeping agents show their last chat message's age, fading from green to gray.
+  New Claude Code tabs open directly into a fresh conversation even when
+  Claude's agent view is set as the default.
 - **Phone access and notifications:** a paired Tailscale phone app with
   conversation history, terminal control, agent management, launch profiles,
   archives, and web push. macOS alerts show conversation titles and previews

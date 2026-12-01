@@ -114,6 +114,7 @@ Application changes added during development.
 - Home Screen support includes a local app icon, an OLED black setting, and integrated web push for completion and permission requests. Permission notifications open the conversation needing attention.
 - Phone controls also include agent management, saved launch profiles, slash commands, conversation archives, and local build updates.
 - macOS notifications show the conversation and latest response or permission request; clicking focuses the originating conversation. The bundled notification helper preserves this behavior across the upstream multi-machine viewer.
+- Fresh Claude Code launches from Corgi pass `--session-id` so new tabs open directly into an interactive conversation rather than Claude Code's agent view when `defaultToAgentsView` is enabled, preserving pane hooks, titles, and notification previews.
 - Phone background services restart automatically when their daemon transport becomes incompatible, retaining paired devices and Tailscale routes.
 
 

@@ -69,3 +69,46 @@ test("plans read as Claude's tier refines its kind", () => {
   ])
     expect(claude.plan(kind, tier).text()).toBe(label);
 });
+
+test("fresh Claude launches pass a session ID so Corgi opens a conversation directly instead of agent view", async () => {
+  const fixed = () => "11111111-2222-4333-8444-555555555555";
+  for (const args of [
+    [],
+    ["--dangerously-skip-permissions"],
+    ["--model", "opus", "--effort", "high"],
+    ["--model=sonnet", "--verbose", "--brief"],
+    ["--debug"],
+    ["--debug", "hooks"],
+    ["--add-dir", "/tmp/a", "/tmp/b", "--settings", "s.json"],
+  ]) {
+    expect(claude.prepareArgs(args, fixed)).toEqual([...args, "--session-id", fixed()]);
+  }
+  const prepared = await claude.adapter.launch.prepare!([], "claude");
+  expect(prepared.args[0]).toBe("--session-id");
+  expect(prepared.args[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+
+  for (const args of [
+    ["--resume", "s1"],
+    ["--resume=s1"],
+    ["-r", "s1"],
+    ["--continue"],
+    ["-c"],
+    ["--session-id", "s1"],
+    ["--resume", "s1", "--fork-session", "--session-id", "s2"],
+    ["attach", "19e909c5"],
+    ["agents"],
+    ["--debug", "agents"],
+    ["--settings", "s.json", "agents"],
+    ["auth", "status"],
+    ["--print", "hello"],
+    ["-p", "hello"],
+    ["--bg"],
+    ["--cloud"],
+    ["--desktop"],
+    ["--help"],
+    ["--version"],
+    ["explain this repo"],
+  ]) {
+    expect(claude.prepareArgs(args, fixed)).toEqual(args);
+  }
+});

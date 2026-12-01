@@ -48,6 +48,109 @@ export const events = [
 const settings = (account: string) =>
   new hooksFile.File("claude", dir(account), "settings.json", events, account ? configDir() : null);
 const hooks = new Hooks();
+const nonConversationFlags = new Set([
+  "--session-id",
+  "--resume",
+  "-r",
+  "--continue",
+  "-c",
+  "--fork-session",
+  "--from-pr",
+  "--teleport",
+  "--print",
+  "-p",
+  "--bg",
+  "--background",
+  "--routine",
+  "--cloud",
+  "--remote",
+  "--environment",
+  "--remote-control",
+  "--desktop",
+  "--tmux",
+  "--agents-view-if-allowed",
+  "--init-only",
+  "--spawn",
+  "--capacity",
+  "--create-session-in-dir",
+  "--allow-unattended-tool-calls",
+  "--handle-uri",
+  "--session-tunnel",
+  "--help",
+  "-h",
+  "--version",
+  "-v",
+  "-V",
+]);
+const optionalValueFlags = new Set(["-d", "--debug", "--prompt-suggestions", "-w", "--worktree"]);
+const variadicFlags = new Set([
+  "--add-dir",
+  "--allowedTools",
+  "--allowed-tools",
+  "--betas",
+  "--disallowedTools",
+  "--disallowed-tools",
+  "--file",
+  "--mcp-config",
+  "--tools",
+]);
+const standaloneFlags = new Set([...keeping.flags, "--loading", "--working"]);
+const subcommands = new Set([
+  "agents",
+  "attach",
+  "auth",
+  "auto-mode",
+  "bridge",
+  "daemon",
+  "doctor",
+  "forward-home-settings",
+  "gateway",
+  "import",
+  "install",
+  "kill",
+  "login",
+  "logout",
+  "logs",
+  "mcp",
+  "plugin",
+  "plugins",
+  "purge",
+  "rc",
+  "remote",
+  "remote-control",
+  "respawn",
+  "rm",
+  "self-hosted-agent-proxy",
+  "self-hosted-runner",
+  "setup-token",
+  "stop",
+  "sync",
+  "ultrareview",
+  "update",
+  "upgrade",
+]);
+/** Corgi owns the session list, so fresh interactive launches name a new
+ * session instead of opening Claude Code's agent view. */
+export function prepareArgs(args: string[], id: () => string = randomUUID): string[] {
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (!word.startsWith("-") || word === "-" || word === "--") return args;
+    const name = word.split("=", 1)[0];
+    if (nonConversationFlags.has(name)) return args;
+    if (word.includes("=")) continue;
+    if (optionalValueFlags.has(name)) {
+      if (args[i + 1] !== undefined && !args[i + 1].startsWith("-") && !subcommands.has(args[i + 1])) i++;
+      continue;
+    }
+    if (!standaloneFlags.has(name)) {
+      if (i + 1 >= args.length || args[i + 1] === "--") return args;
+      i++;
+      if (variadicFlags.has(name))
+        while (args[i + 1] !== undefined && !args[i + 1].startsWith("-") && !subcommands.has(args[i + 1])) i++;
+    }
+  }
+  return [...args, "--session-id", id()];
+}
 export const adapter: Adapter = {
   ...info,
   caps,
@@ -82,6 +185,7 @@ export const adapter: Adapter = {
   unnest,
   launch: {
     options: (args, model, value) => effort.apply("--effort", model ? commandLine.withoutModel(args) : args, value),
+    prepare: async args => ({ args: prepareArgs(args) }),
     start: s => [
       ...(s.permissions === "bypass" ? [vocabulary.yolo] : []),
       ...(s.model ? ["--model", s.model] : []),
