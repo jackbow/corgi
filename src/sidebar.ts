@@ -1548,7 +1548,7 @@ export class View {
     }
     v.drawAgents(w, entries, now_ms);
     if (v.drop_y !== null && v.drop_y === v.middle() + 1) {
-      w.write(w.cup(v.drop_y + 1, 2) + fg("accent") + "━".repeat(Math.max(0, v.width - 3)) + "\x1b[0m");
+      w.write(w.cup(v.drop_y + 1, 2) + fg("strong") + "━".repeat(Math.max(0, v.width - 3)) + "\x1b[0m");
     }
   }
   /** The focused list's box: the lists' view draws its right edge and the
@@ -2053,7 +2053,7 @@ export class View {
     const gilded = e.starred && !grouped;
     const dropping = v.drop_y === y + 1;
     const line = dropping
-      ? "\x1b[4m" + palette.underline("accent")
+      ? "\x1b[4m" + palette.underline("strong")
       : ghost
         ? ghost_underline
         : dotted
@@ -2189,7 +2189,7 @@ export class View {
   private drawSubgroupBottom(w: Writer, y: number): void {
     w.write(
       w.cup(y + 1, 1) +
-        new Style({ fg: this.drop_y === y ? "accent" : "line", bg: "surface" }).sgr() +
+        new Style({ fg: this.drop_y === y ? "strong" : "line", bg: "surface" }).sgr() +
         "╰" +
         "─".repeat(Math.max(0, this.width - 3)) +
         "╯\x1b[0m",

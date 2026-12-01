@@ -44,7 +44,7 @@ feature list and behavior changes.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
   Drag conversations or group headers using stationary drop highlights:
-  separators move, conversation names group, and release snaps into place.
+  white separators move, conversation names group, and release snaps into place.
   Named subgroups use rounded boxes with instant folding.
   Terminal splits reuse their source's group. Group timestamps follow the newest
   child message. The CLI manages groups and launches helpers into them.
