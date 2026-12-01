@@ -234,6 +234,7 @@ export interface Subagents {
 export interface Entry<T = Target, Workspace = viewerRef.Workspace> {
   /** The named subgroup whose rail this child follows. */
   subgroup?: number;
+  subgroup_end?: boolean;
   /** Latest chat message in Unix ms; 0 when unavailable. */
   last_message_at: number;
   pull_requests: Mention[];
@@ -1061,6 +1062,7 @@ export class View {
     const content = isHeading(e.target) ? 1 + Number(e.group.gap === true) : 2;
     return (
       content +
+      Number(e.subgroup_end === true || (isSubgroup(e.target) && (e.group.folded || e.group.agents === 0))) +
       (e.worktree?.ghost ? Number(isHeading(e.target) && "worktree" in e.target) + Number(e.worktree.end === true) : 0)
     );
   }
@@ -2023,7 +2025,7 @@ export class View {
       w.write(`${w.cup(y + row + 1, x + 1)}\x1b[0m${row_bg}`);
       w.splat(" ", v.width - 1);
     }
-    if (grouped) {
+    if (grouped && e.subgroup === undefined) {
       // The guide sits in the margin column, so agent text keeps its columns.
       // Beside the selected agent it turns heavy and accented, without a gap,
       // and spans both rows even at the end of a group.
@@ -2173,11 +2175,48 @@ export class View {
       const below = y + 1 < v.drawEnd(v.badge("below"));
       v.drawMessage(w, rename.message, below ? y + 1 : y - 1, below ? row_bg : bg("bg"));
     }
+    if (e.subgroup !== undefined) {
+      for (let row = 0; row < rows; row++)
+        w.write(`${w.cup(y + row + 1, x + 1)}\x1b[0m${row_bg}${fg("line")}│${w.cup(y + row + 1, x + v.width - 1)}│`);
+      if (e.subgroup_end) v.drawSubgroupBottom(w, y + rows);
+    }
+  }
+  private drawSubgroupBottom(w: Writer, y: number): void {
+    w.write(
+      w.cup(y + 1, 1) +
+        new Style({ fg: "line", bg: "surface" }).sgr() +
+        "╰" +
+        "─".repeat(Math.max(0, this.width - 3)) +
+        "╯\x1b[0m",
+    );
+  }
+  private drawSubgroup(w: Writer, e: Entry, y: number, now_ms: number): void {
+    const width = this.width - 1;
+    const ink = (text: string, token: palette.Token, bold = false) =>
+      new Style({ fg: token, bg: e.focused ? "selected" : "surface", bold }).sgr() + text;
+    const age = messageAge(e.last_message_at, now_ms)?.text ?? "";
+    const age_room = Math.min(displayWidth(age), Math.max(0, width - 12));
+    const label = ellipsis(
+      ` ${e.group.folded ? "▸" : "▾"} ${e.name} `,
+      Math.max(0, width - 4 - age_room - Number(age_room > 0)),
+    );
+    const timestamp = age_room > 0 ? ellipsis(age, age_room) + " " : "";
+    w.write(
+      w.cup(y + 1, 1) +
+        ink("╭─", "line") +
+        ink(label, "strong", true) +
+        ink("─".repeat(Math.max(0, width - 3 - displayWidth(label) - displayWidth(timestamp))), "line") +
+        ink(timestamp, "muted") +
+        ink("╮", "line") +
+        "\x1b[0m",
+    );
+    if (e.group.folded || e.group.agents === 0) this.drawSubgroupBottom(w, y + 1);
   }
   /** A workspace or worktree group's header. A worktree's under a workspace
    * branches off the workspace's rail with `lead`; a ghost's leaves that
    * column to the outline. `stuck` marks the lowest pinned header. */
   drawHeader(w: Writer, e: Entry, y: number, lead: string, stuck: boolean, now_ms = Date.now()): void {
+    if (isSubgroup(e.target)) return this.drawSubgroup(w, e, y, now_ms);
     const v = this;
     const g = e.group;
     const row_bg = e.focused ? selected_bg : bg("bg");
@@ -2189,14 +2228,11 @@ export class View {
     w.write(w.cup(y + 1, arrow_x + 1) + fg("muted") + (g.folded ? "▸" : "▾"));
     // Its agents by state, as the worktree overview counts them.
     const bars = histogram(g);
-    const age =
-      isSubgroup(e.target) && e.last_message_at > 0 ? (messageAge(e.last_message_at, now_ms)?.text ?? "") : "";
-    const status_width = age ? displayWidth(age) : bars.reduce((n, [text]) => n + displayWidth(text), 0);
+    const status_width = bars.reduce((n, [text]) => n + displayWidth(text), 0);
     const status_x = sat(v.width, status_width > 0 ? status_width + 2 : 1);
     if (status_width > 0) {
       w.write(w.cup(y + 1, status_x + 1));
-      if (age) w.write(fg("muted") + age);
-      else for (const [text, token, bold] of bars) w.write((bold ? "\x1b[1m" : "\x1b[22m") + fg(token) + text);
+      for (const [text, token, bold] of bars) w.write((bold ? "\x1b[1m" : "\x1b[22m") + fg(token) + text);
       w.write("\x1b[22m");
     }
     let name_x = arrow_x + 2;

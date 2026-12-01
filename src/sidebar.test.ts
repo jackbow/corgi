@@ -2453,3 +2453,59 @@ test("a name longer than the field shows its tail, and the caret follows it", ()
   const scrolled = View.init(100, 30, true, 3, 20).withWorkspaces(3, 0).withEntries(agents(20));
   expect(caret(scrolled.withRename(renaming(viewerRef.pane(0, 1), "gone")))).toBe("");
 });
+
+test("subgroups render rounded boxes with a labeled timestamp border and enclosed children", () => {
+  const workspace = viewerRef.workspace(0, 1),
+    now = 1_800_000_000_000,
+    header = entry({
+      target: { subgroup: 1, workspace },
+      name: "Feature",
+      last_message_at: now - 120_000,
+      group: { agents: 2, working: 0, attention: 0, folded: false, current: false },
+    }),
+    children = [1, 2].map((id, i) =>
+      entry({
+        target: viewerRef.pane(0, id),
+        name: `Child ${id}`,
+        provider: "claude",
+        subgroup: 1,
+        subgroup_end: i === 1,
+      }),
+    ),
+    entries = [header, ...children, entry({ target: viewerRef.pane(0, 3), name: "Outside" })],
+    view = View.init(100, 40, true, 0, entries.length).withEntries(entries),
+    lines = screen.lines(draw(view, entries, [], now), 100, 40),
+    top = lines.findIndex(line => line.includes("╭─ ▾ Feature ")),
+    left = lines[top].indexOf("╭"),
+    right = lines[top].indexOf("╮");
+  expect(top).toBeGreaterThan(0);
+  expect(lines[top]).toContain("2 min");
+  expect(View.height(children[1])).toBe(3);
+  for (let row = top + 1; row <= top + 4; row++) {
+    expect(lines[row][left]).toBe("│");
+    expect(lines[row][right]).toBe("│");
+  }
+  expect(lines[top + 5][left]).toBe("╰");
+  expect(lines[top + 5][right]).toBe("╯");
+  expect(lines[top + 6]).toContain("Outside");
+  const hit = view.hit(left + 4, top + 6);
+  expect(hit).toEqual({ tag: "entry", entry: 3 });
+});
+
+test("folded and empty subgroups keep their own rounded bottom border", () => {
+  for (const agents of [0, 2]) {
+    const header = entry({
+        target: { subgroup: 1, workspace: viewerRef.workspace(0, 1) },
+        name: "Feature",
+        group: { agents, working: 0, attention: 0, folded: agents > 0, current: false },
+      }),
+      entries = [header, entry({ target: viewerRef.pane(0, 3), name: "Outside" })],
+      view = View.init(100, 32, true, 0, entries.length).withEntries(entries),
+      lines = screen.lines(draw(view, entries, []), 100, 32),
+      top = lines.findIndex(line => line.includes("╭─")),
+      left = lines[top].indexOf("╭");
+    expect(View.height(header)).toBe(2);
+    expect(lines[top + 1][left]).toBe("╰");
+    expect(lines[top + 2]).toContain("Outside");
+  }
+});

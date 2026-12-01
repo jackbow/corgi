@@ -234,7 +234,7 @@ test("a row pushed one row or less just lands", () => {
   expect(shown.map(e => e.slide)).toEqual([0, 0, 0]);
   expect(rows.moving(10)).toBe(false);
 });
-test("an unfolding group's rows fade in; folding, they fade out", () => {
+test("explicitly revealed rows fade in; removed agents fade out", () => {
   const rows = new State(),
     out: Entry[] = [],
     [a, b] = [entry(1), entry(2)];
@@ -256,4 +256,29 @@ test("a row that changes groups but lands where it was doesn't glide", () => {
   const shown = rows.update(1, [{ ...a, section: "idle" }], out, 10);
   expect(shown[0].moved).toBeNull();
   expect(rows.moving(10)).toBe(false);
+});
+
+test("folding and unfolding a subgroup updates immediately without fading or sliding", () => {
+  const rows = new State(),
+    workspace = viewerRef.workspace(0, 1),
+    heading = (folded: boolean) =>
+      sidebarEntry({
+        target: { subgroup: 1, workspace },
+        name: "Feature",
+        group: { agents: 1, working: 0, attention: 0, folded, current: false },
+      }),
+    child = { ...entry(1), subgroup: 1, subgroup_end: true },
+    other = entry(2);
+  rows.update(1, [heading(false), child, other], [], 0);
+  const folded = rows.update(1, [heading(true), other], [], 1);
+  expect(folded.map(paneOf)).toEqual([null, 2]);
+  expect(folded.every(e => e.exit === null && e.enter === null && e.slide === 0 && e.moved === null)).toBe(true);
+  expect(rows.fading(1)).toBe(false);
+  expect(rows.moving(1)).toBe(false);
+  rows.reveal = true;
+  const expanded = rows.update(1, [heading(false), child, other], [], 2);
+  expect(expanded.map(paneOf)).toEqual([null, 1, 2]);
+  expect(expanded.every(e => e.exit === null && e.enter === null && e.slide === 0 && e.moved === null)).toBe(true);
+  expect(rows.fading(2)).toBe(false);
+  expect(rows.moving(2)).toBe(false);
 });

@@ -115,11 +115,19 @@ export class State {
     });
   }
   update(workspace: number, live: Entry[], out: Entry[] = [], now = 0): Entry[] {
-    if (this.workspace !== workspace) {
+    const folding = live.some(
+      entry =>
+        isHeading(entry.target) &&
+        this.slots.some(
+          slot => slot.occupied && sameEntry(slot.entry, entry) && slot.entry.group.folded !== entry.group.folded,
+        ),
+    );
+    if (this.workspace !== workspace || folding) {
       this.slots = [];
       this.order = [];
       this.count = 0;
       this.workspace = workspace;
+      if (folding) this.reveal = false;
     }
     const placed = this.placed;
     this.placed = false;
@@ -174,7 +182,7 @@ export class State {
       if (!hold) this.capture(slot, entry, now);
       if (arrived) {
         arrivals.add(index);
-        slot.opening_ms = entry.reopened || this.reveal ? now : null;
+        slot.opening_ms = !folding && (entry.reopened || this.reveal) ? now : null;
         slot.moved = null;
         slot.slid = null;
         if (isHeading(entry.target)) headers.push(slot);

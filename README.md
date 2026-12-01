@@ -41,8 +41,8 @@ feature list and behavior changes.
   and helper-agent runs, task-aware waits, and queued or steering messages.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
-  Drag conversations onto each other to create named, foldable subgroups;
-  terminal splits reuse their source's group. Group timestamps follow the newest
+  Drag conversations onto each other to create named subgroups in rounded boxes
+  with instant folding; terminal splits reuse their source's group. Group timestamps follow the newest
   child message. The CLI manages groups and launches helpers into them.
   Archived conversations restore at a clean prompt with a resume hint.
   Sleeping agents show their last chat message's age, fading from green to gray.

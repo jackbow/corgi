@@ -83,7 +83,10 @@ export function arrange(entries: sidebar.Entry[], workspaces: Workspace[], unfol
         },
       }),
     );
-    if (!folded) result.push(...children.map(child => ({ ...child, subgroup: group.id })));
+    if (!folded)
+      result.push(
+        ...children.map((child, i) => ({ ...child, subgroup: group.id, subgroup_end: i === children.length - 1 })),
+      );
   }
   for (const { workspace, groups } of workspaces)
     for (const group of groups) {
