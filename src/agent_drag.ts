@@ -9,6 +9,8 @@ export type Action = "move" | "starred" | "place";
 /** An agent row dragged in the list. Hand-sorted, it moves within its workspace.
  * By activity, it stays in its section. Dragging never changes its star. */
 export class Drag {
+  /** A row's body groups; the left rail continues to reorder. */
+  grouping: Target | null = null;
   dragging = false;
   cancelled = false;
   drop: { index: number; y: number } | null = null;
@@ -93,7 +95,18 @@ export class Drag {
     this.pointer = { x, y };
     this.drop = null;
     this.preview = null;
+    this.grouping = null;
     if (!this.valid(view, current) || !this.dragging) return;
+    if (x >= 8) {
+      const hit = view.hit(x, y);
+      if (hit.tag === "entry" && hit.entry !== this.source) {
+        const target = view.entries[hit.entry].target;
+        if (isAgent(target) || (typeof target !== "string" && "subgroup" in target)) {
+          this.grouping = target;
+          return;
+        }
+      }
+    }
     const edge = view.agentDragEdge(x, y);
     if (edge !== this.scroll_direction) {
       this.scroll_direction = edge;

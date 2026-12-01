@@ -19,6 +19,7 @@ import * as integration from "./integration";
 import * as worktreeAgents from "./worktree_agents";
 import * as agentRetry from "./agent_retry";
 import * as agentMessage from "./agent_message";
+import * as agentOrder from "./agent_order";
 import * as dockingSession from "./docking_session";
 import { Row } from "./launch/row";
 import type { Provider } from "./providers";
@@ -41,6 +42,7 @@ export type Result = {
   pane?: number;
   tab?: number;
   workspace?: number;
+  group?: number;
   closed_panes?: number[];
   text?: string | null;
   delivery?: protocol.Delivery;
@@ -98,6 +100,34 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
       return dockingSession.dock(r, ctx, request.payload);
     case "layout.history":
       return dockingSession.restore(r, request.payload);
+    case "group.create": {
+      const ws = r.getWorkspace(request.payload.workspace);
+      const group = ws.agent_groups.create(request.payload.name).id;
+      r.changed();
+      return { workspace: ws.id, group };
+    }
+    case "group.join":
+    case "group.add":
+    case "group.remove": {
+      const ws = r.getWorkspace(request.payload.workspace),
+        live = r.agentTargets(ws),
+        q = request.payload;
+      const valid = (target: agentOrder.Target) => live.some(t => agentOrder.equal(t, target));
+      if (!valid(q.target) || ("other" in q && !valid(q.other))) throw Error("InvalidDestination");
+      if (request.op === "group.join") ws.agent_groups.join(q.target, request.payload.other);
+      else if (request.op === "group.add") ws.agent_groups.add(request.payload.group, q.target);
+      else ws.agent_groups.remove(q.target);
+      break;
+    }
+    case "group.rename":
+      r.getWorkspace(request.payload.workspace).agent_groups.rename(request.payload.group, request.payload.name);
+      break;
+    case "group.fold":
+      r.getWorkspace(request.payload.workspace).agent_groups.get(request.payload.group).folded = request.payload.folded;
+      break;
+    case "group.ungroup":
+      r.getWorkspace(request.payload.workspace).agent_groups.ungroup(request.payload.group);
+      break;
     case "agent.move": {
       const ws = r.getWorkspace(request.payload.workspace),
         target = request.payload.target;
@@ -710,6 +740,7 @@ function build(r: Runtime, viewer: boolean) {
     accounts: accounts.known().map(a => ({ provider: a.provider, account: a.dir, name: a.name, managed: a.managed })),
     workspaces: r.workspaces.items.map((w: any) => ({
       agent_order: w.agent_order.slice(),
+      agent_groups: w.agent_groups.slice(),
       pinned_agents: w.pinned_agents.slice(),
       starred_sessions: w.starred_sessions.slice(),
       activity_order: w.activity_order.slice(),

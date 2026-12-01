@@ -20,6 +20,23 @@ corgi wait --children all
 corgi task get task:123
 ```
 
+Named subgroups organize agents within a workspace. Create a group and add
+yourself, then helper runs inherit it automatically:
+
+```sh
+corgi group create "Feature work" --json
+corgi group add 1 current
+corgi run --bg --agent codex --name reviewer "Review this branch"
+corgi run --bg --agent claude --group "Research" "Investigate the failure"
+corgi group list --json
+```
+
+Use the returned group ID rather than assuming `1`. `run --group ID|NAME`
+selects a group by ID or finds/creates one by name. `group rename`,
+`group fold`, `group unfold`, `group remove`, and `group ungroup` manage it;
+ungrouping keeps its agents running. Commands default to your workspace;
+outside Corgi, pass `--workspace ID`.
+
 `run` creates ordinary tabs. Helpers inherit the calling agent's workspace and
 cwd; outside Corgi, supply `--workspace ID`. `--agent` names an existing launcher,
 including its saved model/account/options. Command argv follows `--`; use

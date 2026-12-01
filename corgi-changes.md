@@ -10,6 +10,12 @@ Application changes added during development.
 - Viewer revision `2de8732b5be8` adds the preferences; older readers ignore the config keys and missing or unknown values default to Dark+ with its background enabled.
 - [Verification notes](docs/code-highlighting.md) record latency, scrolling, memory and binary-size measurements, offline checks, and outstanding visual checks.
 
+## Conversation subgroups
+
+- Within a workspace, drag a conversation's name/body onto another conversation or a subgroup to group it. Dragging in the left rail keeps the existing reorder behavior. Right-click subgroup headers to rename, fold, or ungroup them without moving terminal layouts or stopping processes.
+- Terminal splits, including Cmd+D, automatically group the source and new pane, reusing the source's existing subgroup. New shells appear in the agent list once they start an agent. Groups retain names, membership, and folded state across recovery and live handoff, and show the newest child message's age.
+- `corgi group list/create/add/remove/rename/fold/unfold/ungroup` manages workspace-scoped groups. `corgi run` inherits its caller's subgroup; `--group ID|NAME` selects an existing ID or finds/creates a named group, so agents can organize their own helpers. `corgi --skill` documents the workflow.
+
 ## Archived workspace restore
 
 - Restoring an archived pane moves its saved screen into scrollback and opens a clean shell prompt, so the resume command no longer overlaps the old agent UI. Staged commands show a **Press Enter to resume** hint.

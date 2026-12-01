@@ -267,3 +267,19 @@ test("a click, cancellation, resize, or changed entries cannot keep drag scrolli
     expect(drag.drop).toBeNull();
   }
 });
+
+test("dropping on a conversation body groups while the left rail still reorders", () => {
+  const entries = [row(viewerRef.pane(0, 1), null), row(viewerRef.pane(0, 2), null)],
+    view = View.init(100, 36, true, 0, 2).withEntries(entries),
+    drag = Drag.init(view, 0, 10, yOf(view, 0), viewerRef.workspace(0, 1), 1);
+  drag.dragging = true;
+  const y = Array.from({ length: view.rows }, (_, y) => y).find(y => {
+    const hit = view.hit(10, y);
+    return hit.tag === "entry" && hit.entry === 1;
+  })!;
+  drag.update(view, 1, 10, y);
+  expect(drag.grouping).toBe(viewerRef.pane(0, 2));
+  expect(drag.drop).toBeNull();
+  drag.update(view, 1, 5, y);
+  expect(drag.grouping).toBeNull();
+});

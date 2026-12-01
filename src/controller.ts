@@ -108,6 +108,7 @@ import * as viewerRef from "./viewer_ref";
 import * as worktreeAgents from "./worktree_agents";
 import * as agentSections from "./agent_sections";
 import * as agentOrder from "./agent_order";
+import * as agentGroupRows from "./agent_group_rows";
 import * as agentRows from "./agent_rows";
 import { section, type Section, type Target as OrderTarget } from "./agent_order";
 import * as worktrees from "./worktrees";
@@ -1488,7 +1489,7 @@ export class Controller {
       return this.selectAgent(target);
     }
     if (arrow) return this.leaveSidebar();
-    if ("group" in target || "section" in target) return this.selectAgent(target);
+    if ("group" in target || "section" in target || "subgroup" in target) return this.selectAgent(target);
     await this.perform({ name: "worktree-agent", value: index });
   }
   /** The agent under the sidebar's cursor, where entering it would put it,
@@ -2257,7 +2258,7 @@ export class Controller {
         const workspace = this.workspaceRef(ws.id, machine);
         if (grouped) {
           const total = totals.find(w => w.id === ws.id);
-          if (!total || total.agents === 0) continue;
+          if (!total || (total.agents === 0 && !ws.agent_groups.some(g => g.members.length === 0))) continue;
           const folded = machine.folded_groups.includes(ws.id),
             here = shown && ws.id === this.current().id;
           entries.push(
@@ -2318,21 +2319,36 @@ export class Controller {
         }
       }
     }
-    if (!sectioned) return entries;
+    const groupWorkspaces = machines
+      .filter(machine => machine === this.machine || machine.presence().online)
+      .flatMap(machine =>
+        machine.runtime.workspaces.items
+          .filter(
+            ws =>
+              (!ws.archived || (machine === this.machine && ws.id === this.current().id)) &&
+              (this.prefs.agents === "all" || this.inScope(ws.id)),
+          )
+          .map(ws => ({ workspace: this.workspaceRef(ws.id, machine), groups: ws.agent_groups })),
+      );
+    const groupRows = (rows: Entry[]) => agentGroupRows.arrange(rows, groupWorkspaces, unfolded);
+    if (!sectioned) return groupRows(entries);
     this.agent_since.place(items, held);
     const all = this.prefs.agents === "all";
-    return agentSections.arrange(items, {
-      all,
-      folded: unfolded ? new Set() : this.folded_sections,
-      workspaces: machines.flatMap(machine =>
-        machine.runtime.workspaces.items.map(ws => this.workspaceRef(ws.id, machine)),
-      ),
-      label: (ref, checkout) => {
-        const owner = this.rowOf(ref)!;
-        const name = this.checkoutLabel(owner.id, checkout, all, owner.machine);
-        return all && this.machineLabels() ? `${owner.machine.name} · ${name}` : name;
-      },
-    });
+    agentGroupRows.alignSections(items, groupWorkspaces);
+    return groupRows(
+      agentSections.arrange(items, {
+        all,
+        folded: unfolded ? new Set() : this.folded_sections,
+        workspaces: machines.flatMap(machine =>
+          machine.runtime.workspaces.items.map(ws => this.workspaceRef(ws.id, machine)),
+        ),
+        label: (ref, checkout) => {
+          const owner = this.rowOf(ref)!;
+          const name = this.checkoutLabel(owner.id, checkout, all, owner.machine);
+          return all && this.machineLabels() ? `${owner.machine.name} · ${name}` : name;
+        },
+      }),
+    );
   }
   /** A subhead's text for checkout `checkout` of workspace `id`: a worktree's
    * branch, or the workspace's own checkout's branch; in `all`, by workspace. */
@@ -2409,7 +2425,17 @@ export class Controller {
   }
   selectAgent(target: Target): void {
     if (!sidebar.isAgent(target)) {
-      if ("group" in target) this.toggleGroup(target.group);
+      if ("subgroup" in target) {
+        const owner = this.resolveWorkspace(target.workspace);
+        const group = owner?.workspace.agent_groups.find(g => g.id === target.subgroup);
+        if (owner && group)
+          owner.machine.tasks.start(async lane => {
+            await lane.call("session.command", {
+              command: { "group.fold": { workspace: owner.workspace.id, group: group.id, folded: !group.folded } },
+            });
+            this.dirty = true;
+          });
+      } else if ("group" in target) this.toggleGroup(target.group);
       else if ("worktree" in target) {
         if (this.away(target)) this.toggleWorktree({ workspace: target.workspace, path: target.worktree });
         else this.enterWorktreeAt({ owner: target.workspace, path: target.worktree });
@@ -2682,6 +2708,10 @@ export class Controller {
   }
   /** Whether a tab menu's target (pane, workspace, or tab) has disappeared. */
   private tabMenuStale(context: TabMenu): boolean {
+    if (context.subgroup !== null)
+      return !this.runtime.workspaces.items
+        .find(ws => ws.id === context.tab)
+        ?.agent_groups.some(g => g.id === context.subgroup);
     if (context.headless) return !this.listedSessions().some(session => session.id === context.tab);
     if (context.worktree !== null) {
       const ws = this.runtime.workspaces.items.find(ws => ws.id === context.tab);
@@ -2913,6 +2943,19 @@ export class Controller {
       return;
     }
     this.closeMenu();
+    if (context.subgroup !== null) {
+      const group = this.runtime.workspaces.items
+        .find(ws => ws.id === context.tab)
+        ?.agent_groups.find(g => g.id === context.subgroup);
+      if (!group) return;
+      if (item === "rename") {
+        this.name_dialog = Dialog.init({ subgroup: group.id, workspace: context.tab }, group.name);
+        this.dirty = true;
+      } else if (item === "fold")
+        this.command({ "group.fold": { workspace: context.tab, group: group.id, folded: !group.folded } });
+      else if (item === "ungroup") this.command({ "group.ungroup": { workspace: context.tab, group: group.id } });
+      return;
+    }
     if (context.headless) {
       if (item === "star") await this.perform({ name: "star-session", value: context.tab });
       return;
@@ -3406,7 +3449,9 @@ export class Controller {
           this.dirty = true;
           return;
         }
-        if ("pane" in target) await this.edit({ "pane.rename": { target: target.pane, name } }, lane);
+        if ("subgroup" in target)
+          await this.execute({ "group.rename": { workspace: target.workspace, group: target.subgroup, name } }, lane);
+        else if ("pane" in target) await this.edit({ "pane.rename": { target: target.pane, name } }, lane);
         else if ("workspace_name" in target) {
           if (target.workspace_name === null) {
             const id = (await this.execute({ "workspace.create": { name, cwd } }, lane)).workspace;
@@ -9558,7 +9603,29 @@ export class Controller {
       if (release && (button & 3) === 0) {
         this.agent_drag = null;
         this.ui_mouse_down = false;
-        if (drag.dragging && !drag.cancelled && drag.drop && sidebar.isAgent(drag.target)) {
+        if (drag.dragging && !drag.cancelled && drag.grouping && sidebar.isAgent(drag.target)) {
+          const source = this.resolveAgent(drag.target),
+            other = drag.grouping;
+          if (source && sidebar.isSubgroup(other) && other.workspace === drag.workspace)
+            this.command({
+              "group.add": {
+                workspace: viewerRef.parts(drag.workspace).id,
+                group: other.subgroup,
+                target: source.target,
+              },
+            });
+          else if (source && sidebar.isAgent(other) && this.agentWorkspace(other) === drag.workspace) {
+            const destination = this.resolveAgent(other);
+            if (destination)
+              this.command({
+                "group.join": {
+                  workspace: viewerRef.parts(drag.workspace).id,
+                  target: source.target,
+                  other: destination.target,
+                },
+              });
+          }
+        } else if (drag.dragging && !drag.cancelled && drag.drop && sidebar.isAgent(drag.target)) {
           // Pins and section order belong to a workspace; above another's row,
           // the agent goes last in its own.
           const at = drag.before(),
@@ -10020,6 +10087,20 @@ export class Controller {
             const index = found.entry;
             if (entries[index].exit !== null) break;
             const target = entries[index].target;
+            if (sidebar.isSubgroup(target)) {
+              if (button === 2 && !this.away(target)) {
+                this.closeMenu();
+                this.tab_menu = new TabMenu({
+                  tab: viewerRef.parts(target.workspace).id,
+                  subgroup: target.subgroup,
+                  title: entries[index].name,
+                  folded: entries[index].group.folded,
+                  anchor_x: x,
+                  anchor_y: y,
+                });
+              } else if (button === 0) this.selectAgent(target);
+              break;
+            }
             // Another machine's rows have no menus or drags here: they switch to it, or fold.
             if (button === 2 && sidebar.isSubhead(target)) {
               this.openWorktreeMenu(entries[index], x, y);
@@ -10426,15 +10507,19 @@ export class Controller {
     if (dialog) {
       const target = dialog.target;
       const stale =
-        "rename" in target
-          ? this.tabIndex(target.rename) === null
-          : "pane" in target
-            ? this.pane(target.pane) === null
-            : "agent" in target
-              ? this.pane(target.agent) === null
-              : "fork" in target
-                ? this.pane(target.fork) === null
-                : false;
+        "subgroup" in target
+          ? !this.runtime.workspaces.items
+              .find(ws => ws.id === target.workspace)
+              ?.agent_groups.some(g => g.id === target.subgroup)
+          : "rename" in target
+            ? this.tabIndex(target.rename) === null
+            : "pane" in target
+              ? this.pane(target.pane) === null
+              : "agent" in target
+                ? this.pane(target.agent) === null
+                : "fork" in target
+                  ? this.pane(target.fork) === null
+                  : false;
       if (stale) this.dismissName();
     }
     const open = this.inline_rename;

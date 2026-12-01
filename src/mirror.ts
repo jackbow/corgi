@@ -10,6 +10,7 @@ import * as surface from "./pane/surface";
 import * as resources from "./trackers/resources";
 import * as protocol from "./protocol";
 import { Stars, type Session as StarredSession } from "./agent_stars";
+import { Groups, type Group } from "./agent_groups";
 import * as viewerVersion from "./viewer_version";
 import { commandEntry, Row } from "./agent_launcher";
 import type { Entry as CommandEntry } from "./launch/command";
@@ -585,6 +586,7 @@ export interface Workspace {
   cwd: string;
   model: Model;
   agent_order: ({ pane: number } | { headless: number })[];
+  agent_groups: Group[];
   pinned_agents: ({ pane: number } | { headless: number })[];
   starred_sessions: StarredSession[];
   activity_order: ({ pane: number } | { headless: number })[];
@@ -614,6 +616,13 @@ function starredSessions(value: unknown): StarredSession[] {
     return [];
   }
 }
+function agentGroups(value: unknown): Group[] {
+  try {
+    return Groups.restore(value ?? []).slice();
+  } catch {
+    return [];
+  }
+}
 function workspace(value: any): Workspace {
   return {
     id: value.id,
@@ -623,6 +632,7 @@ function workspace(value: any): Workspace {
     cwd: value.cwd ?? "",
     model: Model.fromData(value.model),
     agent_order: value.agent_order ?? [],
+    agent_groups: agentGroups(value.agent_groups),
     pinned_agents: value.pinned_agents ?? [],
     starred_sessions: starredSessions(value.starred_sessions),
     activity_order: value.activity_order ?? [],

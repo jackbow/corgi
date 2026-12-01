@@ -24,6 +24,7 @@ export function localizedHelp(): string {
   return cli_help.commands();
 }
 const groups = new Set([
+  "group",
   "tab",
   "pane",
   "workspace",
@@ -44,7 +45,7 @@ const groups = new Set([
   "wait",
   "task",
 ]);
-const nested = new Set(["tab", "pane", "workspace", "launcher", "memory", "task"]);
+const nested = new Set(["tab", "pane", "workspace", "launcher", "memory", "task", "group"]);
 const flags = new Set([
   "json",
   "all",
@@ -64,6 +65,7 @@ const flags = new Set([
   "no-notify",
 ]);
 const options = new Set([
+  "group",
   ...flags,
   "model",
   "effort",
@@ -1037,6 +1039,7 @@ export async function run(daemon: rpc_http.Daemon, args: string[], agent = false
     const tasks = await import("./task_cli");
     if (tasks.handles(args)) return tasks.run(daemon, args);
   }
+  if (group === "group") return (await import("./group_cli")).run(daemon, args, Number(process.env.CORGI_PANE) || 0);
   if (group === "--skill") {
     if (args.length !== 1) throw Error("Usage");
     process.stdout.write(skill);

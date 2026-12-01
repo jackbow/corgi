@@ -26,7 +26,8 @@ export function outOfOrder(seq: number[]): number[] {
   return seq.flatMap((_, i) => (run.has(i) ? [] : [i]));
 }
 /** Rows in the same group: the same checkout, and the same activity section. */
-const sameGroup = (a: Entry, b: Entry) => a.worktree?.path === b.worktree?.path && a.section === b.section;
+const sameGroup = (a: Entry, b: Entry) =>
+  a.worktree?.path === b.worktree?.path && a.section === b.section && a.subgroup === b.subgroup;
 interface Stored {
   entry: Entry;
   at_ms: number;

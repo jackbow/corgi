@@ -410,6 +410,9 @@ test("sidebar order survives live and recovery checkpoints and defaults for old 
     id = r.workspaces.items[0].id,
     order = [{ headless: 1 }, { pane: 2 }, { pane: 1 }];
   r.workspaces.items[0].agent_order = Order.restore(order);
+  const group = r.workspaces.items[0].agent_groups.join({ pane: 2 }, { pane: 1 });
+  group.name = "Feature";
+  group.folded = true;
   r.workspaces.items[0].pinned_agents = Pins.restore([{ pane: 2 }]);
   r.workspaces.items[0].starred_sessions.set("claude", "saved-star", true);
   r.workspaces.items[0].activity_order = Order.restore([...order].reverse());
@@ -419,12 +422,13 @@ test("sidebar order survives live and recovery checkpoints and defaults for old 
       await restore(next, cp.capture(r, live), live);
       const ws = next.workspaces.get(id)!;
       expect(ws.agent_order.slice()).toEqual(order);
+      expect(ws.agent_groups.slice()).toEqual([group]);
       expect(ws.pinned_agents.slice()).toEqual([{ pane: 2 }]);
       expect(ws.starred_sessions.slice()).toEqual([{ provider: "claude", session: "saved-star" }]);
       expect(ws.activity_order.slice()).toEqual([...order].reverse());
     }
     const state = cp.capture(r, true);
-    for (const key of ["agent_order", "pinned_agents", "starred_sessions", "activity_order"])
+    for (const key of ["agent_order", "agent_groups", "pinned_agents", "starred_sessions", "activity_order"])
       Reflect.deleteProperty(state.workspaces[0], key);
     using next = new Runtime();
     await restore(next, state, true);

@@ -1,0 +1,9 @@
+{
+  "parent": "401777a013d6",
+  "structures": {
+    "checkpoint": "4b16583f7bbdef6bbf91440bd453e107b1b9c07844a2aef144c09c588c32892a",
+    "handoff": "44952e805beaa59882f30644f55ab337c56e485e1bbd99157f0d6766b0a11cf6",
+    "protocol": "da47cd3fc2202bb4ae1124b72d5a0d1c0b968371d6e9568dc9c9ce41be945cb9",
+    "viewer": "02c36d674dbf3689cd11283c930e20347b23752afe1406c74ca3763bd529c8d9"
+  }
+}

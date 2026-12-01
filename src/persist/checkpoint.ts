@@ -4,6 +4,7 @@ import * as workspace from "../workspace";
 import * as archiveSummary from "../archive_summary";
 import { Model, Tab, max_workspaces } from "../layout";
 import { Order, Pins, key as agentKey } from "../agent_order";
+import { Groups } from "../agent_groups";
 import { Stars } from "../agent_stars";
 import { Agent, Provider, Text } from "../agents";
 import { Attachment, Registry, max_actors } from "../conversations";
@@ -205,6 +206,7 @@ export function capture(r: Runtime, live: boolean) {
       worktrees: live ? w.worktrees : null,
       model: w.model,
       agent_order: w.agent_order.slice(),
+      agent_groups: w.agent_groups.slice(),
       pinned_agents: w.pinned_agents.slice(),
       starred_sessions: w.starred_sessions.slice(),
       star_bindings: live
@@ -363,6 +365,7 @@ export async function restore(
     }
     item.model = Model.fromData(w.model);
     item.agent_order = Order.restore(w.agent_order ?? []);
+    item.agent_groups = Groups.restore(w.agent_groups ?? []);
     item.pinned_agents = Pins.restore(w.pinned_agents ?? []);
     item.starred_sessions = Stars.restore(w.starred_sessions ?? []);
     for (const binding of live ? (w.star_bindings ?? []) : []) {

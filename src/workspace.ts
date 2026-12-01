@@ -4,6 +4,7 @@ import { Model, boundLabel, max_label, max_workspaces } from "./layout";
 import * as migrations from "./persist/migrations";
 import * as state_formats from "./persist/state_formats";
 import { Order, Pins, key as agentKey, type Section } from "./agent_order";
+import { Groups } from "./agent_groups";
 import * as errors from "./errors";
 import * as archiveSummary from "./archive_summary";
 import { Stars, type Session as StarredSession } from "./agent_stars";
@@ -23,6 +24,7 @@ export class Workspace {
   private title: string;
   model = new Model();
   agent_order = new Order();
+  agent_groups = new Groups();
   /** Starred agents' order; the saved and wire field keeps its original name. */
   pinned_agents = new Pins();
   starred_sessions = new Stars();

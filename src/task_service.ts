@@ -3,6 +3,7 @@ import { Runtime, Launch, type Pane, type Create } from "./runtime";
 import { adapter } from "./providers";
 import * as launcher from "./launcher_config";
 import * as agentMessage from "./agent_message";
+import * as agentGroups from "./agent_groups";
 import * as accountLock from "./account_lock";
 import * as integration from "./integration";
 import * as os from "./os";
@@ -134,6 +135,14 @@ export async function start(r: Runtime, ctx: Context, q: Requests["task.start"])
     throw Error("InvalidTask");
   const ws = r.getWorkspace(workspace),
     dir = q.cwd || parentPane?.cwd || ws.cwd;
+  const groupName = q.group ? agentGroups.name(q.group) : "";
+  const selectedGroup = q.group
+    ? /^\d+$/.test(q.group)
+      ? ws.agent_groups.get(Number(q.group))
+      : ws.agent_groups.named(groupName)
+    : parentPane
+      ? ws.agent_groups.containing({ pane: parentPane.id })
+      : undefined;
   let launch: Launch | null = null;
   if (q.agent) {
     const found = launcher
@@ -182,6 +191,9 @@ export async function start(r: Runtime, ctx: Context, q: Requests["task.start"])
         observe(r, task, terminal);
       },
     });
+    const group =
+      selectedGroup ?? (q.group ? (ws.agent_groups.named(groupName) ?? ws.agent_groups.create(groupName)) : undefined);
+    if (group) ws.agent_groups.add(group.id, { pane });
     if (launch) {
       r.pane(pane)!.launch = launch;
       r.tasks.helpers.push({ pane, workspace, name: q.name, parent, notify: q.notify, identity: null });

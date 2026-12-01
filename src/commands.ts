@@ -49,7 +49,8 @@ export type Item =
   | "fold"
   | "close-all"
   | "archive"
-  | "unarchive";
+  | "unarchive"
+  | "ungroup";
 /** A `rule` sets the row apart below a line, and the highlight never starts on it. */
 export interface Row {
   item: Item;
@@ -139,6 +140,7 @@ export class TabMenu {
    * heading, and `folded` whether the group is folded, or null for a
    * section's subhead, which has nothing to fold. */
   worktree: string | null = null;
+  subgroup: number | null = null;
   title = "";
   folded: boolean | null = false;
   source: number | null = null;
@@ -182,6 +184,12 @@ export class TabMenu {
       entries.push(row("move-back", "b", "Back", { rule: true }));
       return entries;
     }
+    if (this.subgroup !== null)
+      return [
+        row("rename", "r", i18n.t`Rename`),
+        row("fold", "f", this.folded ? i18n.t`Unfold` : i18n.t`Fold`),
+        row("ungroup", "u", "Ungroup"),
+      ];
     const title = this.title;
     if (this.agent || this.headless)
       return agent_actions()

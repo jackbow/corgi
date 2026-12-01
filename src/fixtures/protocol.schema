@@ -1029,6 +1029,8 @@ $.replies.hello.content_encoding?: enum zstd
 $.replies.session.command.result.pane: u32
 $.replies.session.command.result.tab: u32
 $.replies.session.command.result.workspace: u32
+$.replies.session.command.result.group: optional
+$.replies.session.command.result.group?: u32
 $.replies.session.command.result.text: optional
 $.replies.session.command.result.text?: string
 $.replies.session.command.result.closed_panes[]: u32
@@ -1615,3 +1617,36 @@ $.replies.task.subscribe.snapshot.caller?.pane: u32
 $.replies.task.subscribe.snapshot.caller?.generation: u64
 $.replies.task.subscribe.snapshot.caller?.provider: provider
 $.replies.task.subscribe.snapshot.caller?.session: string
+$.requests|task.start.group: string
+$.requests|session.command.command|group.create.workspace: u32
+$.requests|session.command.command|group.create.name: string
+$.requests|session.command.command|group.join.workspace: u32
+$.requests|session.command.command|group.join.target: one of
+$.requests|session.command.command|group.join.target|pane: u32
+$.requests|session.command.command|group.join.target|headless: u32
+$.requests|session.command.command|group.join.other: one of
+$.requests|session.command.command|group.join.other|pane: u32
+$.requests|session.command.command|group.join.other|headless: u32
+$.requests|session.command.command|group.add.workspace: u32
+$.requests|session.command.command|group.add.group: u32
+$.requests|session.command.command|group.add.target: one of
+$.requests|session.command.command|group.add.target|pane: u32
+$.requests|session.command.command|group.add.target|headless: u32
+$.requests|session.command.command|group.remove.workspace: u32
+$.requests|session.command.command|group.remove.target: one of
+$.requests|session.command.command|group.remove.target|pane: u32
+$.requests|session.command.command|group.remove.target|headless: u32
+$.requests|session.command.command|group.rename.workspace: u32
+$.requests|session.command.command|group.rename.group: u32
+$.requests|session.command.command|group.rename.name: string
+$.requests|session.command.command|group.fold.workspace: u32
+$.requests|session.command.command|group.fold.group: u32
+$.requests|session.command.command|group.fold.folded: bool
+$.requests|session.command.command|group.ungroup.workspace: u32
+$.requests|session.command.command|group.ungroup.group: u32
+$.snapshot.workspaces[].agent_groups[].id: u32
+$.snapshot.workspaces[].agent_groups[].name: string
+$.snapshot.workspaces[].agent_groups[].folded: bool
+$.snapshot.workspaces[].agent_groups[].members[]: one of
+$.snapshot.workspaces[].agent_groups[].members[]|pane: u32
+$.snapshot.workspaces[].agent_groups[].members[]|headless: u32

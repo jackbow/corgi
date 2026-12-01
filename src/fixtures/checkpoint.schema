@@ -588,3 +588,9 @@ $.tasks?.notes[].parent?.session: string
 $.tasks?.tasks[].decoder.escape: enum text escape csi string string_escape
 $.tasks?.tasks[].decoder.pending[]: u8
 $.tasks?.tasks[].receipt: string
+$.workspaces[].agent_groups[].id: u32
+$.workspaces[].agent_groups[].name: string
+$.workspaces[].agent_groups[].folded: bool
+$.workspaces[].agent_groups[].members[]: one of
+$.workspaces[].agent_groups[].members[]|pane: u32
+$.workspaces[].agent_groups[].members[]|headless: u32

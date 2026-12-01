@@ -50,6 +50,7 @@ export async function parse(words: string[], caller = 0, input = () => Bun.stdin
         stdin = args.flag("stdin"),
         request: RequestInput<"task.start"> = {
           workspace: common.workspace,
+          group: args.option("group") ?? "",
           caller,
           agent,
           name: args.option("name") ?? "",

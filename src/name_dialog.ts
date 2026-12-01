@@ -15,6 +15,7 @@ import { Writer, writeEllipsis, codepointWidth, displayWidth, clipped, byteLengt
 import { TextArea, byte_edits, key_edits, type Edit } from "./text_area";
 
 export type Target =
+  | { subgroup: number; workspace: number }
   | { pane: number }
   | { rename: number }
   | { workspace_name: number | null }
@@ -33,6 +34,7 @@ export type Target =
 export const targetKind = (
   t: Target,
 ):
+  | "subgroup"
   | "pane"
   | "rename"
   | "workspace_name"
@@ -47,6 +49,7 @@ export const targetKind = (
  * carry and a search looks for. */
 function unicodeTarget(t: Target): boolean {
   return (
+    "subgroup" in t ||
     "agent_name" in t ||
     "agent_command" in t ||
     "agent" in t ||
@@ -588,6 +591,8 @@ export class View {
   protected title(d: Dialog): string {
     const kind = targetKind(d.target);
     switch (kind) {
+      case "subgroup":
+        return "Rename group";
       case "agent_command":
         return i18n.t`Agent launch command`;
       case "rename":

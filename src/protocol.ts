@@ -104,6 +104,7 @@ export type Result = {
   closed_panes: number[];
   /** How `agent.message` reached its agent. */
   delivery?: Delivery;
+  group?: number;
   queued?: boolean;
 };
 export const emptyResult = (): Result => ({ pane: 0, tab: 0, workspace: 0, text: null, closed_panes: [] });
@@ -342,6 +343,13 @@ const commands = {
   },
   "layout.history": { workspace: "u32", viewer: "u32", expected: "u64", direction: "undo|redo" },
   "agent.move": { workspace: "u32", target: "target", before: ["?target", null] },
+  "group.create": { workspace: "u32", name: "string" },
+  "group.join": { workspace: "u32", target: "target", other: "target" },
+  "group.add": { workspace: "u32", group: "u32", target: "target" },
+  "group.remove": { workspace: "u32", target: "target" },
+  "group.rename": { workspace: "u32", group: "u32", name: "string" },
+  "group.fold": { workspace: "u32", group: "u32", folded: "bool" },
+  "group.ungroup": { workspace: "u32", group: "u32" },
   "agent.pin": { workspace: "u32", target: "target", before: ["?target", null], pinned: ["bool", true] },
   "agent.place": { workspace: "u32", target: "target", before: ["?target", null] },
   "agent.message": { target: "target", text: "string" },
@@ -735,6 +743,7 @@ const stream = {
 const requests = {
   "task.start": {
     workspace: ["u32", 0],
+    group: ["string", ""],
     caller: ["u32", 0],
     parent: ["?u32", null],
     no_parent: ["bool", false],

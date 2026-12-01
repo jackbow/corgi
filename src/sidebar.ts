@@ -142,6 +142,7 @@ export type Attention = "none" | "finished" | "needs_input";
 /** `group` is a workspace header row in the grouped "All" list, not an agent. */
 export type Heading<Workspace = viewerRef.Workspace> =
   | { group: Workspace }
+  | { subgroup: number; workspace: Workspace }
   | { worktree: string; workspace: Workspace }
   /** An activity section's header in the agent list. */
   | { section: SectionKind }
@@ -173,6 +174,8 @@ export function sameTarget(a: Target | null | undefined, b: Target | null | unde
   );
 }
 export const isGroup = (t: Target): t is { group: viewerRef.Workspace } => isHeading(t) && "group" in t;
+export const isSubgroup = (t: Target): t is { subgroup: number; workspace: viewerRef.Workspace } =>
+  isHeading(t) && "subgroup" in t;
 /** The entity whose machine owns this target; activity headings have none. */
 export function owner(target: Target): viewerRef.Entity | null {
   if (isAgent(target)) return target;
@@ -229,6 +232,8 @@ export interface Subagents {
   waiting: boolean;
 }
 export interface Entry<T = Target, Workspace = viewerRef.Workspace> {
+  /** The named subgroup whose rail this child follows. */
+  subgroup?: number;
   /** Latest chat message in Unix ms; 0 when unavailable. */
   last_message_at: number;
   pull_requests: Mention[];
@@ -1862,6 +1867,7 @@ export class View {
     const lastInGroup = (i: number) => {
       const next = entries[i + 1];
       if (!next) return true;
+      if (entries[i].subgroup !== undefined) return next.subgroup !== entries[i].subgroup || isHeading(next.target);
       if (nested(i)) return isGroup(next.target);
       return isHeading(next.target) || entries[i].worktree?.path !== next.worktree?.path;
     };
@@ -1869,8 +1875,18 @@ export class View {
       const e = entries[i];
       if (isSection(e.target)) return v.drawSection(out, e, e.target.section, y, stuck);
       if (isSubhead(e.target)) return v.drawSubhead(out, e, y, stuck);
-      const lead = isGroup(e.target) ? "" : e.worktree?.ghost ? " " : !nested(i) ? "" : lastInGroup(i) ? "╰" : "├";
-      v.drawHeader(out, e, y, lead, stuck);
+      const lead = isSubgroup(e.target)
+        ? " "
+        : isGroup(e.target)
+          ? ""
+          : e.worktree?.ghost
+            ? " "
+            : !nested(i)
+              ? ""
+              : lastInGroup(i)
+                ? "╰"
+                : "├";
+      v.drawHeader(out, e, y, lead, stuck, now_ms);
     };
     let next_y = v.middle() + 2;
     // Outside a lit checkout, rows fade most of the way into the panel.
@@ -1954,7 +1970,7 @@ export class View {
       }
       // Rails run down a workspace in "all" and a browsed worktree's ghost;
       // worktree labels elsewhere need none, and a rule parts two agents in a row.
-      const in_group = e.section === null && (grouped || e.worktree?.ghost === true);
+      const in_group = e.subgroup !== undefined || (e.section === null && (grouped || e.worktree?.ghost === true));
       const last_in_group = in_group && lastInGroup(absolute);
       const divider =
         !in_group && index + 1 < visible.length && (e.section === null || isAgent(visible[index + 1].target));
@@ -2161,7 +2177,7 @@ export class View {
   /** A workspace or worktree group's header. A worktree's under a workspace
    * branches off the workspace's rail with `lead`; a ghost's leaves that
    * column to the outline. `stuck` marks the lowest pinned header. */
-  drawHeader(w: Writer, e: Entry, y: number, lead: string, stuck: boolean): void {
+  drawHeader(w: Writer, e: Entry, y: number, lead: string, stuck: boolean, now_ms = Date.now()): void {
     const v = this;
     const g = e.group;
     const row_bg = e.focused ? selected_bg : bg("bg");
@@ -2173,11 +2189,14 @@ export class View {
     w.write(w.cup(y + 1, arrow_x + 1) + fg("muted") + (g.folded ? "▸" : "▾"));
     // Its agents by state, as the worktree overview counts them.
     const bars = histogram(g);
-    const status_width = bars.reduce((n, [text]) => n + displayWidth(text), 0);
+    const age =
+      isSubgroup(e.target) && e.last_message_at > 0 ? (messageAge(e.last_message_at, now_ms)?.text ?? "") : "";
+    const status_width = age ? displayWidth(age) : bars.reduce((n, [text]) => n + displayWidth(text), 0);
     const status_x = sat(v.width, status_width > 0 ? status_width + 2 : 1);
     if (status_width > 0) {
       w.write(w.cup(y + 1, status_x + 1));
-      for (const [text, token, bold] of bars) w.write((bold ? "\x1b[1m" : "\x1b[22m") + fg(token) + text);
+      if (age) w.write(fg("muted") + age);
+      else for (const [text, token, bold] of bars) w.write((bold ? "\x1b[1m" : "\x1b[22m") + fg(token) + text);
       w.write("\x1b[22m");
     }
     let name_x = arrow_x + 2;

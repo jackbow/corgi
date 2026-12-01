@@ -488,3 +488,72 @@ test("a viewer's snapshot leaves out conversations nothing is attached to", () =
     r.destroy();
   }
 });
+
+test("conversation groups share daemon state and reject cross-workspace members without changing layout", async () => {
+  const { r, home, away } = setup();
+  try {
+    const a = addPane(r, home),
+      b = addPane(r, home),
+      outside = addPane(r, away),
+      before = topology(r);
+    const created = await execute(r, ctx, { "group.create": { workspace: home.id, name: "Research" } });
+    expect(created.group).toBe(1);
+    await execute(r, ctx, { "group.add": { workspace: home.id, group: 1, target: { pane: a.id } } });
+    await execute(r, ctx, { "group.join": { workspace: home.id, target: { pane: b.id }, other: { pane: a.id } } });
+    await execute(r, ctx, { "group.rename": { workspace: home.id, group: 1, name: "Build" } });
+    await execute(r, ctx, { "group.fold": { workspace: home.id, group: 1, folded: true } });
+    expect(snapshot(r).workspaces[0].agent_groups).toEqual([
+      { id: 1, name: "Build", folded: true, members: [{ pane: a.id }, { pane: b.id }] },
+    ]);
+    await expect(
+      execute(r, ctx, { "group.add": { workspace: home.id, group: 1, target: { pane: outside.id } } }),
+    ).rejects.toThrow("InvalidDestination");
+    expect(topology(r)).toBe(before);
+    await execute(r, ctx, { "group.ungroup": { workspace: home.id, group: 1 } });
+    expect(home.agent_groups.items).toEqual([]);
+    expect(r.panes).toHaveLength(3);
+  } finally {
+    r.destroy();
+  }
+});
+
+test("terminal splits automatically create and reuse their source group", async () => {
+  const { r, home } = setup();
+  try {
+    const source = addPane(r, home);
+    const split = () =>
+      r.create({
+        workspace: home.id,
+        cwd: "/tmp",
+        cols: 80,
+        rows: 24,
+        ...ctx,
+        asleep: true,
+        split: { pane: source.id, axis: "horizontal" },
+      });
+    const first = await split();
+    const group = home.agent_groups.containing({ pane: source.id })!;
+    home.agent_groups.rename(group.id, "Feature");
+    const second = await split();
+    expect(home.agent_groups.items).toHaveLength(1);
+    expect(group.name).toBe("Feature");
+    expect(group.members).toEqual([{ pane: source.id }, { pane: first }, { pane: second }]);
+  } finally {
+    r.destroy();
+  }
+});
+
+test("moving a tab to another workspace removes its old subgroup membership", async () => {
+  const { r, home, away } = setup();
+  try {
+    const first = addPane(r, home),
+      second = addPane(r, home);
+    const group = home.agent_groups.join({ pane: second.id }, { pane: first.id });
+    await execute(r, ctx, { "tab.move": { target: location(r, second.id).tab, destination: { workspace: away.id } } });
+    expect(group.members).toEqual([{ pane: first.id }]);
+    expect(away.agent_groups.items).toEqual([]);
+    expect(r.workspaces.owner(second.id)?.id).toBe(away.id);
+  } finally {
+    r.destroy();
+  }
+});

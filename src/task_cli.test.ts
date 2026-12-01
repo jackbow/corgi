@@ -118,3 +118,11 @@ test("child waits cannot collect a replacement parent's work after reconnecting"
     waiter.update(r.snapshot(1, null, { ...parent, generation: parent.generation + 1n, session: "replacement" })),
   ).toThrow("ParentChanged");
 });
+
+test("run accepts a subgroup selector for agent launches", async () => {
+  const inv = await parse(["run", "--agent", "claude", "--group", "Research", "--bg", "Investigate"], 3);
+  expect(inv).toMatchObject({
+    op: "start",
+    request: { group: "Research", caller: 3, agent: "claude", prompt: "Investigate" },
+  });
+});

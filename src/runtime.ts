@@ -731,6 +731,7 @@ export class Runtime {
     breadcrumbs.record("opened", { owner: p });
     ws.model = next;
     this.workspaces.next_pane_id = next.next_id;
+    if (opts.split) ws.agent_groups.join({ pane: id }, { pane: opts.split.pane });
     this.changed();
     return id;
   }
@@ -1322,12 +1323,13 @@ export class Runtime {
   /** Pane rows follow tabs; headless rows retain their manually chosen slots. */
   syncAgentOrder(ws: Workspace): boolean {
     const live = this.agentTargets(ws),
+      groups_changed = ws.agent_groups.retain(live),
       panes = live.filter(t => "pane" in t),
       ordered = ws.agent_order.without(live, { pane: 0 }).items;
     let i = 0;
     const next = ordered.map(t => ("pane" in t ? panes[i++] : t));
     if (next.length === ws.agent_order.len && next.every((t, at) => agentKey(t) === agentKey(ws.agent_order.items[at])))
-      return false;
+      return groups_changed;
     ws.agent_order.items = next;
     return true;
   }

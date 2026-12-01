@@ -390,3 +390,43 @@ test("saved task records reject duplicate IDs, broken output cursors, and unboun
     r.destroy();
   }
 });
+
+test("helper launches inherit their parent's subgroup and can select or create another", async () => {
+  const { r, pane } = fixture(),
+    parent = pane("parent"),
+    ws = r.workspaces.items[0],
+    group = ws.agent_groups.create("Feature");
+  ws.agent_groups.add(group.id, { pane: parent.id });
+  const create = spyOn(r, "create").mockImplementation(async () => pane(`child-${r.panes.length}`).id);
+  try {
+    const start = (fields: object = {}) =>
+      service.start(
+        r,
+        ctx,
+        protocol.decode("task.start", {
+          caller: parent.id,
+          workspace: ws.id,
+          agent: "claude",
+          prompt: "Review",
+          ...fields,
+        }),
+      );
+    await start();
+    const inherited = r.panes.at(-1)!;
+    expect(ws.agent_groups.containing({ pane: inherited.id })?.id).toBe(group.id);
+    await start({ group: "Research" });
+    const research = ws.agent_groups.containing({ pane: r.panes.at(-1)!.id })!;
+    expect(research.name).toBe("Research");
+    expect(research.id).not.toBe(group.id);
+    await start({ group: String(research.id) });
+    expect(ws.agent_groups.containing({ pane: r.panes.at(-1)!.id })).toBe(research);
+    expect(ws.agent_groups.items).toHaveLength(2);
+    const before = r.panes.length;
+    await expect(start({ group: "999" })).rejects.toThrow("NoAgentGroup");
+    await expect(start({ group: "  " })).rejects.toThrow("InvalidName");
+    expect(r.panes).toHaveLength(before);
+  } finally {
+    create.mockRestore();
+    r.destroy();
+  }
+});
