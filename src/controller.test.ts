@@ -9754,8 +9754,8 @@ test("conversation subgroup headers fold, rename, and ungroup through shared com
   }
 });
 
-test("dragging conversation bodies reorders unless held over another conversation", async () => {
-  for (const hold of [false, true]) {
+test("dragging highlights a name for grouping or a separator for moving without changing row order", async () => {
+  for (const group of [false, true]) {
     const { s, sent } = recording(pair());
     s.prefs.agent_sort = "manual";
     s.width = 100;
@@ -9770,27 +9770,66 @@ test("dragging conversation bodies reorders unless held over another conversatio
             const hit = side.hit(10, y);
             return hit.tag === "entry" && entries[hit.entry].target === viewerRef.pane(s.machine.id, id);
           })!,
-        from = yFor(2),
-        to = yFor(1),
+        from = yFor(1),
+        to = yFor(2) + Number(!group),
         mouse = (button: number, y: number, release = false) => `\x1b[<${button};11;${y + 1}${release ? "m" : "M"}`;
       await s.input(bytes(mouse(0, from) + mouse(32, to)));
-      expect(s.agent_drag.grouping).toBeNull();
-      if (hold) {
-        expect(s.frameDelay()).toBeLessThanOrEqual(30);
-        setSystemTime(new Date(1500));
-        await s.expireInput();
-        expect(s.agent_drag.grouping).toBe(viewerRef.pane(s.machine.id, 1));
-      }
+      expect(s.agent_drag.grouping).toBe(group ? viewerRef.pane(s.machine.id, 2) : null);
+      const frame = s.frame();
+      expect(frame.indexOf("agent 1")).toBeLessThan(frame.indexOf("agent 2"));
+      expect(sent).toEqual([]);
       await s.input(bytes(mouse(0, to, true)));
       await s.settle();
       expect(sent).toContainEqual(
-        hold
-          ? { "group.join": { workspace: 1, target: { pane: 2 }, other: { pane: 1 } } }
-          : { "agent.move": { workspace: 1, target: { pane: 2 }, before: { pane: 1 } } },
+        group
+          ? { "group.join": { workspace: 1, target: { pane: 1 }, other: { pane: 2 } } }
+          : { "agent.move": { workspace: 1, target: { pane: 1 }, before: null } },
       );
-      expect(sent.some(command => (hold ? "agent.move" in command : "group.join" in command))).toBe(false);
+      expect(sent.some(command => (group ? "agent.move" in command : "group.join" in command))).toBe(false);
     } finally {
       setSystemTime();
+      viewer.close(s);
+    }
+  }
+});
+
+test("group header drags move the whole group without folding, while clicks still fold", async () => {
+  for (const folded of [false, true]) {
+    const snapshot: any = pair();
+    snapshot.workspaces[0].agent_groups = [{ id: 1, name: "Feature", members: [{ pane: 1 }], folded }];
+    const { s, sent } = recording(snapshot);
+    s.prefs.agent_sort = "manual";
+    s.width = 100;
+    s.height = 30;
+    try {
+      const entries: sidebar.Entry[] = s.sidebarEntries(),
+        side: sidebar.View = s.sidebarView(entries),
+        ys = Array.from({ length: s.height }, (_, y) => y),
+        source = ys.find(y => {
+          const hit = side.hit(10, y);
+          return hit.tag === "entry" && sidebar.isSubgroup(entries[hit.entry].target);
+        })!,
+        destination =
+          ys.find(y => {
+            const hit = side.hit(10, y);
+            return hit.tag === "entry" && entries[hit.entry].target === viewerRef.pane(s.machine.id, 2);
+          })! + 1,
+        mouse = (button: number, y: number, release = false) => `\x1b[<${button};11;${y + 1}${release ? "m" : "M"}`;
+      await s.input(bytes(mouse(0, source) + mouse(32, destination)));
+      await s.settle();
+      expect(sent).toEqual([]);
+      expect(s.agent_drag.drop).not.toBeNull();
+      expect(s.agent_drag.grouping).toBeNull();
+      await s.input(bytes(mouse(0, destination, true)));
+      await s.settle();
+      expect(sent).toContainEqual({
+        "group.move": { workspace: 1, group: 1, before: null, before_group: null, mode: "move" },
+      });
+      expect(sent.some(command => "group.fold" in command)).toBe(false);
+      await s.input(bytes(mouse(0, source) + mouse(0, source, true)));
+      await s.settle();
+      expect(sent.at(-1)).toEqual({ "group.fold": { workspace: 1, group: 1, folded: !folded } });
+    } finally {
       viewer.close(s);
     }
   }

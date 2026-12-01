@@ -80,3 +80,21 @@ test("folding a workspace also hides its empty subgroups", () => {
     });
   expect(arrange([header], [{ workspace, groups: groups.items }])).toEqual([header]);
 });
+
+test("empty groups follow their destination across folding and can move last", () => {
+  const groups = new Groups(),
+    full = groups.join({ pane: 2 }, { pane: 1 }),
+    empty = groups.create("Empty"),
+    workspace = ref.workspace(0, 1),
+    config = [{ workspace, groups: groups.items }],
+    rows = [1, 2, 3].map(id => entry({ target: ref.pane(0, id) }));
+  empty.before = { pane: 1 };
+  for (const folded of [false, true]) {
+    full.folded = folded;
+    const result = arrange(rows, config);
+    expect(result[0].name).toBe("Empty");
+    expect(result[1].target).toEqual({ subgroup: full.id, workspace });
+  }
+  empty.before = null;
+  expect(arrange(rows, config).at(-1)!.name).toBe("Empty");
+});

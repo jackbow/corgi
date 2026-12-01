@@ -18,6 +18,62 @@ function setup() {
   return { r, home, away };
 }
 const topology = (r: Runtime) => stringify(r.workspaces.items.map(w => w.model));
+const moveGroup = (r: Runtime, command: protocol.CommandInput) => execute(r, ctx, protocol.decodeCommand(command));
+test("moving a subgroup keeps its members, fold state and internal order together", async () => {
+  const { r, home, away } = setup();
+  try {
+    const [a, b, c, d] = Array.from({ length: 4 }, () => addPane(r, home).id),
+      outside = addPane(r, away).id,
+      group = home.agent_groups.join({ pane: b }, { pane: a });
+    group.folded = true;
+    snapshot(r);
+    await moveGroup(r, { "group.move": { workspace: home.id, group: group.id, before: { pane: d } } });
+    expect(home.agent_order.items).toEqual([c, a, b, d].map(pane => ({ pane })));
+    expect(group.members).toEqual([{ pane: a }, { pane: b }]);
+    expect(group.folded).toBe(true);
+    await moveGroup(r, { "group.move": { workspace: home.id, group: group.id } });
+    expect(home.agent_order.items).toEqual([c, d, a, b].map(pane => ({ pane })));
+    const before = topology(r);
+    await expect(
+      moveGroup(r, { "group.move": { workspace: home.id, group: group.id, before: { pane: outside } } }),
+    ).rejects.toThrow("InvalidDestination");
+    expect(topology(r)).toBe(before);
+    home.activity_order.items = [c, d, a, b].map(pane => ({ pane }));
+    await moveGroup(r, {
+      "group.move": { workspace: home.id, group: group.id, before: { pane: c }, mode: "place" },
+    });
+    expect(home.activity_order.items).toEqual([a, b, c, d].map(pane => ({ pane })));
+  } finally {
+    r.destroy();
+  }
+});
+
+test("subgroups move before folded groups and empty groups retain a destination", async () => {
+  const { r, home } = setup();
+  try {
+    const [a, b, c] = Array.from({ length: 3 }, () => addPane(r, home).id),
+      first = home.agent_groups.join({ pane: b }, { pane: a }),
+      second = home.agent_groups.create("Second"),
+      empty = home.agent_groups.create("Empty");
+    home.agent_groups.add(second.id, { pane: c });
+    second.folded = true;
+    snapshot(r);
+    await moveGroup(r, { "group.move": { workspace: home.id, group: second.id, before_group: first.id } });
+    expect(home.agent_order.items).toEqual([c, a, b].map(pane => ({ pane })));
+    await moveGroup(r, { "group.move": { workspace: home.id, group: empty.id, before: { pane: a } } });
+    expect(empty.before).toEqual({ pane: a });
+    await moveGroup(r, { "group.move": { workspace: home.id, group: empty.id } });
+    expect(empty.before).toBeNull();
+    await moveGroup(r, { "group.move": { workspace: home.id, group: empty.id, before: { pane: a } } });
+    await moveGroup(r, { "group.move": { workspace: home.id, group: second.id, before: { pane: a } } });
+    expect(empty.before).toEqual({ pane: c });
+    await moveGroup(r, { "group.move": { workspace: home.id, group: second.id, before_group: empty.id } });
+    expect(empty.before).toEqual({ pane: a });
+  } finally {
+    r.destroy();
+  }
+});
+
 test("sidebar and tab moves share an order, with the latest move winning", async () => {
   const { r, home, away } = setup();
   try {
@@ -60,6 +116,10 @@ test("sidebar moves keep split tabs together and workspace moves refresh both or
       split = addPane(r, home, a).id,
       outside = addPane(r, away).id;
     snapshot(r);
+    const layout = stringify(home.model.nodes);
+    await execute(r, ctx, { "agent.move": { workspace: home.id, target: { pane: split }, before: { pane: a } } });
+    expect(snapshot(r).workspaces[0].agent_order).toEqual([{ pane: split }, { pane: a }, { pane: b }]);
+    expect(stringify(home.model.nodes)).toBe(layout);
     await execute(r, ctx, { "agent.move": { workspace: home.id, target: { pane: split }, before: null } });
     expect(home.agent_order.slice()).toEqual([{ pane: b }, { pane: a }, { pane: split }]);
     expect(home.model.count).toBe(2);
@@ -503,7 +563,7 @@ test("conversation groups share daemon state and reject cross-workspace members 
     await execute(r, ctx, { "group.rename": { workspace: home.id, group: 1, name: "Build" } });
     await execute(r, ctx, { "group.fold": { workspace: home.id, group: 1, folded: true } });
     expect(snapshot(r).workspaces[0].agent_groups).toEqual([
-      { id: 1, name: "Build", folded: true, members: [{ pane: a.id }, { pane: b.id }] },
+      { id: 1, name: "Build", folded: true, members: [{ pane: a.id }, { pane: b.id }], before: null },
     ]);
     await expect(
       execute(r, ctx, { "group.add": { workspace: home.id, group: 1, target: { pane: outside.id } } }),

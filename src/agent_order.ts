@@ -49,6 +49,12 @@ export function index(targets: Target[], target: Target) {
 export function rank(t: Target[], x: Target) {
   return index(t, x) ?? t.length;
 }
+/** Follow tab order while preserving a user's order within each split tab. */
+export function orderedPanes(model: Model, targets: Target[], order: Target[]): { pane: number }[] {
+  return targets
+    .filter((target): target is { pane: number } => "pane" in target)
+    .sort((a, b) => model.tabForPane(a.pane)! - model.tabForPane(b.pane)! || rank(order, a) - rank(order, b));
+}
 export class Order {
   items: Target[] = [];
   get len() {

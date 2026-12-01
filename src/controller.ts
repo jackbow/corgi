@@ -3396,7 +3396,6 @@ export class Controller {
       this.signin_exit ||
       this.sidebar_rows.fading(now) ||
       this.agent_drag?.scrolling() ||
-      this.agent_drag?.waiting() ||
       this.input_state.tab_drag?.dragging;
     return smooth ? 30 : corgiAnimation.frameDelay();
   }
@@ -9604,11 +9603,21 @@ export class Controller {
       if (release && (button & 3) === 0) {
         this.agent_drag = null;
         this.ui_mouse_down = false;
-        if (drag.dragging && !drag.cancelled && drag.grouping && sidebar.isAgent(drag.target)) {
+        const grouped = (command: CommandInput) =>
+          this.later(async lane => {
+            await this.edit(command, lane);
+            this.sidebar_rows.place();
+            this.dirty = true;
+          });
+        if (!drag.dragging && !drag.cancelled && sidebar.isSubgroup(drag.target)) {
+          const hit = side.hit(x, y);
+          if (hit.tag === "entry" && sidebar.sameTarget(live[hit.entry].target, drag.target))
+            this.selectAgent(drag.target);
+        } else if (drag.dragging && !drag.cancelled && drag.grouping && sidebar.isAgent(drag.target)) {
           const source = this.resolveAgent(drag.target),
             other = drag.grouping;
           if (source && sidebar.isSubgroup(other) && other.workspace === drag.workspace)
-            this.command({
+            grouped({
               "group.add": {
                 workspace: viewerRef.parts(drag.workspace).id,
                 group: other.subgroup,
@@ -9618,7 +9627,7 @@ export class Controller {
           else if (source && sidebar.isAgent(other) && this.agentWorkspace(other) === drag.workspace) {
             const destination = this.resolveAgent(other);
             if (destination)
-              this.command({
+              grouped({
                 "group.join": {
                   workspace: viewerRef.parts(drag.workspace).id,
                   target: source.target,
@@ -9626,27 +9635,54 @@ export class Controller {
                 },
               });
           }
-        } else if (drag.dragging && !drag.cancelled && drag.drop && sidebar.isAgent(drag.target)) {
-          // Pins and section order belong to a workspace; above another's row,
-          // the agent goes last in its own.
+        } else if (drag.dragging && !drag.cancelled && drag.drop) {
           const at = drag.before(),
-            other = at === null ? null : sidebar.agentId(live[at]),
-            before = other && this.agentWorkspace(other) === drag.workspace ? other : null,
-            place = {
+            destination = at === null ? null : live[at].target,
+            other =
+              destination && sidebar.isSubgroup(destination)
+                ? (this.agentEntries(true).find(
+                    e =>
+                      e.subgroup === destination.subgroup &&
+                      sidebar.isAgent(e.target) &&
+                      this.agentWorkspace(e.target) === destination.workspace,
+                  )?.target ?? null)
+                : destination,
+            before = other && sidebar.isAgent(other) && this.agentWorkspace(other) === drag.workspace ? other : null;
+          if (sidebar.isSubgroup(drag.target)) {
+            grouped({
+              "group.move": {
+                workspace: viewerRef.parts(drag.workspace).id,
+                group: drag.target.subgroup,
+                before:
+                  before && !(destination && sidebar.isSubgroup(destination))
+                    ? this.resolveAgent(before)!.target
+                    : null,
+                before_group:
+                  destination && sidebar.isSubgroup(destination) && destination.workspace === drag.workspace
+                    ? destination.subgroup
+                    : null,
+                mode: drag.action,
+              },
+            });
+          } else if (sidebar.isAgent(drag.target)) {
+            // Pins and section order belong to a workspace; above another's row,
+            // the agent goes last in its own.
+            const place = {
               workspace: viewerRef.parts(drag.workspace).id,
               target: this.resolveAgent(drag.target)!.target,
               before: before ? this.resolveAgent(before)!.target : null,
             };
-          const settle = drag.action === "place" ? this.agent_since.move(drag.target, before) : undefined;
-          this.optimistic(
-            drag.action === "move"
-              ? { "agent.move": place }
-              : drag.action === "place"
-                ? { "agent.place": place }
-                : { "agent.pin": { ...place, pinned: true } },
-            settle,
-          );
-          this.sidebar_rows.place();
+            const settle = drag.action === "place" ? this.agent_since.move(drag.target, before) : undefined;
+            this.optimistic(
+              drag.action === "move"
+                ? { "agent.move": place }
+                : drag.action === "place"
+                  ? { "agent.place": place }
+                  : { "agent.pin": { ...place, pinned: true } },
+              settle,
+            );
+            this.sidebar_rows.place();
+          }
         }
       }
       this.dirty = true;
@@ -10089,7 +10125,19 @@ export class Controller {
                   anchor_x: x,
                   anchor_y: y,
                 });
-              } else if (button === 0) this.selectAgent(target);
+              } else if (button === 0) {
+                if (this.away(target)) this.selectAgent(target);
+                else
+                  this.agent_drag = AgentDrag.init(
+                    side,
+                    index,
+                    x,
+                    y,
+                    target.workspace,
+                    this.current().id,
+                    this.prefs.agentSort(),
+                  );
+              }
               break;
             }
             // Another machine's rows have no menus or drags here: they switch to it, or fold.
@@ -10539,12 +10587,10 @@ export class Controller {
     this.pollPRDiff();
     this.pollPrompt();
     if (!valid()) return;
-    if (this.agent_drag && (this.agent_drag.scrolling() || this.agent_drag.waiting())) {
+    if (this.agent_drag?.scrolling()) {
       const entries = this.sidebarEntries(),
         now = milliTimestamp(),
-        grouping = this.agent_drag.grouping,
         offset = this.agent_drag.scroll(this.sidebarView(entries), this.current().id, now);
-      if (!sidebar.sameTarget(grouping, this.agent_drag.grouping)) this.dirty = true;
       if (offset !== null) {
         this.agentOffset().set(offset);
         this.agent_drag.scrolled(this.sidebarView(entries), this.current().id, now);
@@ -11797,10 +11843,8 @@ export class Controller {
           this.workspace_drag && this.workspace_drag.preview !== null
             ? new sidebar.Preview(this.workspace_drag.source, this.workspace_drag.preview)
             : null,
-        dragged_agent:
-          this.agent_drag && this.agent_drag.preview !== null
-            ? new sidebar.Preview(this.agent_drag.source, this.agent_drag.preview)
-            : null,
+        dragged_agent: this.agent_drag?.dragging && !this.agent_drag.cancelled ? this.agent_drag.source : null,
+        agent_drop: this.agent_drag?.drop?.y ?? null,
         grouping_agent: this.agent_drag?.grouping ?? null,
         resizing: this.sidebar_drag
           ? this.sidebar_drag !== "split"

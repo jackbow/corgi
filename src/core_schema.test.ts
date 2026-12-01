@@ -192,7 +192,7 @@ test("the runtime wire matches protocol.version", () => {
   // `hello` and `server.reload` stay on 1 so new clients find old daemons; see HACKING.md.
   expect(protocol.management_version).toBe(1);
   expect(createHash("sha256").update(schemas.protocol).digest("hex")).toBe(
-    "72439c93adbf2df57935d24b0e2cf31a54cda41c8f6fc00e2484b07b3998acbf",
+    "96180a4dd83eab1ef3894283bbeeee7b6fb9226ac68588d60c76af7ecdf7c6dd",
   );
   const { server, client, dispose } = fixture();
   try {
@@ -298,7 +298,7 @@ test("saved handoff format matches its version", async () => {
   expect(handoff_version).toBe(7);
   expect(checkpoint_version).toBe(6);
   expect(createHash("sha256").update(schemas.handoff).digest("hex")).toBe(
-    "4bcfbc40cdac4290f0fef1ba680cc64f29c0163ef6160b58d1779fbfdbeecb30",
+    "138f57c424cfa4ef2f97d9d534b8f2bee111a279c66c423cca0cca90c6a990b0",
   );
   const { server, client, dispose } = fixture();
   const summaries = new Worker();

@@ -111,6 +111,7 @@ export function commands(): string {
     "  corgi group add ID PANE|headless:ID|current [--workspace ID]",
     "  corgi group remove PANE|headless:ID|current [--workspace ID]",
     "  corgi group rename ID NAME [--workspace ID]",
+    "  corgi group move ID [--before PANE|headless:ID|--before-group ID] [--workspace ID]",
     "  corgi group fold|unfold|ungroup ID [--workspace ID]",
     "    Group IDs belong to a workspace; inside Corgi, the caller supplies the workspace.",
     "    [--parent PANE|--no-parent] [--no-notify] [--timeout SECONDS] [--json]",

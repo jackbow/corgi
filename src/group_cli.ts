@@ -24,6 +24,14 @@ export function parse(words: string[], caller = 0) {
     case "rename":
       command = { "group.rename": { workspace, group: id(args.next()), name: args.next() } };
       break;
+    case "move": {
+      const group = id(args.next()),
+        before = args.options.has("before") ? agentTarget(args.required("before"), caller) : null,
+        before_group = args.options.has("before-group") ? id(args.required("before-group")) : null;
+      if (before && before_group) throw Error("Usage");
+      command = { "group.move": { workspace, group, before, before_group } };
+      break;
+    }
     case "fold":
     case "unfold":
       command = { "group.fold": { workspace, group: id(args.next()), folded: action === "fold" } };

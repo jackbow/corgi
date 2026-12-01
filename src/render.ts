@@ -262,7 +262,8 @@ export interface Ui {
   /** The host's cell in pixels, when it reports it. */
   cell_pixels: Cell | null;
   dragged_workspace: Preview | null;
-  dragged_agent: Preview | null;
+  dragged_agent: number | null;
+  agent_drop: number | null;
   grouping_agent: sidebar.Target | null;
   /** The axis of a divider or sidebar edge being dragged. */
   resizing: Axis | null;
@@ -364,6 +365,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     cell_pixels: null,
     dragged_workspace: null,
     dragged_agent: null,
+    agent_drop: null,
     grouping_agent: null,
     resizing: null,
     sidebar_offset: 0,
@@ -646,7 +648,7 @@ export function drawPrefixBar(w: Writer, area: Rect, preset: bindings.Source, pr
 }
 /** The sidebar a frame of `u` draws, so hit tests find what it shows. */
 export function sidebarView(u: Ui, width: number, height: number): SidebarView {
-  const entries = u.dragged_agent ? u.dragged_agent.apply(u.agents) : u.agents;
+  const entries = u.agents;
   let side = SidebarView.init(width, height, u.sidebar_open, u.sidebar_offset, entries.length, u.prefs.sidebar_split)
     .withSearch(u.agent_search)
     .withWidth(u.prefs.sidebar_width)
@@ -688,7 +690,8 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   side.workspace_scope = u.workspace_scope;
   side.resource_hover = u.resource_hover;
   side.corgi_intensity = u.corgi_setup?.previewIntensity(u.prefs) ?? u.prefs.corgi_intensity;
-  side.dragged = u.dragged_agent ? u.dragged_agent.destination : null;
+  side.dragged = u.dragged_agent;
+  side.drop_y = u.agent_drop;
   side.grouping = u.grouping_agent;
   side.dragged_workspace = u.dragged_workspace ? u.dragged_workspace.destination : null;
   return side;
@@ -706,7 +709,7 @@ export function frame(
   const view = layout ?? new LayoutView(new Model(), new Selection());
   const model = view.model;
   const w = new Writer();
-  const entries = u.dragged_agent ? u.dragged_agent.apply(u.agents) : u.agents;
+  const entries = u.agents;
   const workspaces = u.dragged_workspace ? u.dragged_workspace.apply(u.workspaces) : u.workspaces;
   const dragging =
     u.dragged_agent !== null ||

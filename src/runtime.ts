@@ -26,7 +26,15 @@ import * as trackers from "./trackers";
 import { Model as AgentModel } from "./providers/model";
 import { Status as InferenceStatus } from "./inference/setup";
 import { View as UsageView } from "./usage/live";
-import { index, key as agentKey, live as liveAgents, section, type Section, type Target } from "./agent_order";
+import {
+  index,
+  key as agentKey,
+  live as liveAgents,
+  orderedPanes,
+  section,
+  type Section,
+  type Target,
+} from "./agent_order";
 import type { Session } from "./headless";
 import { Briefs } from "./worktree_briefs";
 import * as worktreeAgents from "./worktree_agents";
@@ -1324,7 +1332,7 @@ export class Runtime {
   syncAgentOrder(ws: Workspace): boolean {
     const live = this.agentTargets(ws),
       groups_changed = ws.agent_groups.retain(live),
-      panes = live.filter(t => "pane" in t),
+      panes = orderedPanes(ws.model, live, ws.agent_order.items),
       ordered = ws.agent_order.without(live, { pane: 0 }).items;
     let i = 0;
     const next = ordered.map(t => ("pane" in t ? panes[i++] : t));

@@ -348,6 +348,13 @@ const commands = {
   "group.add": { workspace: "u32", group: "u32", target: "target" },
   "group.remove": { workspace: "u32", target: "target" },
   "group.rename": { workspace: "u32", group: "u32", name: "string" },
+  "group.move": {
+    workspace: "u32",
+    group: "u32",
+    before: ["?target", null],
+    before_group: ["?u32", null],
+    mode: ["move|place|starred", "move"],
+  },
   "group.fold": { workspace: "u32", group: "u32", folded: "bool" },
   "group.ungroup": { workspace: "u32", group: "u32" },
   "agent.pin": { workspace: "u32", target: "target", before: ["?target", null], pinned: ["bool", true] },

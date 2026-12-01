@@ -93,8 +93,33 @@ export function arrange(entries: sidebar.Entry[], workspaces: Workspace[], unfol
       if (group.members.length !== 0) continue;
       const at = result.findIndex(e => sidebar.isGroup(e.target) && e.target.group === workspace);
       if (at >= 0 && result[at].group.folded) continue;
+      const target =
+        group.before == null
+          ? null
+          : "pane" in group.before
+            ? viewerRef.pane(viewerRef.parts(workspace).machine, group.before.pane)
+            : viewerRef.headless(viewerRef.parts(workspace).machine, group.before.headless);
+      let destination = target === null ? -1 : result.findIndex(e => e.target === target);
+      if (destination < 0 && target !== null) {
+        const parent = membership.get(target);
+        if (parent)
+          destination = result.findIndex(
+            e =>
+              sidebar.isSubgroup(e.target) &&
+              e.target.workspace === parent.workspace &&
+              e.target.subgroup === parent.group.id,
+          );
+      }
+      if (destination >= 0 && result[destination].subgroup !== undefined) {
+        const id = result[destination].subgroup;
+        while (destination > 0 && result[destination].subgroup === id) destination--;
+      }
+      if (destination < 0) {
+        destination = at < 0 ? result.length : at + 1;
+        if (at >= 0) while (destination < result.length && !sidebar.isGroup(result[destination].target)) destination++;
+      }
       result.splice(
-        at + 1,
+        destination,
         0,
         sidebar.entry({
           target: { subgroup: group.id, workspace },

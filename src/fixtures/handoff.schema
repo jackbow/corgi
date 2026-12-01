@@ -252,6 +252,10 @@ $.last_bell_target?.headless: u32
 $.runtime.workspaces[].agent_groups[].id: u32
 $.runtime.workspaces[].agent_groups[].name: string
 $.runtime.workspaces[].agent_groups[].folded: bool
+$.runtime.workspaces[].agent_groups[].before: optional
+$.runtime.workspaces[].agent_groups[].before?: one of
+$.runtime.workspaces[].agent_groups[].before?|pane: u32
+$.runtime.workspaces[].agent_groups[].before?|headless: u32
 $.runtime.workspaces[].agent_groups[].members[]: one of
 $.runtime.workspaces[].agent_groups[].members[]|pane: u32
 $.runtime.workspaces[].agent_groups[].members[]|headless: u32

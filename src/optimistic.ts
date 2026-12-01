@@ -1,6 +1,6 @@
 import * as docking from "./docking";
 import * as protocol from "./protocol";
-import { Order, Pins, live, type Target } from "./agent_order";
+import { Order, Pins, live, orderedPanes, type Target } from "./agent_order";
 import { moveBefore } from "./workspace";
 import type { Runtime, Workspace } from "./mirror";
 
@@ -109,7 +109,7 @@ function agents(runtime: Runtime, ws: Workspace): Target[] {
 /** Keep immediate pane rows in the same order as the numbered tabs. */
 function syncAgentOrder(runtime: Runtime, ws: Workspace): void {
   const targets = agents(runtime, ws),
-    panes = targets.filter(t => "pane" in t),
+    panes = orderedPanes(ws.model, targets, ws.agent_order),
     order = Order.restore(ws.agent_order).without(targets, { pane: 0 });
   let i = 0;
   ws.agent_order = order.items.map(t => ("pane" in t ? panes[i++] : t));

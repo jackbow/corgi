@@ -360,6 +360,21 @@ test("a grouping destination highlights without changing selection or row order"
   expect(screen.text(out, 100, 30).indexOf("Agent 1")).toBeLessThan(screen.text(out, 100, 30).indexOf("Agent 2"));
 });
 
+test("a move target accents the existing separator while retaining conversation text", () => {
+  const entries = [1, 2].map(id =>
+      entry({ target: viewerRef.pane(0, id), name: `Agent ${id}`, cwd: "/repo", state: "working" }),
+    ),
+    view = View.init(100, 30, true, 0, 2).withEntries(entries);
+  view.corgi_intensity = 0;
+  const original = draw(view, entries, [], 1000);
+  view.drop_y = view.middle() + 3;
+  const out = draw(view, entries, [], 1000);
+  expect(out).toContain("\x1b[4m" + palette.underline("accent"));
+  expect(screen.text(out, 100, 30)).toContain("Agent 1");
+  expect(screen.text(out, 100, 30)).toContain("Agent 2");
+  expect(screen.text(out, 100, 30)).toBe(screen.text(original, 100, 30));
+});
+
 test("subagent badge shares the second row without reserving empty space", () => {
   const e = entry({
     target: viewerRef.pane(0, 1),

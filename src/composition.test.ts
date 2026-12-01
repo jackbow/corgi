@@ -480,7 +480,7 @@ test("selection, images and mismatched geometry keep their pane on the complete 
 
 test("pane updates during a sidebar drag retain the final hidden cursor", () => {
   const f = fixture(false),
-    fields = { dragged_agent: new sidebar.Preview(0, 0) };
+    fields = { dragged_agent: 0 };
   try {
     f.update(0, "before drag");
     const first = f.compose(fields);

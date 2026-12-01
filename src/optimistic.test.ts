@@ -68,6 +68,35 @@ test("a moved agent keeps its place through snapshots from before and after the 
     runtime.destroy();
   }
 });
+
+test("moving split conversations keeps their new sidebar order without changing splits", () => {
+  const runtime = new mirror.Runtime();
+  const initial = {
+    workspaces: [
+      {
+        id: 1,
+        model: {
+          nodes: [{ split: { axis: "horizontal", ratio: 500, first: 1, second: 2 } }, { pane: 1 }, { pane: 2 }],
+          tabs: [{ id: 1, root: 0, title: "" }],
+          revision: 0,
+        },
+        agent_order: [{ pane: 1 }, { pane: 2 }],
+      },
+    ],
+    panes: [1, 2].map(id => ({ id, workspace: 1, agent: { provider: "claude", session: `s${id}` } })),
+  };
+  try {
+    runtime.receive(null as any, initial);
+    const layout = structuredClone(runtime.workspaces.items[0].model.nodes);
+    assume(runtime, { "agent.move": { workspace: 1, target: { pane: 2 }, before: { pane: 1 } } });
+    expect(runtime.workspaces.items[0].agent_order).toEqual([{ pane: 2 }, { pane: 1 }]);
+    expect(runtime.workspaces.items[0].model.nodes).toEqual(layout);
+    runtime.receive(null as any, initial);
+    expect(runtime.workspaces.items[0].agent_order).toEqual([{ pane: 2 }, { pane: 1 }]);
+  } finally {
+    runtime.destroy();
+  }
+});
 test("an edit that no longer applies drops itself", () => {
   const runtime = new mirror.Runtime();
   try {

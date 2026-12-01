@@ -81,6 +81,7 @@ const options = new Set([
   "command",
   "cwd",
   "before",
+  "before-group",
   "after",
   "width",
   "height",

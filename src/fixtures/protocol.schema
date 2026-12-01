@@ -1636,6 +1636,15 @@ $.requests|session.command.command|group.remove.workspace: u32
 $.requests|session.command.command|group.remove.target: one of
 $.requests|session.command.command|group.remove.target|pane: u32
 $.requests|session.command.command|group.remove.target|headless: u32
+$.requests|session.command.command|group.move.workspace: u32
+$.requests|session.command.command|group.move.group: u32
+$.requests|session.command.command|group.move.before: optional
+$.requests|session.command.command|group.move.before?: one of
+$.requests|session.command.command|group.move.before?|pane: u32
+$.requests|session.command.command|group.move.before?|headless: u32
+$.requests|session.command.command|group.move.before_group: optional
+$.requests|session.command.command|group.move.before_group?: u32
+$.requests|session.command.command|group.move.mode: enum move place starred
 $.requests|session.command.command|group.rename.workspace: u32
 $.requests|session.command.command|group.rename.group: u32
 $.requests|session.command.command|group.rename.name: string
@@ -1647,6 +1656,10 @@ $.requests|session.command.command|group.ungroup.group: u32
 $.snapshot.workspaces[].agent_groups[].id: u32
 $.snapshot.workspaces[].agent_groups[].name: string
 $.snapshot.workspaces[].agent_groups[].folded: bool
+$.snapshot.workspaces[].agent_groups[].before: optional
+$.snapshot.workspaces[].agent_groups[].before?: one of
+$.snapshot.workspaces[].agent_groups[].before?|pane: u32
+$.snapshot.workspaces[].agent_groups[].before?|headless: u32
 $.snapshot.workspaces[].agent_groups[].members[]: one of
 $.snapshot.workspaces[].agent_groups[].members[]|pane: u32
 $.snapshot.workspaces[].agent_groups[].members[]|headless: u32

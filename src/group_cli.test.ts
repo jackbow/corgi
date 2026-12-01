@@ -20,4 +20,11 @@ test("group commands scope mutations to the caller or an explicit workspace", ()
   expect(() => parse(["group", "list"])).toThrow("MissingWorkspace");
   expect(() => parse(["group", "add", "2", "current"])).toThrow("NoCallerPane");
   expect(() => parse(["group", "rename", "2"], 3)).toThrow("Usage");
+  expect(parse(["group", "move", "2", "--before", "headless:4"], 3).command).toEqual({
+    "group.move": { workspace: 0, group: 2, before: { headless: 4 }, before_group: null },
+  });
+  expect(parse(["group", "move", "2", "--before-group", "5"], 3).command).toEqual({
+    "group.move": { workspace: 0, group: 2, before: null, before_group: 5 },
+  });
+  expect(() => parse(["group", "move", "2", "--before", "3", "--before-group", "4"], 3)).toThrow("Usage");
 });

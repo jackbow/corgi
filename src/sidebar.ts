@@ -749,6 +749,7 @@ export class View {
   private index: Index = View.index([]);
   dragged: number | null = null;
   grouping: Target | null = null;
+  drop_y: number | null = null;
   /** The agent entry under the pointer. */
   hovered: number | null = null;
   dragged_workspace: number | null = null;
@@ -1546,6 +1547,9 @@ export class View {
       w.write(stroke.repeat(run - left - grip.length) + (!boxed ? "┥" : v.focus === "agents" ? "┐" : "┘"));
     }
     v.drawAgents(w, entries, now_ms);
+    if (v.drop_y !== null && v.drop_y === v.middle() + 1) {
+      w.write(w.cup(v.drop_y + 1, 2) + fg("accent") + "━".repeat(Math.max(0, v.width - 3)) + "\x1b[0m");
+    }
   }
   /** The focused list's box: the lists' view draws its right edge and the
    * rule; this closes it on the left and, off the rule, on top and bottom. */
@@ -2047,17 +2051,20 @@ export class View {
     const dotted = grouped && !last_in_group && v.supports_kitty_graphics;
     // A starred row outside a group's rail takes a gold edge and divider.
     const gilded = e.starred && !grouped;
-    const line = ghost
-      ? ghost_underline
-      : dotted
-        ? dotted_underline
-        : divider
-          ? gilded
-            ? star_underline
-            : rule_underline
-          : "";
+    const dropping = v.drop_y === y + 1;
+    const line = dropping
+      ? "\x1b[4m" + palette.underline("accent")
+      : ghost
+        ? ghost_underline
+        : dotted
+          ? dotted_underline
+          : divider
+            ? gilded
+              ? star_underline
+              : rule_underline
+            : "";
     // Dotted lines start under the name, leaving the guide and activity clear.
-    const underline_x = dotted ? 5 : 2;
+    const underline_x = dotted && !dropping ? 5 : 2;
     const compacting = e.state === "working" && e.compacting;
     // Without sleeping corgis, a dim Z marks an idle agent; unseen ones are
     // brighter. Selected rows take muted, as faint is too dim on them.
@@ -2112,7 +2119,7 @@ export class View {
     w.write(`${w.cup(y + 2, x + underline_x)}${line}`);
     w.splat(" ", v.width - 1 - underline_x);
     w.write(
-      `${w.cup(y + 2, x + 2)}${dotted ? "\x1b[24m" : ""}${activity_color}${activity}${w.cup(y + 2, x + 5)}${dotted ? line : ""}` +
+      `${w.cup(y + 2, x + 2)}${dotted && !dropping ? "\x1b[24m" : ""}${activity_color}${activity}${w.cup(y + 2, x + 5)}${dotted ? line : ""}` +
         fg("text"),
     );
     const presentation = corgiAnimation.observe(
@@ -2182,7 +2189,7 @@ export class View {
   private drawSubgroupBottom(w: Writer, y: number): void {
     w.write(
       w.cup(y + 1, 1) +
-        new Style({ fg: "line", bg: "surface" }).sgr() +
+        new Style({ fg: this.drop_y === y ? "accent" : "line", bg: "surface" }).sgr() +
         "╰" +
         "─".repeat(Math.max(0, this.width - 3)) +
         "╯\x1b[0m",

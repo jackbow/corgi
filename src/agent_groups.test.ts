@@ -33,4 +33,6 @@ test("groups restore names, fold state and membership without sharing references
   expect(() => Groups.restore([{ ...group, members: [{ pane: -1 }] }])).toThrow("InvalidAgentGroups");
   expect(() => Groups.restore([group, { ...group, id: 2 }])).toThrow("InvalidAgentGroups");
   expect(() => groups.rename(group.id, "")).toThrow("InvalidName");
+  expect(() => Groups.restore([{ ...group, before: { pane: -1 } }])).toThrow("InvalidAgentGroups");
+  expect(Groups.restore([{ ...group, before: { headless: 5 } }]).get(group.id).before).toEqual({ headless: 5 });
 });

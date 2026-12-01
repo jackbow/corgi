@@ -34,7 +34,9 @@ corgi group list --json
 Use the returned group ID rather than assuming `1`. `run --group ID|NAME`
 selects a group by ID or finds/creates one by name. `group rename`,
 `group fold`, `group unfold`, `group remove`, and `group ungroup` manage it;
-ungrouping keeps its agents running. Commands default to your workspace;
+ungrouping keeps its agents running. `group move ID --before PANE` or
+`--before-group ID` moves a whole group; omit the destination to move it last.
+Commands default to your workspace;
 outside Corgi, pass `--workspace ID`.
 
 `run` creates ordinary tabs. Helpers inherit the calling agent's workspace and

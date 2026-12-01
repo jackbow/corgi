@@ -43,8 +43,9 @@ feature list and behavior changes.
   conversations through the sidebar or existing keyboard shortcuts.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
-  Drag conversations to reorder them; hold over another conversation briefly
-  to create a named subgroup in a rounded box with instant folding.
+  Drag conversations or group headers using stationary drop highlights:
+  separators move, conversation names group, and release snaps into place.
+  Named subgroups use rounded boxes with instant folding.
   Terminal splits reuse their source's group. Group timestamps follow the newest
   child message. The CLI manages groups and launches helpers into them.
   Archived conversations restore at a clean prompt with a resume hint.

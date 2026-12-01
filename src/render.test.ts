@@ -49,6 +49,17 @@ test("grouping previews highlight the destination without reordering agents", ()
   expect(side.entries.map(e => e.target)).toEqual(agents.map(e => e.target));
   expect(side.dragged).toBeNull();
 });
+test("move previews retain every row's position and highlight only a separator", () => {
+  const agents = [1, 2, 3].map(id => sidebar.entry({ target: viewerRef.pane(0, id), name: `Agent ${id}` })),
+    u = ui({ agents, dragged_agent: 0, message: "", copy_mode: false }),
+    original = sidebarView(u, 100, 30);
+  u.agent_drop = original.middle() + 5;
+  const preview = sidebarView(u, 100, 30);
+  expect(preview.entries.map(e => e.target)).toEqual(agents.map(e => e.target));
+  for (let y = 0; y < 30; y++) expect(preview.hit(10, y)).toEqual(original.hit(10, y));
+  expect(preview.drop_y).toBe(u.agent_drop);
+  expect(preview.grouping).toBeNull();
+});
 type Rows = (x: number, y: number, h: number, dimmed: boolean) => string;
 /** A pane's terminal that draws `rows`, with no links. */
 function stubTerminal(rows: Rows = () => "", cursor: { x: number; y: number } | null = null) {
@@ -280,7 +291,7 @@ test("the agent under the pointer takes the hover tint until the pointer leaves 
         copy_mode: false,
         agents: entries,
         scope_menu: c.scope_menu ? new sidebar.ScopeMenu() : null,
-        dragged_agent: c.drag ? new sidebar.Preview(0, 0) : null,
+        dragged_agent: c.drag ? 0 : null,
       }),
     );
     if (c.tinted !== undefined) {

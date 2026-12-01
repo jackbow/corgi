@@ -122,6 +122,75 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
     case "group.rename":
       r.getWorkspace(request.payload.workspace).agent_groups.rename(request.payload.group, request.payload.name);
       break;
+    case "group.move": {
+      const q = request.payload,
+        ws = r.getWorkspace(q.workspace),
+        group = ws.agent_groups.get(q.group),
+        destination =
+          q.before_group !== null
+            ? ws.agent_groups.get(q.before_group)
+            : q.before
+              ? (ws.agent_groups.containing(q.before) ?? null)
+              : null,
+        live = r.agentTargets(ws),
+        order = q.mode === "move" ? ws.agent_order : q.mode === "place" ? ws.activity_order : ws.pinned_agents;
+      if (destination === group) break;
+      if (q.before !== null && q.before_group !== null) throw Error("InvalidDestination");
+      const members = [...order.items, ...live].filter(
+        (target, i, all) =>
+          group.members.some(member => agentOrder.equal(member, target)) &&
+          live.some(member => agentOrder.equal(member, target)) &&
+          (q.mode !== "starred" || ws.pinned_agents.has(target)) &&
+          all.findIndex(member => agentOrder.equal(member, target)) === i,
+      );
+      let before = destination
+        ? ([...order.items, ...live].find(t => destination.members.some(member => agentOrder.equal(member, t))) ??
+          destination.before ??
+          null)
+        : q.before;
+      if (before && !live.some(t => agentOrder.equal(t, before!))) throw Error("InvalidDestination");
+      if (before && members.some(t => agentOrder.equal(t, before!))) {
+        if (!destination || destination.members.length !== 0) break;
+        const ordered = [...order.items, ...live].filter(
+          (target, i, all) =>
+            live.some(member => agentOrder.equal(member, target)) &&
+            all.findIndex(member => agentOrder.equal(member, target)) === i,
+        );
+        const last = Math.max(...members.map(t => ordered.findIndex(other => agentOrder.equal(t, other))));
+        before = ordered.slice(last + 1).find(t => !members.some(member => agentOrder.equal(member, t))) ?? null;
+        destination.before = before;
+      }
+      if (members.length > 0) {
+        const limit = destination?.members.length === 0 ? ws.agent_groups.items.indexOf(destination) : Infinity;
+        for (const [index, empty] of ws.agent_groups.items.entries())
+          if (
+            index < limit &&
+            empty !== group &&
+            empty.members.length === 0 &&
+            (before === null ? empty.before == null : empty.before && agentOrder.equal(empty.before, before))
+          )
+            empty.before = members[0];
+      }
+      group.before = before;
+      const at = ws.agent_groups.items.indexOf(group);
+      ws.agent_groups.items.splice(at, 1);
+      ws.agent_groups.items.splice(
+        destination ? ws.agent_groups.items.indexOf(destination) : ws.agent_groups.items.length,
+        0,
+        group,
+      );
+      for (const target of members)
+        await executeInner(
+          r,
+          ctx,
+          q.mode === "move"
+            ? { "agent.move": { workspace: q.workspace, target, before } }
+            : q.mode === "place"
+              ? { "agent.place": { workspace: q.workspace, target, before } }
+              : { "agent.pin": { workspace: q.workspace, target, before, pinned: true } },
+        );
+      break;
+    }
     case "group.fold":
       r.getWorkspace(request.payload.workspace).agent_groups.get(request.payload.group).folded = request.payload.folded;
       break;

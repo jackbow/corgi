@@ -12,6 +12,8 @@ export interface Group {
   name: string;
   folded: boolean;
   members: Target[];
+  /** Empty groups sit before this agent, or at the workspace's end. */
+  before?: Target | null;
 }
 
 /** Named, single-level groups within a workspace. */
@@ -50,11 +52,22 @@ export class Groups {
           throw Error("InvalidAgentGroups");
         seen.add(key(target));
       }
+      if (
+        group.before != null &&
+        (typeof group.before !== "object" ||
+          Object.keys(group.before).length !== 1 ||
+          !("pane" in group.before || "headless" in group.before) ||
+          !Number.isSafeInteger("pane" in group.before ? group.before.pane : group.before.headless) ||
+          ("pane" in group.before ? group.before.pane : group.before.headless) <= 0 ||
+          ("pane" in group.before ? group.before.pane : group.before.headless) > 0xffffffff)
+      )
+        throw Error("InvalidAgentGroups");
       groups.items.push({
         id: group.id,
         name: label(group.name),
         folded: group.folded,
         members: structuredClone(group.members),
+        before: group.before ? { ...group.before } : null,
       });
     }
     return groups;
@@ -70,6 +83,7 @@ export class Groups {
       name: cleaned,
       folded: false,
       members: [] as Target[],
+      before: null,
     };
     this.items.push(group);
     return group;
@@ -112,6 +126,10 @@ export class Groups {
       const members = group.members.filter(member => keys.has(key(member)));
       changed ||= members.length !== group.members.length;
       group.members = members;
+      if (group.before && !keys.has(key(group.before))) {
+        group.before = null;
+        changed = true;
+      }
     }
     return changed;
   }

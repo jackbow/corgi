@@ -275,7 +275,7 @@ test("a click, cancellation, resize, or changed entries cannot keep drag scrolli
   }
 });
 
-test("ordinary body drops reorder; holding over a conversation groups", () => {
+test("names highlight grouping immediately; bottom separators select moving", () => {
   const entries = [row(viewerRef.pane(0, 1), null), row(viewerRef.pane(0, 2), null)],
     view = View.init(100, 36, true, 0, 2).withEntries(entries),
     drag = Drag.init(view, 0, 10, yOf(view, 0), viewerRef.workspace(0, 1), 1);
@@ -285,18 +285,12 @@ test("ordinary body drops reorder; holding over a conversation groups", () => {
     return hit.tag === "entry" && hit.entry === 1;
   })!;
   drag.update(view, 1, 10, y, 1000);
-  expect(drag.grouping).toBeNull();
-  expect(drag.preview).not.toBeNull();
-  expect(drag.waiting()).toBe(true);
-  drag.update(view, 1, 10, y, 1499);
-  expect(drag.grouping).toBeNull();
-  drag.scroll(view, 1, 1500);
   expect(drag.grouping).toBe(viewerRef.pane(0, 2));
   expect(drag.drop).toBeNull();
-  expect(drag.waiting()).toBe(false);
-  drag.update(view, 1, 5, y);
+  drag.update(view, 1, 10, y + 1);
   expect(drag.grouping).toBeNull();
-  expect(drag.waiting()).toBe(false);
+  expect(drag.drop).toEqual({ index: 2, y: y + 1 });
+  expect(entries.map(e => e.target)).toEqual([viewerRef.pane(0, 1), viewerRef.pane(0, 2)]);
 });
 
 test("body drops reorder above and below conversations in manual and activity order", () => {
@@ -304,7 +298,7 @@ test("body drops reorder above and below conversations in manual and activity or
     const entries = [1, 2, 3].map(id => row(viewerRef.pane(0, id), "idle")),
       view = View.init(100, 36, true, 0, entries.length).withEntries(entries);
     for (const [source, y, before] of [
-      [2, bodyY(view, 0), 0],
+      [2, view.middle() + 1, 0],
       [0, bodyY(view, 2) + 1, null],
     ] as const) {
       const drag = Drag.init(view, source, 12, yOf(view, source), viewerRef.workspace(0, 1), 1, sort);
@@ -318,7 +312,7 @@ test("body drops reorder above and below conversations in manual and activity or
   }
 });
 
-test("leaving a grouping target restarts the hold, and stale rows cancel it", () => {
+test("leaving a grouping target clears it, and stale rows cancel the drop", () => {
   const entries = [1, 2, 3].map(id => row(viewerRef.pane(0, id), null)),
     view = View.init(100, 36, true, 0, entries.length).withEntries(entries),
     drag = Drag.init(view, 2, 12, yOf(view, 2), viewerRef.workspace(0, 1), 1);
@@ -326,24 +320,23 @@ test("leaving a grouping target restarts the hold, and stale rows cancel it", ()
   drag.update(view, 1, 12, bodyY(view, 0), 1000);
   drag.update(view, 1, 12, bodyY(view, 1), 1400);
   drag.scroll(view, 1, 1500);
-  expect(drag.grouping).toBeNull();
+  expect(drag.grouping).toBe(entries[1].target);
   drag.update(view, 1, 5, bodyY(view, 1), 1600);
+  expect(drag.grouping).toBeNull();
   drag.update(view, 1, 12, bodyY(view, 1), 2000);
   drag.scroll(view, 1, 2400);
-  expect(drag.grouping).toBeNull();
+  expect(drag.grouping).toBe(entries[1].target);
   drag.scroll(view, 1, 2500);
   expect(drag.grouping).toBe(entries[1].target);
   drag.update(view, 1, view.width + 1, bodyY(view, 1), 2600);
   expect(drag.grouping).toBeNull();
-  expect(drag.waiting()).toBe(false);
   drag.update(view, 1, 12, bodyY(view, 0), 3000);
   entries[0].exit = { frame_ms: 3000, progress: 0.5 };
   drag.scroll(view, 1, 4000);
   expect(drag.grouping).toBeNull();
-  expect(drag.waiting()).toBe(false);
 });
 
-test("members of the same subgroup reorder even after a hold; its header accepts other agents", () => {
+test("members of the same subgroup reorder; its header accepts other agents", () => {
   const workspace = viewerRef.workspace(0, 1),
     entries = [
       sidebarEntry({
@@ -363,7 +356,40 @@ test("members of the same subgroup reorder even after a hold; its header accepts
   member.update(view, 1, 12, bodyY(view, 1), 2000);
   expect(member.grouping).toBeNull();
   expect(member.before()).toBe(1);
-  expect(member.waiting()).toBe(false);
   outside.update(view, 1, 12, bodyY(view, 0), 1000);
   expect(outside.grouping).toEqual(entries[0].target);
+});
+
+test("folded and expanded groups move as units without splitting or merging another group", () => {
+  for (const folded of [false, true]) {
+    const workspace = viewerRef.workspace(0, 1),
+      heading = (id: number, folded: boolean) =>
+        sidebarEntry({
+          target: { subgroup: id, workspace },
+          name: `Group ${id}`,
+          group: { agents: 2, working: 0, attention: 0, folded, current: false },
+        }),
+      entries = [
+        heading(1, false),
+        { ...row(viewerRef.pane(0, 1), null), subgroup: 1 },
+        { ...row(viewerRef.pane(0, 2), null), subgroup: 1, subgroup_end: true },
+        heading(2, folded),
+        ...(folded
+          ? []
+          : [
+              { ...row(viewerRef.pane(0, 3), null), subgroup: 2 },
+              { ...row(viewerRef.pane(0, 4), null), subgroup: 2, subgroup_end: true },
+            ]),
+      ],
+      view = View.init(100, 50, true, 0, entries.length).withEntries(entries),
+      drag = Drag.init(view, 3, 12, bodyY(view, 3), workspace, 1);
+    drag.dragging = true;
+    for (const y of [bodyY(view, 1), bodyY(view, 1) + 1]) {
+      drag.update(view, 1, 12, y);
+      expect(drag.before()).toBe(0);
+      expect(drag.drop?.y).toBe(bodyY(view, 0) - 1);
+      expect(drag.grouping).toBeNull();
+    }
+    expect(drag.source_end).toBe(folded ? 4 : 6);
+  }
 });

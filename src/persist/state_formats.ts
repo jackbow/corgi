@@ -34,6 +34,7 @@ import * as r_2fab55a9485b from "./revisions/20261124_213350_2fab55a9485b_expose
 import * as r_401777a013d6 from "./revisions/20261124_225114_401777a013d6_integrate_remote_review_file_panes_and_announced";
 import * as r_63755426cdf3 from "./revisions/20261124_225114_63755426cdf3_store_the_prefix_as_a_key_chord";
 import * as r_c02f365d473e from "./revisions/20261201_013231_c02f365d473e_persist_workspace_conversation_subgroups";
+import * as r_13f9ef8ac71a from "./revisions/20261201_222509_13f9ef8ac71a_persist_empty_conversation_group_positions";
 
 export const revisions = [
   r_1dfaa1773956.revision,
@@ -70,9 +71,10 @@ export const revisions = [
   r_401777a013d6.revision,
   r_63755426cdf3.revision,
   r_c02f365d473e.revision,
+  r_13f9ef8ac71a.revision,
 ];
 export const heads = {
-  state: r_c02f365d473e.revision.id,
+  state: r_13f9ef8ac71a.revision.id,
   checkpoint: r_1dfaa1773956.revision.id,
   handoff: r_3a005bd21b0d.revision.id,
   workspaces: r_f4c12b1642bd.revision.id,
