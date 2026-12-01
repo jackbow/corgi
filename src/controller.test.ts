@@ -884,7 +884,7 @@ test("attention passes over archived workspaces", async () => {
   }
 });
 
-test("last tab follows keyboard, mouse and tab menu selection, including shell tabs", async () => {
+test("last tab follows keyboard and tab menu selection, including shell tabs", async () => {
   const s = controller(),
     snapshot = folders("/a", "/b", "/c");
   snapshot.workspaces[0].model = {
@@ -906,11 +906,7 @@ test("last tab follows keyboard, mouse and tab menu selection, including shell t
     expect(s.focused().id).toBe(1);
     await s.input(bytes("\x02l"));
     expect(s.focused().id).toBe(3);
-    const start = s.sidebarView([]).tabX(),
-      x = Array.from({ length: s.width - start }, (_, x) => x + start).find(
-        x => render.tabAt(s.layoutView(), s.width - start, x - start) === 1,
-      )!;
-    await s.input(bytes(`\x1b[<0;${x + 1};1M\x1b[<0;${x + 1};1m`));
+    await s.perform({ name: "tab", value: 2 });
     expect(s.focused().id).toBe(2);
     await s.perform({ name: "last-tab" });
     expect(s.focused().id).toBe(3);
@@ -9779,6 +9775,32 @@ test("dragging one conversation onto another sends a group mutation", async () =
     await s.settle();
     expect(sent).toContainEqual({ "group.join": { workspace: 1, target: { pane: 1 }, other: { pane: 2 } } });
   } finally {
+    viewer.close(s);
+  }
+});
+
+test("first-row mouse input reaches the pane without selecting tabs or opening a tab menu", async () => {
+  const s = controller();
+  s.receiveSnapshot(folders("/a"));
+  s.sidebar_open = false;
+  s.input_state.attached = true;
+  const pane = s.focused();
+  const mouseEvents = spyOn(pane.terminal, "mouseEvents").mockReturnValue(true);
+  const sent = spyOn(s, "sendMouse").mockImplementation(() => {});
+  try {
+    expect(s.area().y).toBe(0);
+    for (const button of [0, 2, 64, 65]) {
+      await mouseInput(s, `\x1b[<${button};8;1M`);
+      await mouseInput(s, "\x1b[<0;8;1m");
+    }
+    expect(sent).toHaveBeenCalledTimes(8);
+    expect(sent.mock.calls[0][1]).toEqual(expect.objectContaining({ y: 0 }));
+    expect(s.tab_menu).toBeNull();
+    expect(s.input_state.tab_drag).toBeNull();
+    expect(s.focused().id).toBe(pane.id);
+  } finally {
+    sent.mockRestore();
+    mouseEvents.mockRestore();
     viewer.close(s);
   }
 });

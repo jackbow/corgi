@@ -6,9 +6,6 @@ import {
   tabStart,
   maxTabStart,
   revealTab,
-  tabThumb,
-  track_rule,
-  thumb_rule,
   tabDrop,
   drawDividers,
   drawGhost,
@@ -338,7 +335,7 @@ test("dividers and the sidebar edge show resize pointers", () => {
     prs?: number;
   }[] = [
     { x: 63, y: 5, shape: "ew-resize" },
-    { x: 40, y: 15, shape: "ns-resize" },
+    { x: 40, y: 14, shape: "ns-resize" },
     { x: 27, y: 12, shape: "ew-resize" },
     { x: 67, y: 12, prs: 40, shape: "ew-resize" },
     { x: 50, y: 5, shape: "default" },
@@ -347,7 +344,7 @@ test("dividers and the sidebar edge show resize pointers", () => {
     // A drag keeps its pointer after leaving the one-cell divider.
     { x: 50, y: 5, resizing: "vertical", shape: "ns-resize" },
     { x: 63, y: 5, menu: true, shape: "default" },
-    { x: 40, y: 15, iterm2: true, shape: "sb_v_double_arrow" },
+    { x: 40, y: 14, iterm2: true, shape: "sb_v_double_arrow" },
   ];
   for (const c of cases) {
     const output = frame(
@@ -369,105 +366,29 @@ test("dividers and the sidebar edge show resize pointers", () => {
   }
 });
 
-test("tabs show each number in a badge before the title, the active one's in the accent", () => {
-  const m = new Model();
-  const selection = new Selection();
-  const view = new View(m, selection);
-  m.newTab("one");
-  m.newTab("a sixteen letter");
-  m.newTab("");
-  selection.reconcile(m);
-  selection.active = 2;
-  const tabs = (panes: Pane[]) => {
-    const out = frame(view, panes, 60, 10, ui({ sidebar_open: false, message: "", copy_mode: false }));
-    return out.slice(0, out.indexOf("\x1b[2;")).replace(/\x1b\[[?0-9;:]*[a-zA-Z]/g, "");
-  };
-  // Tabs are at least 12 columns, and a renamed one fits its whole title: 12, 20 and 12.
-  expect(tabs([])).toContain("▐1▌one      ▐2▌a sixteen letter ▐3▌         ▐+▌");
-  const out = frame(view, [], 60, 10, ui({ sidebar_open: false, message: "", copy_mode: false }));
-  const accent = palette.colors.accent.join(";");
-  expect(out).toMatch(new RegExp(`48;2;${accent}m3`));
-  expect(out).not.toMatch(new RegExp(`48;2;${accent}m1`));
-  // An untitled tab shows its focused pane's label.
-  selection.active = 0;
-  const pane = { id: m.firstPane(m.tabs[2].root), label: "", cwd: "/w/claude", command: "", agent: agent() } as Pane;
-  expect(tabs([pane])).toContain("▐3▌claude   ▐+▌");
-  m.tabs[0].title = "past the usual sixteen";
-  expect(tabs([pane])).toContain("▐1▌past the usual sixteen ▐2▌");
-  // A name the tab cuts trails off: its last two letters fade into the tab.
-  m.tabs[0].title = "one";
-  const fade = (share: number) => palette.fgRgb(palette.mix(palette.colors.surface, palette.colors.faint, share));
-  const long = { ...pane, label: "subagent sidebar study" };
-  expect(tabs([long])).toContain("▐3▌subagent ▐+▌");
-  const cut = frame(view, [long], 60, 10, ui({ sidebar_open: false, message: "", copy_mode: false }));
-  expect(cut).toContain(`${fade(65)}n`);
-  expect(cut).toContain(`${fade(35)}t`);
-  expect(out).not.toContain(fade(35));
-});
-
-test("agent tab names preserve Unicode and clip by cells without shifting the next tab", () => {
-  const m = new Model();
-  const selection = new Selection();
-  const view = new View(m, selection);
-  const id = m.newTab("");
-  m.newTab("next");
-  selection.reconcile(m);
-  const pane = stubPane({ id, cwd: "/tmp", agent: agent({ provider: "claude" }) });
-  const screen = new Terminal(40, 10);
-  try {
-    for (const [name, label] of [
-      ["🐶 fix tabs", "🐶 fix t"],
-      ["🐶🐱🐭🐹🐰", "🐶🐱🐭🐹"],
-      ["cafe\u0301 fixes", "cafe\u0301 fix"],
-      // Grapheme capture omits the redundant emoji presentation selector.
-      ["🐶\ufe0f fixes", "🐶 fixes"],
-      ["abcdefg🐶", "abcdefg"],
-      ["🐶\x1b\x07\u009bfix", "🐶???fix"],
-    ]) {
-      pane.agent.name = name;
-      const rendered = frame(view, [pane], 40, 10, ui({ sidebar_open: false, message: "", copy_mode: false }));
-      if (name === "🐶\ufe0f fixes") expect(rendered).toContain(name);
-      screen.feed(rendered);
-      const row = screen.text().split("\n")[0];
-      const padding = name === "abcdefg🐶" ? "  " : " ";
-      expect(row).toStartWith(`▐1▌${label}${padding}▐2▌next     ▐+▌`);
-    }
-  } finally {
-    screen.destroy();
-  }
-});
-
-test("a tab wears its program's mark after its number, once the host holds it, and not under a menu", () => {
-  const m = new Model();
-  const selection = new Selection();
-  const view = new View(m, selection);
-  m.newTab("");
-  m.newTab("");
-  selection.reconcile(m);
-  const pane = (id: number, command: string, brand: Pane["brand"]) => stubPane({ id, command, brand });
-  const panes = [pane(m.firstPane(m.tabs[0].root), "node", "node"), pane(m.firstPane(m.tabs[1].root), "htop", null)];
-  const store = new hostImages.Store();
-  const shown = (fields: Partial<Ui> = {}) =>
-    frame(view, panes, 60, 10, ui({ sidebar_open: false, message: "", copy_mode: false, ...fields }));
-  const row = (out: string) => out.slice(0, out.indexOf("\x1b[2;")).replace(/\x1b\[[?0-9;:]*[a-zA-Z]/g, "");
-  // Without Kitty images or the cell's size, nothing makes room for it.
-  expect(row(shown())).toContain("▐1▌node     ▐2▌htop     ▐+▌");
+test("panes fill the top row without tab labels, add buttons or tab images", () => {
+  const model = new Model(),
+    selection = new Selection();
+  const id = model.newTab("hidden-tab-label");
+  model.newTab("another-hidden-label");
+  selection.reconcile(model);
+  const pane = stubPane({ id, brand: "node", command: "node" }, stubTerminal(numbered));
+  const view = new View(model, selection);
   const cell = { width: 9, height: 18 };
-  let pictures = store.frame(cell);
-  const graphics = () => ({ pictures: (pictures = store.frame(cell)), cell_pixels: cell });
-  // The first frame places the mark; its picture goes ahead of the frame.
-  const first = shown(graphics()),
-    node = /\x1b\[1;4H\x1b_Ga=p,(i=\d+,)/.exec(pictures.commands())![1];
-  expect(row(first)).toContain("▐1▌  node   ▐2▌htop     ▐+▌");
-  expect(pictures.commands()).toContain(`\x1b[1;4H\x1b_Ga=p,${node}p=1,`);
-  expect(store.present().send).toContain(node);
-  shown({ ...graphics(), tab_menu: new TabMenu({ tab: m.tabs[0].id, anchor_x: 0 }) });
-  expect(pictures.commands()).toBe("");
-  shown({
-    ...graphics(),
-    agent_launcher: new LauncherMenu({ workspace: 1, selected: "codex", last: "codex", pinned: true }),
-  });
-  expect(pictures.commands()).not.toContain(node);
+  for (const open of [false, true]) {
+    const store = new hostImages.Store(),
+      pictures = store.frame(cell);
+    const options = ui({ sidebar_open: open, message: "", copy_mode: false, pictures, cell_pixels: cell });
+    const area = sidebarView(options, 100, 30).area();
+    const output = frame(view, [pane], 100, 30, options);
+    expect(area.y).toBe(0);
+    expect(area.h).toBe(30);
+    expect(output).toContain(`\x1b[1;${area.x + 1}Hrow0`);
+    expect(output).not.toContain("hidden-tab-label");
+    expect(output).not.toContain("another-hidden-label");
+    expect(output).not.toContain("▐+▌");
+    expect(pictures.commands()).not.toMatch(/\x1b\[1;\d+H\x1b_Ga=p/);
+  }
 });
 
 test("an agent's tab wears its provider's mark", () => {
@@ -536,49 +457,6 @@ test("the tab bar scrolls by whole tabs and reveals a tab with the smallest chan
   // A tab wider than the bar shows alone.
   expect(maxTabStart(view, 5)).toBe(5);
   expect(revealTab(view, 5, 4)).toBe(4);
-});
-
-test("the tab bar underlines its scrollbar only while hovered and overflowing", () => {
-  const m = new Model();
-  const selection = new Selection();
-  const view = new View(m, selection);
-  for (let i = 0; i < 4; i++) m.newTab("");
-  selection.reconcile(m);
-  expect(tabThumb(view, 51)).toBeNull();
-  const hover = () => ui({ sidebar_open: false, pointer: { x: 5, y: 0 }, message: "", copy_mode: false });
-  const fits = frame(view, [], 51, 10, hover());
-  expect(fits).not.toContain(track_rule);
-  expect(fits).not.toContain(thumb_rule);
-  for (let i = 0; i < 2; i++) m.newTab("");
-  selection.reconcile(m);
-  expect(tabThumb(view, 51)).toEqual({ start: 0, len: 6 });
-  selection.offset = 1;
-  expect(tabThumb(view, 51)).toEqual({ start: 21, len: 6 });
-  selection.offset = 2;
-  expect(tabThumb(view, 51)).toEqual({ start: 42, len: 6 });
-  selection.offset = 0;
-  // The knob starts the first tab; the dotted track runs on under all four. Each
-  // style change repeats the rule: the knob spans the first tab's edge, badge,
-  // badge end and label, then the track takes over.
-  const hovered = frame(view, [], 51, 10, hover());
-  expect(count(hovered, thumb_rule)).toBe(4);
-  expect(count(hovered, track_rule)).toBe(13);
-  // Off the tab row, with no pointer, or under a menu, it hides.
-  for (const c of [
-    ui({ sidebar_open: false, pointer: { x: 5, y: 1 }, message: "", copy_mode: false }),
-    ui({ sidebar_open: false, message: "", copy_mode: false }),
-    ui({
-      sidebar_open: false,
-      pointer: { x: 5, y: 0 },
-      tab_menu: new TabMenu({ tab: m.tabs[0].id, anchor_x: 0 }),
-      message: "",
-      copy_mode: false,
-    }),
-  ]) {
-    const plain = frame(view, [], 51, 10, c);
-    expect(plain).not.toContain(track_rule);
-    expect(plain).not.toContain(thumb_rule);
-  }
 });
 
 interface TestCell {
@@ -885,7 +763,7 @@ test("the launcher dims the panes behind it", () => {
   expect(frame(new View(m, selection), [pane], 100, 30, u)).toContain("dimmed");
 });
 
-test("a swap preview on a single-pane tab stays below the tabs and inside the pane area", () => {
+test("a swap preview on a single-pane tab stays inside the pane area", () => {
   const model = new Model(),
     source = model.newTab("Source");
   model.split(source, "horizontal");
@@ -912,7 +790,6 @@ test("a swap preview on a single-pane tab stays below the tabs and inside the pa
         }),
       );
       const after = screen.text().split("\n");
-      expect(after[0]).toBe(before[0]);
       expect(after[area.y][area.x]).toBe("╭");
       expect(after[area.y][area.x + area.w - 1]).toBe("╮");
       expect(after[area.y + area.h - 1][area.x]).toBe("╰");
@@ -939,7 +816,7 @@ test("a ghost dims the bottom half of the pane area, each row where entering lea
   expect(testVisible(text)).toContain("┄┄ ↓ release notes ↓ ┄");
 });
 
-test("a workspace ghost dims the top half with its tabs, each row where switching leaves it", () => {
+test("a workspace ghost dims the top half without tabs, each row where switching leaves it", () => {
   const m = new Model();
   const selection = new Selection();
   const id = m.newTab("notes");
@@ -949,14 +826,14 @@ test("a workspace ghost dims the top half with its tabs, each row where switchin
   const out = new Writer();
   const covered = drawWorkspaceGhost(out, { name: "alpha", view: new View(m, selection) }, [pane], side, 100, "corgi");
   const text = out.buffered();
-  // The cut is row 11: rows from it on stay as they were.
-  expect(text).toContain("\x1b[2;29Hdimrow0");
-  expect(text).toContain("\x1b[11;29Hdimrow9");
+  // The cut is row 10: rows from it on stay as they were.
+  expect(text).toContain("\x1b[1;29Hdimrow0");
+  expect(text).toContain("\x1b[10;29Hdimrow9");
   expect(text).not.toContain("row10");
-  expect(testVisible(text)).toContain("notes");
-  expect(text).toContain("\x1b[12;29H");
+  expect(testVisible(text)).not.toContain("notes");
+  expect(text).toContain("\x1b[11;29H");
   expect(testVisible(text)).toContain("┄┄ ↑ alpha ↑ ┄");
-  expect(covered).toEqual(new Rect(28, 0, 72, 12));
+  expect(covered).toEqual(new Rect(28, 0, 72, 11));
 });
 
 test("Manage rows advertise grab, model-pointer and search-text cursors without moving keyboard focus", () => {
@@ -1046,7 +923,7 @@ test("the prompt draws over dimmed panes, with no pane cursor, and places brand 
   const plain = draw();
   expect(plain).toContain("plain");
   expect(plain).toContain("\x1b[?25h");
-  expect(pictures.commands()).toMatch(/\x1b\[1;\d+H\x1b_Ga=p/);
+  expect(pictures.commands()).not.toMatch(/\x1b\[1;\d+H\x1b_Ga=p/);
   u.prompt_draw = (w, marks) => {
     w.write("\x1b[10;20HPROMPT");
     placed.push(marks!("claude", 30, 12), marks!("pi", 30, 13));
@@ -1056,8 +933,7 @@ test("the prompt draws over dimmed panes, with no pane cursor, and places brand 
   expect(out).toContain("dimmed");
   expect(out.indexOf("PROMPT")).toBeGreaterThan(out.indexOf("dimmed"));
   expect(out).not.toContain("\x1b[?25h");
-  // Tab marks stay up unless what the prompt drew reaches them.
-  expect(pictures.commands()).toMatch(/\x1b\[1;\d+H\x1b_Ga=p/);
+  expect(pictures.commands()).not.toMatch(/\x1b\[1;\d+H\x1b_Ga=p/);
   expect(pictures.commands()).toContain("\x1b[13;31H\x1b_Ga=p");
   // Pi has no mark: the prompt writes its glyph.
   expect(placed).toEqual([true, false]);

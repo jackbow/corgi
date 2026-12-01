@@ -136,3 +136,16 @@ test("malformed docking requests are rejected at the wire boundary", () => {
   ])
     expect(() => protocol.decodeCommand({ "layout.dock": { ...request, ...patch } })).toThrow();
 });
+
+test("docking at the top pane edge does not target hidden tabs", () => {
+  const s = scene();
+  const area = new layout.Rect(0, 0, 120, 36);
+  const drag = new Drag(1, s.drag.source, s.source, s.model, s.view.selection, area, 0, 120, 36, 17, 5);
+  drag.dragging = true;
+  drag.update(s.view, 60, 0, 117, 1000);
+  expect(drag.drop).toEqual({ kind: "beside", pane: s.a, direction: "up", whole: false });
+  expect(drag.plan).not.toBeNull();
+  expect(drag.drop_x).toBeNull();
+  expect(drag.hover).toBeNull();
+  expect(drag.scroll).toBeNull();
+});

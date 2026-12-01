@@ -938,7 +938,7 @@ export class View {
   }
   static paneArea(cols: number, rows: number, width: number, panel: number, drawer: Section | null, left = 0): Rect {
     const x = (drawer !== null ? 0 : width) + left;
-    return new Rect(x, 1, sat(cols - x, panel), sat(rows, 1));
+    return new Rect(x, 0, sat(cols - x, panel), rows);
   }
   static init(
     cols: number,
@@ -1319,12 +1319,12 @@ export class View {
     return View.paneArea(this.cols, this.rows, this.width, this.panel, this.drawer, this.left_panel);
   }
   tabX(): number {
-    return Math.max(this.area().x, this.cols >= 64 ? 3 : 0);
+    return this.area().x;
   }
   hit(x: number, y: number): Hit {
     if (this.framed()) return this.lists().hit(x - lists_x, y);
     const v = this;
-    if (v.width === 0) return v.cols >= 64 && x < 3 && y === 0 ? hit("toggle") : hit("none");
+    if (v.width === 0) return hit("none");
     if (x >= v.width - 1 || y >= v.rows) return hit("none");
     if (y === 0 && v.drawer !== "agents") {
       if (v.workspaceScope()?.contains(x, y)) return hit("workspace_scope");
@@ -1487,10 +1487,7 @@ export class View {
     archived: ArchivedWorkspace[],
   ): void {
     const v = this;
-    if (v.width === 0) {
-      if (v.cols >= 64) w.write(`${w.cup(1, 1)}\x1b[1m` + fg("strong") + " > \x1b[0m");
-      return;
-    }
+    if (v.width === 0) return;
     if (v.framed()) {
       for (let row = 0; row < v.rows; row++) w.write(`${w.cup(row + 1, 1)}${panel}` + " ".repeat(lists_x));
       w.withColumns(lists_x, () => v.lists().drawFrame(w, entries, workspaces, now_ms, archived));

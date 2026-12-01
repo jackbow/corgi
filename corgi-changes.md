@@ -2,6 +2,10 @@
 
 Application changes added during development.
 
+## Compact viewer
+
+- The top tab bar and its add button are removed, giving terminal and chat panes the full height. Use the sidebar or existing keyboard shortcuts to select conversations and create tabs. Mouse input on the first row belongs to the pane; split docking continues to use pane edges.
+
 ## Code colors
 
 - Diffs, file panes, and chat code blocks share bundled Shiki grammars and VS Code Dark+ (the default), VS Code Light+, and Terminal palettes. Settings previews the same diff and chat sample on palette and Corgi backgrounds; Enter/Save confirms, Cancel/Escape restores the saved choice. `code_palette` and `code_background` live in `config.json`, independently of the application theme.

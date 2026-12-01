@@ -61,9 +61,9 @@ test("sidebar geometry preserves compact, search, width, panel and drawer bounda
   expect(width(160, 48, true, false, 300)).toBe(140);
   expect(width(160, 48, true, false, 0)).toBe(20);
   // Panes start past the sidebar, or at the edge under a drawer, and leave a panel its columns.
-  expect(View.paneArea(80, 24, 28, 40, null)).toEqual(new Rect(28, 1, 12, 23));
-  expect(View.paneArea(80, 24, 28, 40, "agents")).toEqual(new Rect(0, 1, 40, 23));
-  expect(View.paneArea(80, 0, 28, 200, null)).toEqual(new Rect(28, 1, 0, 0));
+  expect(View.paneArea(80, 24, 28, 40, null)).toEqual(new Rect(28, 0, 12, 24));
+  expect(View.paneArea(80, 24, 28, 40, "agents")).toEqual(new Rect(0, 0, 40, 24));
+  expect(View.paneArea(80, 0, 28, 200, null)).toEqual(new Rect(28, 0, 0, 0));
   // A view agrees at every boundary.
   for (const cols of [0, 19, 39, 40, 47, 63, 64, 80, 160])
     for (const rows of [0, 12, 13, 48])

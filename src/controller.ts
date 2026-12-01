@@ -9151,7 +9151,7 @@ export class Controller {
           this.cancelDock();
           return;
         }
-        const wheel = !release && y === 0 ? tabWheel(button) : null;
+        const wheel = !release && y < drag.area.y ? tabWheel(button) : null;
         if (wheel !== null) {
           this.scrollTabs(wheel);
           drag.dragging = true;
@@ -9730,8 +9730,6 @@ export class Controller {
       this.corgi_setup?.hover(this.width, this.height, x, y, this.runtime.inference, this.prefs);
       return;
     }
-    const tabs_x = this.sidebarView([]).tabX();
-    const tabs_width = this.tabSpace() + 3;
     const managerLaunch = this.launcherModel();
     if (managerLaunch?.managing && (!this.corgi_setup || this.corgi_setup.managing())) {
       this.pointer = { x, y };
@@ -9923,14 +9921,6 @@ export class Controller {
         this.closeMenu();
       } else return;
     }
-    if (!release && button === 2 && y === 0 && !this.editingName() && x >= tabs_x) {
-      const index = render.tabAt(this.layoutView(), tabs_width, x - tabs_x);
-      if (index !== null) {
-        this.ui_mouse_down = true;
-        this.openTabMenu(index, x);
-        return;
-      }
-    }
     if (this.tab_menu) {
       const context = this.tab_menu;
       if (!release && (button === 64 || button === 65)) this.moveTabMenu(button === 65);
@@ -10050,7 +10040,7 @@ export class Controller {
         return;
       }
     }
-    if ((side.width > 0 && x < side.width) || (y === 0 && x < tabs_x)) {
+    if (side.width > 0 && x < side.width) {
       if (!release && (button === 64 || button === 65)) {
         const header = side.archivedHeader();
         if (header !== null && this.archived_expanded && y >= header && y < side.middle() - 1)
@@ -10225,39 +10215,6 @@ export class Controller {
             break;
         }
         this.dirty = true;
-      }
-      return;
-    }
-    if (y === 0 && x >= tabs_x && !release) {
-      const forward = tabWheel(button);
-      if (forward !== null) return this.scrollTabs(forward);
-    }
-    if (y === 0 && button === 0 && !release) {
-      const add_x = tabs_x + render.addTabX(this.layoutView(), tabs_width);
-      if (x >= add_x && x < add_x + 3) {
-        this.ui_mouse_down = true;
-        this.dismissName();
-        await this.perform({ name: "new" });
-        return;
-      }
-      if (x >= tabs_x) {
-        const index = render.tabAt(this.layoutView(), tabs_width, x - tabs_x);
-        if (index !== null) {
-          cl.tab_drag = new TabDrag(
-            this.current().id,
-            { tab: this.model().tabs[index].id },
-            this.nav().tabs[index].focus,
-            this.model(),
-            this.nav(),
-            this.area(),
-            tabs_x,
-            this.width,
-            this.height,
-            x,
-            y,
-          );
-          this.dirty = true;
-        }
       }
       return;
     }

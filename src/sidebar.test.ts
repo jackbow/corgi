@@ -1550,11 +1550,11 @@ test("context shows on the name line only near compaction and dims while compact
 test("a left panel sits between workspace navigation and conversation tabs with an independent right panel", () => {
   const side = View.init(160, 40, true, 0, 0).withPanel(50).withLeftPanel(40);
   expect(side.width).toBe(28);
-  expect(side.area()).toEqual(new Rect(68, 1, 42, 39));
+  expect(side.area()).toEqual(new Rect(68, 0, 42, 40));
   expect(side.tabX()).toBe(68);
   expect(side.hit(4, 0)).toEqual(View.init(160, 40, true, 0, 0).hit(4, 0));
   const folded = View.init(100, 40, false, 0, 0).withLeftPanel(40);
-  expect(folded.area()).toEqual(new Rect(40, 1, 60, 39));
+  expect(folded.area()).toEqual(new Rect(40, 0, 60, 40));
   expect(folded.tabX()).toBe(40);
   folded.drawer = "workspaces";
   expect(folded.tabX()).toBe(40);

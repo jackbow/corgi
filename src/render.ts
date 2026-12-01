@@ -63,7 +63,6 @@ import type { Notice } from "./host_clipboard";
 import type { Marks } from "./provider_mark";
 import {
   Writer,
-  codepointWidth,
   displayWidth,
   clipped,
   writeEllipsis,
@@ -77,21 +76,7 @@ import {
 export type Pointer = { x: number; y: number };
 /** The focused pane's outline. The divider tests parse it back. */
 export let divider_focused: string;
-/** How much ink a cut tab label's last two letters keep, in percent. */
-const tab_fade_ink = [65, 35];
-let tab_active: string,
-  tab_inactive: string,
-  tab_badge: string,
-  tab_badge_active: string,
-  tab_open: string,
-  tab_open_active: string,
-  tab_badge_end: string,
-  tab_badge_end_active: string,
-  tab_fade: [string, string],
-  tab_fade_active: [string, string],
-  button: string,
-  button_edge: string,
-  chip: string,
+let chip: string,
   cue_mark: Record<Cue["tone"], string>,
   hint_key: string,
   hint_label: string,
@@ -101,25 +86,6 @@ let tab_active: string,
   ghost_edge: string,
   ghost_label: string;
 palette.derived(() => {
-  tab_active = new Style({ fg: "strong", bg: "selected", bold: true }).sgr();
-  tab_inactive = new Style({ fg: "faint", bg: "surface" }).sgr();
-  // Each tab's number, on the keycap's gray; the active tab's is lit with the focus color.
-  tab_badge = new Style({ fg: "text", bg: "line" }).sgr();
-  tab_badge_active = new Style({ fg: "bg", bg: "accent", bold: true }).sgr();
-  // Half blocks: the bar's half cell before the badge, and the badge's after its number.
-  tab_open = new Style({ fg: "line", bg: "bg" }).sgr();
-  tab_open_active = new Style({ fg: "accent", bg: "bg" }).sgr();
-  tab_badge_end = new Style({ fg: "line", bg: "surface" }).sgr();
-  tab_badge_end_active = new Style({ fg: "accent", bg: "selected" }).sgr();
-  // A cut label's last two letters fade into the tab, so the name trails off.
-  const fade = (style: string, ground: palette.Token, ink: palette.Token) =>
-    tab_fade_ink.map(
-      share => style + palette.fgRgb(palette.mix(palette.colors[ground], palette.colors[ink], share)),
-    ) as [string, string];
-  tab_fade = fade(tab_inactive, "surface", "faint");
-  tab_fade_active = fade(tab_active, "selected", "strong");
-  button = new Style({ fg: "strong", bg: "surface", bold: true }).sgr();
-  button_edge = new Style({ fg: "surface", bg: "bg" }).sgr();
   chip = new Style({ fg: "text", bg: "selected" }).sgr();
   cue_mark = {
     warm: new Style({ fg: "warm", bg: "selected", bold: true }).sgr(),
@@ -443,7 +409,6 @@ export function tabBrand(p: Pane): Brand | null {
   return (p.agent.provider !== null && brandOf(p.agent.provider)) || p.brand;
 }
 /** A brand mark a tab shows at column `x` of the top row. */
-type TabMark = { brand: Brand; x: number };
 /** A tab is a half cell of bar, its number, the badge's half cell, then its
  * label and a space. Untitled tabs keep one width, so they don't move when an
  * agent renames itself; a renamed tab fits its whole title. */
@@ -483,63 +448,6 @@ export function revealTab(view: LayoutView, width: number, index: number): numbe
     start += 1;
   }
   return start;
-}
-function tabsBefore(view: LayoutView, index: number): number {
-  let used = 0;
-  for (let i = 0; i < index; i++) used += tabWidth(view, i);
-  return used;
-}
-export interface TabThumb {
-  start: number;
-  len: number;
-}
-/** The scrollbar knob's columns within the shown tabs, drawn along their
- * bottom edge; null while every tab fits. The knob keeps one short length,
- * so only its position tells how far the tabs are scrolled. */
-export function tabThumb(view: LayoutView, width: number): TabThumb | null {
-  const available = sat(width, 3);
-  const last = tabsBefore(view, maxTabStart(view, available));
-  const track = addTabX(view, width);
-  if (last === 0 || track < 2) return null;
-  const len = Math.min(6, track - 1);
-  const start = Math.floor(((track - len) * tabsBefore(view, tabStart(view, available)) + Math.floor(last / 2)) / last);
-  return { start: Math.min(start, track - len), len };
-}
-export let track_rule: string, thumb_rule: string;
-palette.derived(() => {
-  track_rule = "\x1b[4:4m" + palette.underline("line");
-  thumb_rule = "\x1b[4m" + palette.underline("text");
-});
-/** Writes a tab's cells, one column each, from column `left`, each in its
- * style, underlined as the scrollbar's track or thumb while the tabs overflow. */
-function writeTabCells(w: Writer, cells: string[], styles: string[], left: number, thumb: TabThumb | null): void {
-  let style: string | null = null;
-  let lit: boolean | null = null;
-  for (let i = 0; i < cells.length; i++) {
-    const column = left + i;
-    const on = thumb !== null && column >= thumb.start && column < thumb.start + thumb.len;
-    // A style resets the underline, so the rule follows it.
-    if (style !== styles[i] || lit !== on) w.write(styles[i] + (thumb === null ? "" : on ? thumb_rule : track_rule));
-    w.write(cells[i]);
-    style = styles[i];
-    lit = on;
-  }
-}
-/** `text` as one entry per column, a wide character's second column empty. */
-function columns(text: string): string[] {
-  const out: string[] = [];
-  let base = -1;
-  for (const ch of text) {
-    const width = codepointWidth(ch.codePointAt(0)!);
-    if (width === 0) {
-      if (base >= 0) out[base] += ch;
-      continue;
-    }
-    base = out.length;
-    out.push(ch);
-    if (width === 2) out.push("");
-  }
-  return out;
 }
 export function addTabX(view: LayoutView, width: number): number {
   const model = view.model;
@@ -734,65 +642,6 @@ export function drawPrefixBar(w: Writer, area: Rect, preset: bindings.Source, pr
   w.splat(" ", sat(area.w, used));
   w.write("\x1b[0m");
 }
-/** A workspace's tabs on the top row from column `left`, `space` columns
- * wide, then its add button. */
-function drawTabs(
-  w: Writer,
-  view: LayoutView,
-  panes: Pane[],
-  preset: keymap.Preset,
-  left: number,
-  space: number,
-  thumb: TabThumb | null,
-  /** Collects the tabs' brand marks; null shows none and leaves them no room. */
-  marks: TabMark[] | null = null,
-): void {
-  const model = view.model;
-  w.write(`\x1b[1;${left + 1}H`);
-  let x = 0;
-  const start = tabStart(view, space);
-  for (let i = start; i < model.count; i++) {
-    const tab = model.tabs[i];
-    const len = tabExtent(view, i, start, space - x);
-    if (len === 0) break;
-    const active = i === view.selection.active;
-    const number = `${i + (preset === "tmux" ? 0 : 1)}`;
-    const focus = view.selection.tabs[i]?.focus;
-    const p = tab.title.length === 0 ? panes.find(p => p.id === focus) : undefined;
-    // The label is cut to leave a space at its end, unless the bar already cuts the tab.
-    const name = p ? untitledTab(p) : tab.title;
-    const brand = p && marks ? tabBrand(p) : null,
-      mark = brand ? tabIcons.cols : 0;
-    let label = clipped(name, sat(len, number.length + mark + (len < tabWidth(view, i) ? 2 : 3)));
-    const cut = label.length < name.length;
-    if (cut) label = label.trimEnd();
-    const text = columns(label);
-    // The mark goes over blank cells after the number's badge.
-    if (brand && len >= number.length + 2 + mark) marks!.push({ brand, x: left + x + number.length + 2 });
-    const cells = ["▐", ...number, "▌", ..." ".repeat(mark), ...text].slice(0, len);
-    while (cells.length < len) cells.push(" ");
-    const [open, badge, end, plain, faded] = active
-      ? [tab_open_active, tab_badge_active, tab_badge_end_active, tab_active, tab_fade_active]
-      : [tab_open, tab_badge, tab_badge_end, tab_inactive, tab_fade];
-    const label_end = number.length + 2 + mark + text.length;
-    const styles = cells.map((_, c) =>
-      c === 0
-        ? open
-        : c <= number.length
-          ? badge
-          : c === number.length + 1
-            ? end
-            : cut && c >= label_end - 2 && c < label_end
-              ? faded[c - (label_end - 2)]
-              : plain,
-    );
-    writeTabCells(w, cells, styles, x, thumb);
-    x += len;
-  }
-  // The add button keeps the tabs' half-cell gap.
-  w.write(button_edge + "▐" + button + "+" + button_edge + "▌");
-  w.write("\x1b[0m");
-}
 /** The sidebar a frame of `u` draws, so hit tests find what it shows. */
 export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   const entries = u.dragged_agent ? u.dragged_agent.apply(u.agents) : u.agents;
@@ -868,13 +717,6 @@ export function frame(
   // Erase from home to the end, preserving Kitty image storage. ED 2
   // deletes cached images in Ghostty, even those without a placement.
   w.write("\x1b[?2026h\x1b[?25l\x1b[0m\x1b[H\x1b[J");
-  const tab_end = width - side.panel;
-  const tab_space = sat(tab_end - side.tabX(), 3);
-  // The scrollbar shows while the pointer is where the wheel scrolls the tabs.
-  const over_tabs = u.pointer !== null && u.pointer.y === 0 && u.pointer.x >= side.tabX() && noOverlay(u);
-  const thumb = over_tabs ? tabThumb(view, tab_end - side.tabX()) : null;
-  // Marks take room in their tabs only where the host can show them.
-  const marks: TabMark[] | null = u.pictures && u.cell_pixels ? [] : null;
   // With every workspace closed, all but the way to create one steps back.
   const none = layout && !u.workspace_loading ? u.no_workspace : null;
   const on_none =
@@ -883,19 +725,11 @@ export function frame(
     on_none === "create" ||
     (none !== null && u.pointer !== null && noPopup(u) && side.hit(u.pointer.x, u.pointer.y).tag === "workspace_new");
   const create_lit = none !== null && (none.focused || on_create);
-  if (none) {
-    const tabs = new Writer();
-    drawTabs(tabs, view, panes, u.prefs.preset, side.tabX(), tab_space, thumb, marks);
-    sidebar.writeExit(w, tabs.buffered(), noWorkspace.dim);
-  } else if (u.workspace_loading && model.count === 0) {
-    w.write(`\x1b[1;${side.tabX() + 1}H` + palette.fg("faint"));
-    writeEllipsis(w, " ▰▰▰▰▰▰▰▰   ▰▰▰▰▰▰   ▰▰▰▰▰▰▰▰ ", tab_space);
-    w.write(`\x1b[3;${side.area().x + 2}H` + palette.fg("muted"));
+  if (u.workspace_loading && model.count === 0) {
+    w.write(`\x1b[2;${side.area().x + 2}H` + palette.fg("muted"));
     writeEllipsis(w, i18n.t`Loading tabs…`, Math.max(0, side.area().w - 2));
     w.write("\x1b[0m");
-  } else if (layout) drawTabs(w, view, panes, u.prefs.preset, side.tabX(), tab_space, thumb, marks);
-  if (u.tab_drop_x !== null)
-    w.write(`\x1b[1;${side.tabX() + u.tab_drop_x + 1}H\x1b[1m` + palette.fg("strong") + "│\x1b[0m");
+  }
   if (none) {
     const button = new Writer();
     noWorkspace.draw(button, side.area(), create_lit);
@@ -1017,10 +851,6 @@ export function frame(
         const git = sidebar.gitActionWorkspace(side, u.workspaces, u.git_hover, pointer.x, pointer.y);
         if (git) link_pointer = link_pointer || git.git_push.phase === "idle" || git.git_push.phase === "failed";
         if (on_create || on_none !== null) link_pointer = true;
-        if (layout && pointer.y === 0 && pointer.x >= side.tabX()) {
-          const add_x = side.tabX() + addTabX(view, width - side.tabX() - side.panel);
-          link_pointer = link_pointer || (pointer.x >= add_x && pointer.x < add_x + 3);
-        }
         const port = sidebar.portWorkspace(side, u.workspaces, pointer.x, pointer.y),
           port_url = sidebar.portLink(side, u.workspaces, pointer.x, pointer.y);
         hovered_uri = port && port_url ? sidebar.linkStatus(port, port_url) : null;
@@ -1501,8 +1331,6 @@ export function frame(
     for (const { quality, x, y } of signals) signalBars.place(u.pictures, quality, x, y, u.cell_pixels);
   if (u.pictures && u.cell_pixels && !u.agent_launcher && !u.corgi_setup && !u.signin_draw && !u.signin_exit)
     for (const { brand, x, y } of archive_marks) tabIcons.place(u.pictures, brand, x, y, u.cell_pixels);
-  if (marks && u.pictures && u.cell_pixels && !u.agent_launcher && !u.corgi_setup && !u.signin_draw && !u.signin_exit)
-    for (const { brand, x } of marks) tabIcons.place(u.pictures, brand, x, 0, u.cell_pixels);
   if (dragging) {
     w.write("\x1b[?25l");
     pane_cursor = null;
@@ -1745,7 +1573,7 @@ function drawEdge(w: Writer, y: number, left: number, room: number, text: string
   w.write("┄".repeat(sat(room, 8 + displayWidth(name))) + "\x1b[0m");
 }
 /** The top half of the screen as switching to `g`'s workspace would show it,
- * its tabs included, dimmed over a dashed edge naming it, past a drawer.
+ * dimmed over a dashed edge naming it, past a drawer.
  * The mirror of `drawGhost`: every cell sits where switching leaves it. */
 export function drawWorkspaceGhost(
   w: Writer,
@@ -1758,16 +1586,11 @@ export function drawWorkspaceGhost(
   const area = side.area();
   const cut = area.y + Math.floor(area.h / 2);
   if (cut === area.y || area.w === 0) return null;
-  const tabs = side.tabX(),
-    tab_space = sat(width - tabs - side.panel, 3);
-  w.write(`\x1b[0m\x1b[1;${tabs + 1}H`);
-  w.splat(" ", sat(width - side.panel, tabs));
   w.write(ghost_band);
   for (let y = area.y; y < cut; y++) {
     w.write(`\x1b[${y + 1};${area.x + 1}H`);
     w.splat(" ", area.w);
   }
-  drawTabs(w, g.view, panes, preset, tabs, tab_space, null);
   for (const place of g.view.placements(area)) {
     const r = place.rect,
       p = panes.find(pane => pane.id === place.id);
