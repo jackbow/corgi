@@ -5,6 +5,7 @@ import * as dropdown from "./dropdown";
 import * as palette from "./palette";
 import { Style, keycap } from "./palette";
 import type { Direction } from "./layout";
+import type { Key as ChatKey } from "./agent_archive";
 import { Writer, displayWidth, clipped, sat, shortPath } from "./text";
 
 /** A resize menu row: the key it shows and the resize a click performs. */
@@ -50,6 +51,8 @@ export type Item =
   | "close-all"
   | "archive"
   | "unarchive"
+  | "archive-chat"
+  | "restore-chat"
   | "ungroup";
 /** A `rule` sets the row apart below a line, and the highlight never starts on it. */
 export interface Row {
@@ -88,6 +91,7 @@ const agent_actions = () => [
   row("copy-details", "c", i18n.t`Copy details`),
   row("mark-unread", "u", i18n.t`Mark as unread`, { rule: true }),
   row("star", "s", i18n.t`Star`),
+  row("archive-chat", "a", i18n.t`Archive chat`),
   row("rename", "r", i18n.t`Rename`, { rule: true }),
   row("fork", "f", i18n.t`Fork`),
   row("move", "m", i18n.t`Move tab to workspace…`),
@@ -136,6 +140,7 @@ export class TabMenu {
   /** Whether the agent is starred. */
   starred = false;
   archived = false;
+  chat: (ChatKey & { workspace: number }) | null = null;
   /** A worktree group's checkout path; `tab` is its workspace, `title` its
    * heading, and `folded` whether the group is folded, or null for a
    * section's subhead, which has nothing to fold. */
@@ -191,10 +196,17 @@ export class TabMenu {
         row("ungroup", "u", "Ungroup"),
       ];
     const title = this.title;
+    if (this.chat && !this.agent && !this.headless) return [row("restore-chat", "a", i18n.t`Restore chat`)];
     if (this.agent || this.headless)
       return agent_actions()
-        .filter(entry => !this.headless || entry.item === "star")
-        .map(entry => (entry.item === "star" && this.starred ? { ...entry, label: i18n.t`Unstar` } : entry));
+        .filter(entry => !this.headless || entry.item === "star" || entry.item === "archive-chat")
+        .map(entry =>
+          entry.item === "archive-chat" && this.archived
+            ? { ...entry, item: "restore-chat" as const, label: i18n.t`Restore chat` }
+            : entry.item === "star" && this.starred
+              ? { ...entry, label: i18n.t`Unstar` }
+              : entry,
+        );
     if (this.worktree !== null)
       return [
         row("review", "e", i18n.t`Review changes`),

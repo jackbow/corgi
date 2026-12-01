@@ -588,6 +588,13 @@ $.tasks?.notes[].parent?.session: string
 $.tasks?.tasks[].decoder.escape: enum text escape csi string string_escape
 $.tasks?.tasks[].decoder.pending[]: u8
 $.tasks?.tasks[].receipt: string
+$.workspaces[].archived_chats[].provider: provider
+$.workspaces[].archived_chats[].session: string
+$.workspaces[].archived_chats[].name: string
+$.workspaces[].archived_chats[].cwd: string
+$.workspaces[].archived_chats[].account: string
+$.workspaces[].archived_chats[].archived_at: i64
+$.workspaces[].archived_chats[].last_message_at: i64
 $.workspaces[].agent_groups[].id: u32
 $.workspaces[].agent_groups[].name: string
 $.workspaces[].agent_groups[].folded: bool

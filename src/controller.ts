@@ -109,6 +109,7 @@ import * as worktreeAgents from "./worktree_agents";
 import * as agentSections from "./agent_sections";
 import * as agentOrder from "./agent_order";
 import * as agentGroupRows from "./agent_group_rows";
+import * as agentArchive from "./agent_archive";
 import * as agentRows from "./agent_rows";
 import { section, type Section, type Target as OrderTarget } from "./agent_order";
 import * as worktrees from "./worktrees";
@@ -510,6 +511,8 @@ export class Controller {
   /** The dormant pane whose resume the daemon hasn't answered yet. */
   private waking: number | null = null;
   sidebar_rows = new SidebarRows();
+  agent_archive = false;
+  private archive_offset = 0;
   get host_pacer(): framePacing.Pacer | null {
     return this.host.pacer;
   }
@@ -1679,11 +1682,20 @@ export class Controller {
       view.drawer = null;
     }
     view.scope_label = this.scopeLabel();
+    view.archived = this.agent_archive;
+    view.archive_count = this.current().archived_chats.length;
     view.workspace_scope = this.machineScope();
     view.corgi_badge = this.host.corgi_badge;
     return view;
   }
   private agentOffset(): { get(): number; set(value: number): void } {
+    if (this.agent_archive)
+      return {
+        get: () => this.archive_offset,
+        set: value => {
+          this.archive_offset = value;
+        },
+      };
     if (this.host.prefs.agents === "workspace") return this.navigation.agentOffset(this.runtime.workspaces);
     return {
       get: () => this.all_offset,
@@ -1714,6 +1726,7 @@ export class Controller {
     } catch {}
   }
   private scopeLabel(): string {
+    if (this.agent_archive) return this.current().name;
     // With every workspace closed, no one workspace's agents are left to show.
     return this.prefs.agents === "workspace" && this.current().id ? this.current().name : "all";
   }
@@ -2239,7 +2252,82 @@ export class Controller {
       (a, b) => agentOrder.rank(ws.agent_order, a.entry.target) - agentOrder.rank(ws.agent_order, b.entry.target),
     );
   }
+  private archivedChatEntries(): Entry[] {
+    const ws = this.current(),
+      rows = agentRows.rows(this.runtime, ws, milliTimestamp(), true),
+      sessions = agentRows.sessions(this.runtime),
+      focused =
+        this.headless_notice === null
+          ? this.focused()?.agent
+          : sessions.find(s => s.id === this.headless_notice)?.agent;
+    return ws.archived_chats
+      .toSorted((a, b) => b.archived_at - a.archived_at)
+      .map(chat => {
+        const source = rows.find(({ entry }) => {
+          const target = entry.target;
+          const agent =
+            "pane" in target
+              ? this.pane(target.pane)?.agent
+              : sessions.find(session => session.id === target.headless)?.agent;
+          return agent?.provider === chat.provider && agent.session === chat.session;
+        })?.entry;
+        const live = source ? agentRows.qualify(source, this.machine.id) : undefined;
+        return sidebar.entry({
+          ...live,
+          target: { asleep: chat.session, provider: chat.provider },
+          archived_chat: chat,
+          focused: focused?.provider === chat.provider && focused.session === chat.session,
+          provider: chat.provider,
+          name: live?.name || chat.name || chat.provider,
+          cwd: live?.cwd || chat.cwd,
+          last_message_at: live?.last_message_at || chat.last_message_at,
+          section: null,
+        });
+      });
+  }
+  private chatKey(target: viewerRef.Agent): (agentArchive.Key & { workspace: number }) | null {
+    const workspace = this.agentWorkspace(target);
+    if (!workspace || this.away(target)) return null;
+    const id = viewerRef.parts(target).id,
+      agent = viewerRef.isPane(target)
+        ? this.pane(id)?.agent
+        : this.listedSessions().find(session => session.id === id)?.agent;
+    return agent?.provider && agent.session
+      ? { workspace: viewerRef.parts(workspace).id, provider: agent.provider, session: agent.session }
+      : null;
+  }
+  private chatArchived(chat: agentArchive.Key & { workspace: number }): boolean {
+    return (
+      this.runtime.workspaces.items
+        .find(ws => ws.id === chat.workspace)
+        ?.archived_chats.some(item => agentArchive.same(item, chat)) ?? false
+    );
+  }
+  private showChatArchive(archived: boolean): void {
+    if (this.agent_archive === archived) return;
+    this.closeMenu();
+    this.closeInlineRename();
+    this.agent_picker = null;
+    this.agent_drag = null;
+    this.agent_archive = archived;
+    this.archive_offset = 0;
+    this.sidebar_rows = new SidebarRows();
+    this.dirty = true;
+  }
+  private openArchivedChat(chat: agentArchive.Chat): void {
+    const pane = this.runtime.panes.find(p => p.agent.provider === chat.provider && p.agent.session === chat.session);
+    if (pane) return this.selectAgent(viewerRef.pane(this.machine.id, pane.id));
+    const session = this.listedSessions().find(
+      s => s.provider === chat.provider && s.agent?.session === chat.session && !s.exited,
+    );
+    if (session) return this.selectAgent(viewerRef.headless(this.machine.id, session.id));
+    this.resumeEntry(
+      launcherResume.historyEntry({ ...chat, title: chat.name, updated_at: chat.last_message_at || chat.archived_at }),
+      this.current().id,
+    );
+  }
   agentEntries(unfolded = false): Entry[] {
+    if (this.agent_archive) return this.archivedChatEntries();
     const sectioned = this.prefs.agentSort() === "activity",
       grouped = !sectioned && this.prefs.agents === "all";
     const machines =
@@ -2364,6 +2452,7 @@ export class Controller {
   private sidebarEntries(): Entry[] {
     const list = this.host.prefs.agents === "workspace" ? this.current().id : 0xffffffff;
     let entries = this.sidebar_rows.update(list, this.agentEntries(), [], milliTimestamp());
+    if (this.agent_archive) return entries;
     const spot = this.spotlight(),
       selected = spot?.path != null ? { workspace: spot.workspace, path: spot.path } : null;
     if (!selected) {
@@ -2425,7 +2514,12 @@ export class Controller {
   }
   selectAgent(target: Target): void {
     if (!sidebar.isAgent(target)) {
-      if ("subgroup" in target) {
+      if ("asleep" in target && this.agent_archive) {
+        const chat = this.current().archived_chats.find(
+          chat => chat.provider === target.provider && chat.session === target.asleep,
+        );
+        if (chat) this.openArchivedChat(chat);
+      } else if ("subgroup" in target) {
         const owner = this.resolveWorkspace(target.workspace);
         const group = owner?.workspace.agent_groups.find(g => g.id === target.subgroup);
         if (owner && group)
@@ -2738,13 +2832,17 @@ export class Controller {
     this.selection = null;
     const p = this.pane(id);
     if (!p) return;
+    const chat = this.chatKey(viewerRef.pane(this.machine.id, id));
     const opened = new TabMenu({
       tab: id,
       agent: true,
+      chat,
+      archived: chat ? this.chatArchived(chat) : false,
       starred: this.runtime.workspaces.owner(id)?.pinned_agents.some(t => agentOrder.equal(t, { pane: id })) ?? false,
       anchor_x: x,
       anchor_y: y,
     });
+    if (!chat) opened.off.add("archive-chat");
     if (this.runtime.workspaces.items.length < 2) opened.off.add("move");
     // Review changes says what it would show: the line read ahead, checked
     // again now, or placeholder bars until git answers.
@@ -2943,6 +3041,22 @@ export class Controller {
       return;
     }
     this.closeMenu();
+    if (item === "archive-chat" || item === "restore-chat") {
+      const chat = context.chat;
+      if (!chat) return;
+      const command: CommandInput =
+        item === "restore-chat"
+          ? { "chat.restore": chat }
+          : {
+              "chat.archive": { ...chat, target: context.headless ? { headless: context.tab } : { pane: context.tab } },
+            };
+      this.later(async lane => {
+        await this.edit(command, lane);
+        this.sidebar_rows = new SidebarRows();
+        this.dirty = true;
+      });
+      return;
+    }
     if (context.subgroup !== null) {
       const group = this.runtime.workspaces.items
         .find(ws => ws.id === context.tab)
@@ -4103,7 +4217,9 @@ export class Controller {
         const row = this.sidebarEntries()[Number(act.value)];
         if (!row) break;
         const target = row.target;
-        if (!sidebar.isAgent(target) && "asleep" in target && row.worktree) {
+        if (row.archived_chat) {
+          this.openArchivedChat(row.archived_chat);
+        } else if (!sidebar.isAgent(target) && "asleep" in target && row.worktree) {
           // Entering brings the ghost's agents back asleep; the clicked one wakes.
           this.enterWorktreeAt({ owner: row.worktree.workspace, path: row.worktree.path }, () => {
             const p = this.runtime.panes.find(
@@ -4153,6 +4269,9 @@ export class Controller {
         break;
       case "toggle-agent-scope":
         this.setAgentScope(this.prefs.agents === "workspace" ? "all" : "workspace");
+        break;
+      case "toggle-chat-archive":
+        this.showChatArchive(!this.agent_archive);
         break;
       case "review":
         this.pull_request.open = false;
@@ -10097,6 +10216,10 @@ export class Controller {
         if (corgiBadge.hit(this.host.corgi_badge, side.width, x, y)) return this.openSetup();
         const found = side.hit(x, y);
         switch (found.tag) {
+          case "agent_view":
+            if (button === 0 && found.archived !== this.agent_archive)
+              await this.perform({ name: "toggle-chat-archive" });
+            break;
           case "archives":
             await this.perform({ name: "toggle-archived-workspaces" });
             break;
@@ -10114,6 +10237,20 @@ export class Controller {
             const index = found.entry;
             if (entries[index].exit !== null) break;
             const target = entries[index].target;
+            const archived = entries[index].archived_chat;
+            if (archived) {
+              if (button === 2) {
+                this.closeMenu();
+                this.tab_menu = new TabMenu({
+                  tab: this.current().id,
+                  chat: { workspace: this.current().id, provider: archived.provider, session: archived.session },
+                  archived: true,
+                  anchor_x: x,
+                  anchor_y: y,
+                });
+              } else this.openArchivedChat(archived);
+              break;
+            }
             if (sidebar.isSubgroup(target)) {
               if (button === 2 && !this.away(target)) {
                 this.closeMenu();
@@ -10169,13 +10306,17 @@ export class Controller {
               this.openAgentMenu(viewerRef.parts(target).id, x, y);
             else if (button === 2 && viewerRef.isHeadless(target) && !this.away(target)) {
               this.closeMenu();
+              const chat = this.chatKey(target);
               this.tab_menu = new TabMenu({
                 tab: viewerRef.parts(target).id,
                 headless: true,
+                chat,
+                archived: chat ? this.chatArchived(chat) : false,
                 starred: entries[index].starred,
                 anchor_x: x,
                 anchor_y: y,
               });
+              if (!chat) this.tab_menu.off.add("archive-chat");
             }
             if (button === 0 && sidebar.isAgent(target) && !entries[index].worktree?.ghost) {
               // Selecting another workspace can scroll the list.
@@ -11846,6 +11987,8 @@ export class Controller {
         dragged_agent: this.agent_drag?.dragging && !this.agent_drag.cancelled ? this.agent_drag.source : null,
         agent_drop: this.agent_drag?.drop?.y ?? null,
         grouping_agent: this.agent_drag?.grouping ?? null,
+        agent_archive: this.agent_archive,
+        archived_chat_count: this.current().archived_chats.length,
         resizing: this.sidebar_drag
           ? this.sidebar_drag !== "split"
             ? "horizontal"

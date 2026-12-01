@@ -1618,6 +1618,15 @@ $.replies.task.subscribe.snapshot.caller?.generation: u64
 $.replies.task.subscribe.snapshot.caller?.provider: provider
 $.replies.task.subscribe.snapshot.caller?.session: string
 $.requests|task.start.group: string
+$.requests|session.command.command|chat.archive.workspace: u32
+$.requests|session.command.command|chat.archive.target: one of
+$.requests|session.command.command|chat.archive.target|pane: u32
+$.requests|session.command.command|chat.archive.target|headless: u32
+$.requests|session.command.command|chat.archive.provider: provider
+$.requests|session.command.command|chat.archive.session: string
+$.requests|session.command.command|chat.restore.workspace: u32
+$.requests|session.command.command|chat.restore.provider: provider
+$.requests|session.command.command|chat.restore.session: string
 $.requests|session.command.command|group.create.workspace: u32
 $.requests|session.command.command|group.create.name: string
 $.requests|session.command.command|group.join.workspace: u32
@@ -1653,6 +1662,13 @@ $.requests|session.command.command|group.fold.group: u32
 $.requests|session.command.command|group.fold.folded: bool
 $.requests|session.command.command|group.ungroup.workspace: u32
 $.requests|session.command.command|group.ungroup.group: u32
+$.snapshot.workspaces[].archived_chats[].provider: provider
+$.snapshot.workspaces[].archived_chats[].session: string
+$.snapshot.workspaces[].archived_chats[].name: string
+$.snapshot.workspaces[].archived_chats[].cwd: string
+$.snapshot.workspaces[].archived_chats[].account: string
+$.snapshot.workspaces[].archived_chats[].archived_at: i64
+$.snapshot.workspaces[].archived_chats[].last_message_at: i64
 $.snapshot.workspaces[].agent_groups[].id: u32
 $.snapshot.workspaces[].agent_groups[].name: string
 $.snapshot.workspaces[].agent_groups[].folded: bool

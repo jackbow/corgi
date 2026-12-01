@@ -11,6 +11,7 @@ import * as resources from "./trackers/resources";
 import * as protocol from "./protocol";
 import { Stars, type Session as StarredSession } from "./agent_stars";
 import { Groups, type Group } from "./agent_groups";
+import { Archive, type Chat as ArchivedChat } from "./agent_archive";
 import * as viewerVersion from "./viewer_version";
 import { commandEntry, Row } from "./agent_launcher";
 import type { Entry as CommandEntry } from "./launch/command";
@@ -587,6 +588,7 @@ export interface Workspace {
   model: Model;
   agent_order: ({ pane: number } | { headless: number })[];
   agent_groups: Group[];
+  archived_chats: ArchivedChat[];
   pinned_agents: ({ pane: number } | { headless: number })[];
   starred_sessions: StarredSession[];
   activity_order: ({ pane: number } | { headless: number })[];
@@ -623,6 +625,13 @@ function agentGroups(value: unknown): Group[] {
     return [];
   }
 }
+function archivedChats(value: unknown): ArchivedChat[] {
+  try {
+    return Archive.restore(value ?? []).slice();
+  } catch {
+    return [];
+  }
+}
 function workspace(value: any): Workspace {
   return {
     id: value.id,
@@ -633,6 +642,7 @@ function workspace(value: any): Workspace {
     model: Model.fromData(value.model),
     agent_order: value.agent_order ?? [],
     agent_groups: agentGroups(value.agent_groups),
+    archived_chats: archivedChats(value.archived_chats),
     pinned_agents: value.pinned_agents ?? [],
     starred_sessions: starredSessions(value.starred_sessions),
     activity_order: value.activity_order ?? [],

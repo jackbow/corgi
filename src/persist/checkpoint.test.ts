@@ -415,6 +415,15 @@ test("sidebar order survives live and recovery checkpoints and defaults for old 
   group.folded = true;
   const empty = r.workspaces.items[0].agent_groups.create("Empty");
   empty.before = { pane: 1 };
+  r.workspaces.items[0].archived_chats.add({
+    provider: "claude",
+    session: "archived-chat",
+    name: "Saved",
+    cwd: "/tmp",
+    account: "work",
+    archived_at: 100,
+    last_message_at: 50,
+  });
   r.workspaces.items[0].pinned_agents = Pins.restore([{ pane: 2 }]);
   r.workspaces.items[0].starred_sessions.set("claude", "saved-star", true);
   r.workspaces.items[0].activity_order = Order.restore([...order].reverse());
@@ -425,12 +434,20 @@ test("sidebar order survives live and recovery checkpoints and defaults for old 
       const ws = next.workspaces.get(id)!;
       expect(ws.agent_order.slice()).toEqual(order);
       expect(ws.agent_groups.slice()).toEqual([group, empty]);
+      expect(ws.archived_chats.slice()).toEqual(r.workspaces.items[0].archived_chats.slice());
       expect(ws.pinned_agents.slice()).toEqual([{ pane: 2 }]);
       expect(ws.starred_sessions.slice()).toEqual([{ provider: "claude", session: "saved-star" }]);
       expect(ws.activity_order.slice()).toEqual([...order].reverse());
     }
     const state = cp.capture(r, true);
-    for (const key of ["agent_order", "agent_groups", "pinned_agents", "starred_sessions", "activity_order"])
+    for (const key of [
+      "agent_order",
+      "agent_groups",
+      "archived_chats",
+      "pinned_agents",
+      "starred_sessions",
+      "activity_order",
+    ])
       Reflect.deleteProperty(state.workspaces[0], key);
     using next = new Runtime();
     await restore(next, state, true);
@@ -438,6 +455,7 @@ test("sidebar order survives live and recovery checkpoints and defaults for old 
     expect(ws.agent_order.len).toBe(0);
     expect(ws.pinned_agents.slice()).toEqual([]);
     expect(ws.starred_sessions.slice()).toEqual([]);
+    expect(ws.archived_chats.items).toEqual([]);
     expect(ws.activity_order.len).toBe(0);
     // State from before the sections starts them in the dragged order.
     const sorted = cp.capture(r, true);

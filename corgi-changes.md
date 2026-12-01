@@ -14,6 +14,12 @@ Application changes added during development.
 - Viewer revision `2de8732b5be8` adds the preferences; older readers ignore the config keys and missing or unknown values default to Dark+ with its background enabled.
 - [Verification notes](docs/code-highlighting.md) record latency, scrolling, memory and binary-size measurements, offline checks, and outstanding visual checks.
 
+## Conversation archive
+
+- Each workspace has Live and Archive tabs above the conversation list. Archive replaces the live list with that workspace's archived chats, including closed sessions; switching workspaces shows the selected workspace's archive.
+- A chat's menu offers Archive chat or Restore chat. Archiving preserves its terminal, running process, and subgroup membership. Opening a closed archived chat resumes it with its saved account. Restoring a closed chat brings it back asleep in the live list.
+- State revision `b6541d23de07` persists archive identities, names, folders, accounts, and timestamps through recovery and live handoff. Older state starts with an empty archive.
+
 ## Conversation subgroups
 
 - Subgroups use rounded boxes with the name, fold chevron, and newest message age in the top border, matching the repository groups in Conversation PRs. Folding and unfolding update immediately without fading or sliding the list.

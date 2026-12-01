@@ -44,12 +44,17 @@ export function sessions(runtime: mirror.Runtime): mirror.Headless[] {
 
 /** `ws`'s agents, panes by tab and then headless sessions, unsorted and
  * unfocused; the viewer marks its own focus. */
-export function rows(runtime: mirror.Runtime, ws: mirror.Workspace, now_ms: number): Row[] {
+export function rows(runtime: mirror.Runtime, ws: mirror.Workspace, now_ms: number, include_archived = false): Row[] {
   const starred = (target: agentOrder.Target) => ws.pinned_agents.some(t => agentOrder.equal(t, target)),
     starting = (target: agentOrder.Target) => ws.starting_agents.some(t => agentOrder.equal(t, target));
   const tabs: mirror.Pane[][] = Array.from({ length: ws.model.count }, () => []);
   for (const p of runtime.panes) {
     if (p.agent.provider === null) continue;
+    if (
+      !include_archived &&
+      ws.archived_chats.some(chat => chat.provider === p.agent.provider && chat.session === p.agent.session)
+    )
+      continue;
     const tab = ws.model.tabForPane(p.id);
     if (tab !== null) tabs[tab].push(p);
   }
@@ -83,6 +88,13 @@ export function rows(runtime: mirror.Runtime, ws: mirror.Workspace, now_ms: numb
   }));
   for (const session of sessions(runtime)) {
     if (session.workspace !== ws.id) continue;
+    if (
+      !include_archived &&
+      ws.archived_chats.some(
+        chat => chat.provider === session.provider && chat.session === (session.agent?.session || session.session),
+      )
+    )
+      continue;
     const entry = sidebar.entry<agentOrder.Target, number>({
       target: { headless: session.id },
       starred: starred({ headless: session.id }),

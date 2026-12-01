@@ -7,6 +7,21 @@ import { Terminal } from "./pane/terminal";
 import { Writer } from "./text";
 
 const c = (s: string) => s.charCodeAt(0);
+test("agent menus archive live chats and restore archived chats, including closed ones", () => {
+  for (const headless of [false, true]) {
+    const menu = new TabMenu({ tab: 1, anchor_x: 0, agent: !headless, headless });
+    expect(menu.itemFor(c("a"))).toBe("archive-chat");
+    menu.archived = true;
+    expect(menu.itemFor(c("a"))).toBe("restore-chat");
+  }
+  const closed = new TabMenu({
+    tab: 1,
+    anchor_x: 0,
+    chat: { workspace: 1, provider: "claude", session: "saved" },
+    archived: true,
+  });
+  expect(closed.entries().map(row => row.item)).toEqual(["restore-chat"]);
+});
 /** The rows `menu` draws on a `cols` × `rows` screen. */
 function screen(menu: TabMenu, cols: number, rows: number): string[] {
   const w = new Writer(),
@@ -201,24 +216,27 @@ test("crossed-out rows take no key, click or highlight", () => {
     tab: 1,
     anchor_x: 0,
     agent: true,
-    off: new Set(["rename", "fork", "copy-details", "mark-unread", "star", "review", "move"]),
+    off: new Set(["rename", "fork", "copy-details", "mark-unread", "star", "review", "move", "archive-chat"]),
   });
   expect(menu.itemFor(c("r"))).toBeNull();
   expect(menu.itemFor(c("f"))).toBeNull();
   expect(menu.itemFor(c("c"))).toBeNull();
   expect(menu.itemFor(c("u"))).toBeNull();
+  expect(menu.itemFor(c("a"))).toBeNull();
   expect(menu.highlightedItem()).toBeNull();
   // Close sits apart below a rule; the menu never opens on it.
   menu.highlightFirst();
   expect(menu.highlightedItem()).toBeNull();
-  expect(menu.hit(80, 24, 5, 6)).toBeNull();
-  expect(menu.hit(80, 24, 5, 10)).toBeNull();
-  expect(menu.hit(80, 24, 5, 11)).toBe(7);
+  const rendered = screen(menu, 80, 24);
+  for (const [y, line] of rendered.entries())
+    if (line.startsWith("│") && line.includes("──")) expect(menu.hit(80, 24, 5, y)).toBeNull();
+  const close = rendered.findIndex(line => line.includes("Close"));
+  expect(menu.hit(80, 24, 5, close)).toBe(menu.entries().findIndex(row => row.item === "close"));
   menu.move(true);
   expect(menu.highlightedItem()).toBe("close");
   menu.move(true);
   expect(menu.highlightedItem()).toBe("close");
-  menu.off = new Set(["fork", "copy-details", "mark-unread", "star", "review", "move"]);
+  menu.off = new Set(["fork", "copy-details", "mark-unread", "star", "review", "move", "archive-chat"]);
   menu.move(false);
   expect(menu.highlightedItem()).toBe("rename");
   menu.move(false);

@@ -45,7 +45,7 @@ export class Picker {
     );
   }
   list(entries: Entry[]) {
-    return entries.filter(e => isAgent(e.target) && this.matches(e));
+    return entries.filter(e => (isAgent(e.target) || e.archived_chat !== undefined) && this.matches(e));
   }
   reconcile(entries: Entry[], capacity: number) {
     const i = indexOf(entries, this.selected) ?? 0;
@@ -56,7 +56,10 @@ export class Picker {
   }
   move(entries: Entry[], next: boolean, capacity: number) {
     this.reconcile(entries, capacity);
-    this.selected = relative(entries, this.selected, next);
+    if (entries.length > 0) {
+      const at = indexOf(entries, this.selected) ?? 0;
+      this.selected = entries[(at + (next ? 1 : entries.length - 1)) % entries.length].target;
+    }
     this.reconcile(entries, capacity);
   }
 }

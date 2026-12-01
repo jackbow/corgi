@@ -1,10 +1,12 @@
 import * as protocol from "./protocol";
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
+import { Session } from "./headless";
+import { FakeClient } from "./fixtures/headless_client";
 import { Runtime } from "./runtime";
 import { Workspace } from "./workspace";
 import { execute, location, snapshot, viewerSnapshot } from "./session";
 import { stringify } from "./json";
-import { byProvider } from "./providers";
+import { byProvider, Text } from "./providers";
 import * as worktrees from "./worktrees";
 import { parseInventory } from "./trackers/worktrees";
 import { Path } from "./bounded_text";
@@ -19,6 +21,121 @@ function setup() {
 }
 const topology = (r: Runtime) => stringify(r.workspaces.items.map(w => w.model));
 const moveGroup = (r: Runtime, command: protocol.CommandInput) => execute(r, ctx, protocol.decodeCommand(command));
+test("headless chats archive without stopping the provider client", async () => {
+  const { r, home } = setup(),
+    client = new FakeClient(),
+    session = new Session(10, "codex", "/tmp", client);
+  session.workspace_id = home.id;
+  session.apply(r.conversations, { kind: "conversation", session: "thread", parent: null, role: null, shown: true });
+  r.sessions.push(session);
+  try {
+    await execute(
+      r,
+      ctx,
+      protocol.decodeCommand({
+        "chat.archive": { workspace: home.id, target: { headless: 10 }, provider: "codex", session: "thread" },
+      }),
+    );
+    expect(home.archived_chats.has({ provider: "codex", session: "thread" })).toBe(true);
+    expect(client.closed).toBe(false);
+    expect(r.sessions).toContain(session);
+  } finally {
+    r.destroy();
+  }
+});
+
+test("a failed closed-chat restore retains the archive", async () => {
+  const { r, home } = setup();
+  home.archived_chats.add({
+    provider: "codex",
+    session: "closed",
+    name: "Saved",
+    cwd: "/tmp",
+    account: "",
+    archived_at: 100,
+    last_message_at: 50,
+  });
+  const resume = spyOn(r, "resumeAgent").mockRejectedValue(new Error("ResumeFailed"));
+  try {
+    await expect(
+      execute(
+        r,
+        ctx,
+        protocol.decodeCommand({ "chat.restore": { workspace: home.id, provider: "codex", session: "closed" } }),
+      ),
+    ).rejects.toThrow("ResumeFailed");
+    expect(home.archived_chats.items).toHaveLength(1);
+    expect(r.panes).toHaveLength(0);
+  } finally {
+    resume.mockRestore();
+    r.destroy();
+  }
+});
+test("chat archives preserve terminals and groups, reject stale identities, and restore independently", async () => {
+  const { r, home, away } = setup();
+  try {
+    const p = addPane(r, home),
+      other = addPane(r, home),
+      agent = p.agent();
+    agent.provider = "claude";
+    agent.session = new Text("saved-chat");
+    p.label = "Feature";
+    const group = home.agent_groups.join({ pane: other.id }, { pane: p.id });
+    const layout = topology(r),
+      members = structuredClone(group.members);
+    const command = {
+      "chat.archive": { workspace: home.id, target: { pane: p.id }, provider: "claude", session: "saved-chat" },
+    };
+    await execute(r, ctx, protocol.decodeCommand(command));
+    expect(topology(r)).toBe(layout);
+    expect(r.panes).toHaveLength(2);
+    expect(group.members).toEqual(members);
+    expect(home.archived_chats.items[0]).toMatchObject({ provider: "claude", session: "saved-chat", name: "Feature" });
+    expect(snapshot(r).workspaces[0].archived_chats).toHaveLength(1);
+    await expect(
+      execute(r, ctx, protocol.decodeCommand({ "chat.archive": { ...command["chat.archive"], workspace: away.id } })),
+    ).rejects.toThrow("InvalidDestination");
+    agent.session = new Text("new-chat");
+    await expect(execute(r, ctx, protocol.decodeCommand(command))).rejects.toThrow("ConversationChanged");
+    expect(home.archived_chats.items).toHaveLength(1);
+    agent.session = new Text("saved-chat");
+    await execute(
+      r,
+      ctx,
+      protocol.decodeCommand({ "chat.restore": { workspace: home.id, provider: "claude", session: "saved-chat" } }),
+    );
+    expect(home.archived_chats.items).toHaveLength(0);
+    expect(topology(r)).toBe(layout);
+  } finally {
+    r.destroy();
+  }
+});
+
+test("restoring a closed archived chat creates a sleeping pane before removing its archive entry", async () => {
+  const { r, home } = setup();
+  try {
+    home.archived_chats.add({
+      provider: "codex",
+      session: "closed",
+      name: "Saved",
+      cwd: "/tmp",
+      account: "",
+      archived_at: 100,
+      last_message_at: 50,
+    });
+    const result = await execute(
+      r,
+      ctx,
+      protocol.decodeCommand({ "chat.restore": { workspace: home.id, provider: "codex", session: "closed" } }),
+    );
+    const pane = r.pane(result.pane!)!;
+    expect(pane.dormant).toBe(true);
+    expect(pane.resume_hint.session.text()).toBe("closed");
+    expect(home.archived_chats.items).toEqual([]);
+  } finally {
+    r.destroy();
+  }
+});
 test("moving a subgroup keeps its members, fold state and internal order together", async () => {
   const { r, home, away } = setup();
   try {

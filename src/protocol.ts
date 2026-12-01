@@ -344,6 +344,8 @@ const commands = {
   "layout.history": { workspace: "u32", viewer: "u32", expected: "u64", direction: "undo|redo" },
   "agent.move": { workspace: "u32", target: "target", before: ["?target", null] },
   "group.create": { workspace: "u32", name: "string" },
+  "chat.archive": { workspace: "u32", target: "target", provider: "provider", session: "string" },
+  "chat.restore": { workspace: "u32", provider: "provider", session: "string" },
   "group.join": { workspace: "u32", target: "target", other: "target" },
   "group.add": { workspace: "u32", group: "u32", target: "target" },
   "group.remove": { workspace: "u32", target: "target" },

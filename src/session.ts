@@ -106,6 +106,61 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
       r.changed();
       return { workspace: ws.id, group };
     }
+    case "chat.archive": {
+      const { workspace, target } = request.payload,
+        ws = r.getWorkspace(workspace);
+      const pane = "pane" in target ? r.pane(target.pane) : null,
+        headless = "headless" in target ? r.sessions.find(session => session.id === target.headless) : null,
+        agent = pane?.agent() ?? headless?.agent();
+      if (pane ? ws.model.tabForPane(pane.id) === null : headless?.workspace_id !== workspace)
+        throw Error("InvalidDestination");
+      if (!agent?.provider || !agent.sessionId()) throw Error("NoConversation");
+      if (agent.provider !== request.payload.provider || agent.sessionId() !== request.payload.session)
+        throw Error("ConversationChanged");
+      ws.archived_chats.add({
+        provider: agent.provider,
+        session: agent.sessionId(),
+        name: pane?.label || agent.displayName(),
+        cwd: agent.directory() || pane?.cwd || headless?.cwd || ws.cwd,
+        account: pane?.account() ?? headless?.account ?? "",
+        archived_at: Date.now(),
+        last_message_at: r.conversations.items.find(actor => actor.state === agent)?.last_message_at ?? 0,
+      });
+      break;
+    }
+    case "chat.restore": {
+      const { workspace, provider, session } = request.payload,
+        ws = r.getWorkspace(workspace),
+        chat = ws.archived_chats.items.find(chat => chat.provider === provider && chat.session === session),
+        open =
+          r.panes.some(
+            p => r.workspaces.owner(p.id) && p.agent().provider === provider && p.agent().sessionId() === session,
+          ) || r.sessions.some(s => !s.exited && s.provider === provider && s.agent().sessionId() === session);
+      const restored =
+        chat && !open
+          ? await executeInner(
+              r,
+              ctx,
+              protocol.decodeCommand({
+                "agent.resume": {
+                  workspace,
+                  provider,
+                  session,
+                  cwd: chat.cwd,
+                  account: chat.account,
+                  name: chat.name,
+                  asleep: true,
+                },
+              }),
+            )
+          : null;
+      ws.archived_chats.remove({ provider, session });
+      if (restored) {
+        r.changed();
+        return restored;
+      }
+      break;
+    }
     case "group.join":
     case "group.add":
     case "group.remove": {
@@ -810,6 +865,7 @@ function build(r: Runtime, viewer: boolean) {
     workspaces: r.workspaces.items.map((w: any) => ({
       agent_order: w.agent_order.slice(),
       agent_groups: w.agent_groups.slice(),
+      archived_chats: w.archived_chats.slice(),
       pinned_agents: w.pinned_agents.slice(),
       starred_sessions: w.starred_sessions.slice(),
       activity_order: w.activity_order.slice(),

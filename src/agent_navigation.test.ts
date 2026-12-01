@@ -2,6 +2,30 @@ import * as viewerRef from "./viewer_ref";
 import { test, expect } from "bun:test";
 import { relative, sameTarget, History, Picker } from "./agent_navigation";
 import { entry, type Entry, type Target } from "./sidebar";
+test("archive search finds closed chats and moves between results", () => {
+  const picker = new Picker(1),
+    entries = ["First", "Second"].map((name, i) =>
+      entry({
+        name,
+        target: { asleep: `s${i}`, provider: "claude" },
+        archived_chat: {
+          provider: "claude",
+          session: `s${i}`,
+          name,
+          cwd: "/repo",
+          account: "",
+          archived_at: 100,
+          last_message_at: 0,
+        },
+      }),
+    );
+  const listed = picker.list(entries);
+  expect(listed).toHaveLength(2);
+  picker.move(listed, true, 10);
+  expect(picker.selected).toEqual(entries[1].target);
+  picker.move(listed, false, 10);
+  expect(picker.selected).toEqual(entries[0].target);
+});
 test("navigation distinguishes agents and headings with overlapping identities", () => {
   const targets: (Target | null)[] = [
     null,

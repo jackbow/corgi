@@ -2209,6 +2209,90 @@ function pair() {
     headless_sessions: [],
   };
 }
+const savedChat = (session: string, name: string) => ({
+  provider: "claude" as const,
+  session,
+  name,
+  cwd: "/a",
+  account: "work",
+  archived_at: 100,
+  last_message_at: 50,
+});
+
+test("archive view replaces live chats and stays within the current workspace even in all scope", async () => {
+  const snapshot: any = pair();
+  snapshot.panes.forEach((p: any) => {
+    p.agent.session = `s${p.id}`;
+  });
+  snapshot.workspaces[0].archived_chats = [savedChat("s1", "Saved one")];
+  snapshot.workspaces[1].archived_chats = [savedChat("s3", "Saved three")];
+  const { s } = recording(snapshot);
+  s.prefs.agent_sort = "manual";
+  s.prefs.agents = "all";
+  try {
+    expect(
+      s
+        .agentEntries()
+        .filter((e: sidebar.Entry) => sidebar.isAgent(e.target))
+        .map((e: sidebar.Entry) => e.name),
+    ).toEqual(["agent 2"]);
+    await s.perform({ name: "toggle-chat-archive" });
+    const archived = s.agentEntries();
+    expect(archived).toHaveLength(1);
+    expect(archived[0].archived_chat.session).toBe("s1");
+    expect(archived[0].name).toBe("agent 1");
+    expect(s.sidebarEntries().every((e: sidebar.Entry) => e.archived_chat !== undefined)).toBe(true);
+    s.switchWorkspace(2);
+    expect(s.agentEntries().map((e: sidebar.Entry) => e.archived_chat?.session)).toEqual(["s3"]);
+    await s.perform({ name: "toggle-chat-archive" });
+    expect(s.agent_archive).toBe(false);
+    expect(s.agentEntries().some((e: sidebar.Entry) => e.archived_chat)).toBe(false);
+  } finally {
+    viewer.close(s);
+  }
+});
+
+test("chat menu archives without closing and the archive view restores closed conversations", async () => {
+  const snapshot: any = pair();
+  snapshot.panes[0].agent.session = "s1";
+  const { s, sent } = recording(snapshot);
+  s.prefs.agent_sort = "manual";
+  try {
+    s.openAgentMenu(1, 4, 18);
+    await s.settle();
+    expect(s.tab_menu.entries().some((row: any) => row.item === "archive-chat")).toBe(true);
+    await s.tabMenuAction("archive-chat");
+    await s.settle();
+    expect(sent).toContainEqual({
+      "chat.archive": { workspace: 1, target: { pane: 1 }, provider: "claude", session: "s1" },
+    });
+    expect(sent.some(command => "pane.close" in command || "tab.close" in command)).toBe(false);
+    snapshot.workspaces[0].archived_chats = [savedChat("s1", "Saved")];
+    snapshot.panes = snapshot.panes.filter((p: any) => p.id !== 1);
+    snapshot.workspaces[0].model = { nodes: [{ pane: 2 }], tabs: [{ id: 1, root: 0, title: "" }], revision: 1 };
+    s.receiveSnapshot(snapshot);
+    await s.perform({ name: "toggle-chat-archive" });
+    expect(s.agentEntries()[0].name).toBe("Saved");
+    expect(s.agentEntries()[0].archived_chat.session).toBe("s1");
+    s.openArchivedChat(s.agentEntries()[0].archived_chat);
+    await s.settle();
+    expect(sent).toContainEqual({
+      "agent.resume": { workspace: 1, provider: "claude", session: "s1", cwd: "/a", account: "work" },
+    });
+    expect(s.agent_archive).toBe(true);
+    s.tab_menu = new TabMenu({
+      tab: 1,
+      anchor_x: 0,
+      archived: true,
+      chat: { workspace: 1, provider: "claude", session: "s1" },
+    });
+    await s.tabMenuAction("restore-chat");
+    await s.settle();
+    expect(sent.at(-1)).toEqual({ "chat.restore": { workspace: 1, provider: "claude", session: "s1" } });
+  } finally {
+    viewer.close(s);
+  }
+});
 test("an agent the daemon holds as starting shows dimmed in working until it lets go", () => {
   const s = controller(),
     snapshot: any = pair();

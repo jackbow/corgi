@@ -70,6 +70,20 @@ import { Dialog } from "./name_dialog";
 import type { RenameTarget } from "./inline_rename";
 
 const selected_bg = palette.bg("selected");
+test("live and archive tabs replace the agent list and expose an archive empty state", () => {
+  const view = View.init(100, 30, true, 0, 0);
+  view.archive_count = 2;
+  view.archived = true;
+  expect(view.hit(3, view.middle() + 1)).toEqual({ tag: "agent_view", archived: false });
+  expect(view.hit(12, view.middle() + 1)).toEqual({ tag: "agent_view", archived: true });
+  const writer = new Writer();
+  view.draw(writer, [], []);
+  const rendered = screen.text(writer.buffered(), 100, 30);
+  expect(rendered).toContain("Live");
+  expect(rendered).toContain("Archive 2");
+  expect(rendered).toContain("No archived chats");
+  expect(rendered).not.toContain("No matching agents");
+});
 test("PR mentions leave agent rows at two lines without rendering PR links", () => {
   const url = "https://github.com/acme/app/pull/12";
   for (const state of ["idle", "working"]) {

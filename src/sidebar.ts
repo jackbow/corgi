@@ -1,4 +1,5 @@
 import * as viewerRef from "./viewer_ref";
+import type { Chat as ArchivedChat } from "./agent_archive";
 //! The sidebar: workspaces above, agents below. Mirrors sidebar.zig.
 import * as i18n from "./i18n";
 import type { Quality } from "./connection_stats";
@@ -232,6 +233,7 @@ export interface Subagents {
   waiting: boolean;
 }
 export interface Entry<T = Target, Workspace = viewerRef.Workspace> {
+  archived_chat?: ArchivedChat;
   /** The named subgroup whose rail this child follows. */
   subgroup?: number;
   subgroup_end?: boolean;
@@ -676,6 +678,7 @@ export type Hit =
   | { tag: "agent_scope" }
   | { tag: "agent_new" }
   | { tag: "agent_options" }
+  | { tag: "agent_view"; archived: boolean }
   | { tag: "entry"; entry: number }
   /** A badge counting agents scrolled out of sight, and the scroll that shows the nearest. */
   | { tag: "active"; offset: number }
@@ -720,6 +723,8 @@ export class Preview {
 }
 
 export class View {
+  archived = false;
+  archive_count: number | null = null;
   search: Search | null = null;
   /** Header scope: "all" or the workspace whose agents are listed. */
   scope_label = "";
@@ -1328,6 +1333,13 @@ export class View {
     const v = this;
     if (v.width === 0) return hit("none");
     if (x >= v.width - 1 || y >= v.rows) return hit("none");
+    if (v.archive_count !== null && v.search === null && y === v.middle() + 1 && x >= 1) {
+      const count = v.archive_count,
+        live = displayWidth(i18n.t`Live`) + 2,
+        archive = displayWidth(i18n.t`Archive ${count}`) + 2;
+      if (x < 1 + live) return { tag: "agent_view", archived: false };
+      if (x < Math.min(v.width - 1, 1 + live + archive)) return { tag: "agent_view", archived: true };
+    }
     if (y === 0 && v.drawer !== "agents") {
       if (v.workspaceScope()?.contains(x, y)) return hit("workspace_scope");
       if (x >= v.width - (v.workspace_scope ? 2 : 5)) return hit("toggle");
@@ -1341,7 +1353,7 @@ export class View {
       x < v.width - 2
     )
       return x >= v.width - 4 ? hit("agent_options") : hit("agent_new");
-    if (y === v.middle() && x >= v.scopeStart()) {
+    if (!v.archived && y === v.middle() && x >= v.scopeStart()) {
       const qualifier = v.scopeQualifier();
       if (x < v.scopeStart() + displayWidth(qualifier) + displayWidth(v.scopeArrow())) return hit("agent_scope");
     }
@@ -1503,6 +1515,23 @@ export class View {
       w.write((v.outlines(row) ? outline : fg("line")) + "│");
     }
     v.drawScope(w);
+    if (v.archive_count !== null && v.search === null && v.middle() + 1 < v.rows) {
+      const live = new Style({
+          fg: v.archived ? "muted" : "strong",
+          bg: v.archived ? "surface" : "selected",
+          bold: !v.archived,
+        }).sgr(),
+        archive = new Style({
+          fg: v.archived ? "strong" : "muted",
+          bg: v.archived ? "selected" : "surface",
+          bold: v.archived,
+        }).sgr();
+      const label = ` ${i18n.t`Live`} `;
+      const count = v.archive_count;
+      w.write(w.cup(v.middle() + 2, 2) + live + label + archive);
+      writeClipped(w, ` ${i18n.t`Archive ${count}`} `, Math.max(0, v.width - 3 - displayWidth(label)));
+      w.write("\x1b[0m");
+    }
     if (v.search) {
       const search = v.search;
       v.line(w, v.middle() + 1, "/ ", new Style({ fg: "strong", bg: "surface" }).sgr());
@@ -1847,6 +1876,7 @@ export class View {
     const v = this;
     if (entries.length === 0) {
       if (v.search !== null) v.line(w, v.middle() + 2, i18n.t`No matching agents`, panel);
+      else if (v.archived) v.line(w, v.middle() + 2, i18n.t`No archived chats`, panel);
       else {
         const label = newAgentLabel(v.width),
           arrow = v.width - displayWidth(label) + Math.floor((displayWidth(label) - 5) / 2),
@@ -2330,12 +2360,13 @@ export class View {
   }
   private scopeHeading(): string {
     return ellipsis(
-      i18n.t`agents`,
+      this.archived ? i18n.t`archive` : i18n.t`agents`,
       sat(this.width, displayWidth(newAgentLabel(this.width)) + (this.width >= 22 ? 7 : 5)),
     );
   }
   scopeArrow(): string {
     if (this.framed()) return this.lists().scopeArrow();
+    if (this.archived) return "";
     return this.width >= 22 ? " ▾" : "▾";
   }
   scopeQualifier(): string {

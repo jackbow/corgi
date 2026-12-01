@@ -265,6 +265,8 @@ export interface Ui {
   dragged_agent: number | null;
   agent_drop: number | null;
   grouping_agent: sidebar.Target | null;
+  agent_archive: boolean;
+  archived_chat_count: number | null;
   /** The axis of a divider or sidebar edge being dragged. */
   resizing: Axis | null;
   sidebar_offset: number;
@@ -367,6 +369,8 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     dragged_agent: null,
     agent_drop: null,
     grouping_agent: null,
+    agent_archive: false,
+    archived_chat_count: null,
     resizing: null,
     sidebar_offset: 0,
     agents: [],
@@ -693,6 +697,8 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   side.dragged = u.dragged_agent;
   side.drop_y = u.agent_drop;
   side.grouping = u.grouping_agent;
+  side.archived = u.agent_archive;
+  side.archive_count = u.archived_chat_count;
   side.dragged_workspace = u.dragged_workspace ? u.dragged_workspace.destination : null;
   return side;
 }
