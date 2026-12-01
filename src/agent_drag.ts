@@ -1,15 +1,16 @@
 import type * as viewerRef from "./viewer_ref";
-import { isAgent, isGroup, isSection, isSubhead, type Sort, type View, type Target } from "./sidebar";
+import { isAgent, isGroup, isSection, isSubhead, isSubgroup, type Sort, type View, type Target } from "./sidebar";
 import { sameTarget } from "./agent_navigation";
 
 const scroll_delay_ms = 400;
 const scroll_step_ms = 180;
+const group_delay_ms = 500;
 /** Reorder the manual list, starred agents, or an activity section. */
 export type Action = "move" | "starred" | "place";
 /** An agent row dragged in the list. Hand-sorted, it moves within its workspace.
  * By activity, it stays in its section. Dragging never changes its star. */
 export class Drag {
-  /** A row's body groups; the left rail continues to reorder. */
+  /** Holding over a conversation groups; ordinary drops reorder. */
   grouping: Target | null = null;
   dragging = false;
   cancelled = false;
@@ -32,6 +33,7 @@ export class Drag {
   private pointer: { x: number; y: number } | null = null;
   private scroll_direction: -1 | 0 | 1 = 0;
   private scroll_at = 0;
+  private hover: { target: Target; since: number } | null = null;
   constructor(
     view: View,
     public source: number,
@@ -87,6 +89,8 @@ export class Drag {
     if (this.cancelled) {
       this.drop = null;
       this.preview = null;
+      this.grouping = null;
+      this.hover = null;
       this.scroll_direction = 0;
     }
     return !this.cancelled;
@@ -97,17 +101,26 @@ export class Drag {
     this.preview = null;
     this.grouping = null;
     if (!this.valid(view, current) || !this.dragging) return;
-    if (x >= 8) {
+    const edge = view.agentDragEdge(x, y);
+    let candidate: Target | null = null;
+    if (x >= 8 && edge === 0) {
       const hit = view.hit(x, y);
       if (hit.tag === "entry" && hit.entry !== this.source) {
-        const target = view.entries[hit.entry].target;
-        if (isAgent(target) || (typeof target !== "string" && "subgroup" in target)) {
-          this.grouping = target;
-          return;
-        }
+        const entry = view.entries[hit.entry],
+          source = view.entries[this.source],
+          same_group = source.subgroup !== undefined && source.subgroup === entry.subgroup;
+        if (isSubgroup(entry.target) || (isAgent(entry.target) && !same_group)) candidate = entry.target;
       }
     }
-    const edge = view.agentDragEdge(x, y);
+    if (candidate === null) this.hover = null;
+    else {
+      if (!this.hover || !sameTarget(this.hover.target, candidate)) this.hover = { target: candidate, since: now };
+      if (isSubgroup(candidate) || now - this.hover.since >= group_delay_ms) {
+        this.grouping = candidate;
+        this.scroll_direction = 0;
+        return;
+      }
+    }
     if (edge !== this.scroll_direction) {
       this.scroll_direction = edge;
       this.scroll_at = now + scroll_delay_ms;
@@ -127,6 +140,9 @@ export class Drag {
   /** Whether the pointer rests at an edge of the list mid-drag. */
   scrolling(): boolean {
     return this.dragging && this.scroll_direction !== 0;
+  }
+  waiting(): boolean {
+    return this.dragging && !this.cancelled && this.hover !== null && this.grouping === null;
   }
   /** One entry per tick, even after a stalled frame. A stationary pointer
    * keeps scrolling; re-entering an edge starts the pause again. */

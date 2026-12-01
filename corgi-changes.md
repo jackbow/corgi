@@ -17,7 +17,7 @@ Application changes added during development.
 ## Conversation subgroups
 
 - Subgroups use rounded boxes with the name, fold chevron, and newest message age in the top border, matching the repository groups in Conversation PRs. Folding and unfolding update immediately without fading or sliding the list.
-- Within a workspace, drag a conversation's name/body onto another conversation or a subgroup to group it. Dragging in the left rail keeps the existing reorder behavior. Right-click subgroup headers to rename, fold, or ungroup them without moving terminal layouts or stopping processes.
+- Within a workspace, drag conversations to reorder them from anywhere on the row. Hold over another conversation's body for half a second to group them; the destination highlights when ready. Dropping on a subgroup header adds to it immediately. Members of the same subgroup always reorder. Right-click subgroup headers to rename, fold, or ungroup them without moving terminal layouts or stopping processes.
 - Terminal splits, including Cmd+D, automatically group the source and new pane, reusing the source's existing subgroup. New shells appear in the agent list once they start an agent. Groups retain names, membership, and folded state across recovery and live handoff, and show the newest child message's age.
 - `corgi group list/create/add/remove/rename/fold/unfold/ungroup` manages workspace-scoped groups. `corgi run` inherits its caller's subgroup; `--group ID|NAME` selects an existing ID or finds/creates a named group, so agents can organize their own helpers. `corgi --skill` documents the workflow.
 

@@ -748,6 +748,7 @@ export class View {
   /** Rows before each entry and the group and worktree headers above it. */
   private index: Index = View.index([]);
   dragged: number | null = null;
+  grouping: Target | null = null;
   /** The agent entry under the pointer. */
   hovered: number | null = null;
   dragged_workspace: number | null = null;
@@ -1982,7 +1983,7 @@ export class View {
         in_group,
         last_in_group,
         divider,
-        v.dragged === absolute,
+        v.dragged === absolute || sameTarget(v.grouping, e.target),
         v.hovered === absolute,
         frame_ms,
         dream,
@@ -2189,8 +2190,9 @@ export class View {
   }
   private drawSubgroup(w: Writer, e: Entry, y: number, now_ms: number): void {
     const width = this.width - 1;
+    const selected = e.focused || sameTarget(this.grouping, e.target);
     const ink = (text: string, token: palette.Token, bold = false) =>
-      new Style({ fg: token, bg: e.focused ? "selected" : "surface", bold }).sgr() + text;
+      new Style({ fg: token, bg: selected ? "selected" : "surface", bold }).sgr() + text;
     const age = messageAge(e.last_message_at, now_ms)?.text ?? "";
     const age_room = Math.min(displayWidth(age), Math.max(0, width - 12));
     const label = ellipsis(

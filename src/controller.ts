@@ -3396,6 +3396,7 @@ export class Controller {
       this.signin_exit ||
       this.sidebar_rows.fading(now) ||
       this.agent_drag?.scrolling() ||
+      this.agent_drag?.waiting() ||
       this.input_state.tab_drag?.dragging;
     return smooth ? 30 : corgiAnimation.frameDelay();
   }
@@ -10538,10 +10539,12 @@ export class Controller {
     this.pollPRDiff();
     this.pollPrompt();
     if (!valid()) return;
-    if (this.agent_drag?.scrolling()) {
+    if (this.agent_drag && (this.agent_drag.scrolling() || this.agent_drag.waiting())) {
       const entries = this.sidebarEntries(),
         now = milliTimestamp(),
+        grouping = this.agent_drag.grouping,
         offset = this.agent_drag.scroll(this.sidebarView(entries), this.current().id, now);
+      if (!sidebar.sameTarget(grouping, this.agent_drag.grouping)) this.dirty = true;
       if (offset !== null) {
         this.agentOffset().set(offset);
         this.agent_drag.scrolled(this.sidebarView(entries), this.current().id, now);
@@ -11798,6 +11801,7 @@ export class Controller {
           this.agent_drag && this.agent_drag.preview !== null
             ? new sidebar.Preview(this.agent_drag.source, this.agent_drag.preview)
             : null,
+        grouping_agent: this.agent_drag?.grouping ?? null,
         resizing: this.sidebar_drag
           ? this.sidebar_drag !== "split"
             ? "horizontal"

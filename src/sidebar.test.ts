@@ -349,6 +349,17 @@ test("a hovered agent's rows tint halfway to selected, and a selected one keeps 
   expect(has(out, "\x1b[0m" + selected_bg)).toBe(true);
 });
 
+test("a grouping destination highlights without changing selection or row order", () => {
+  const entries = [1, 2].map(id => entry({ target: viewerRef.pane(0, id), name: `Agent ${id}` })),
+    view = View.init(100, 30, true, 0, entries.length).withEntries(entries);
+  view.grouping = entries[1].target;
+  const out = draw(view, entries, []);
+  for (let row = 0; row < 4; row++)
+    expect(has(out, `\x1b[${view.middle() + 3 + row};2H\x1b[0m` + selected_bg)).toBe(row >= 2);
+  expect(entries.every(e => !e.focused)).toBe(true);
+  expect(screen.text(out, 100, 30).indexOf("Agent 1")).toBeLessThan(screen.text(out, 100, 30).indexOf("Agent 2"));
+});
+
 test("subagent badge shares the second row without reserving empty space", () => {
   const e = entry({
     target: viewerRef.pane(0, 1),

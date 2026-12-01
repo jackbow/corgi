@@ -9754,28 +9754,45 @@ test("conversation subgroup headers fold, rename, and ungroup through shared com
   }
 });
 
-test("dragging one conversation onto another sends a group mutation", async () => {
-  const { s, sent } = recording(pair());
-  s.prefs.agent_sort = "manual";
-  s.width = 100;
-  s.height = 30;
-  try {
-    const entries: sidebar.Entry[] = s.sidebarEntries(),
-      side: sidebar.View = s.sidebarView(entries),
-      ys = Array.from({ length: s.height }, (_, y) => y),
-      yFor = (id: number) =>
-        ys.find(y => {
-          const hit = side.hit(10, y);
-          return hit.tag === "entry" && entries[hit.entry].target === viewerRef.pane(s.machine.id, id);
-        })!,
-      from = yFor(1),
-      to = yFor(2),
-      mouse = (button: number, y: number, release = false) => `\x1b[<${button};11;${y + 1}${release ? "m" : "M"}`;
-    await s.input(bytes(mouse(0, from) + mouse(32, to) + mouse(0, to, true)));
-    await s.settle();
-    expect(sent).toContainEqual({ "group.join": { workspace: 1, target: { pane: 1 }, other: { pane: 2 } } });
-  } finally {
-    viewer.close(s);
+test("dragging conversation bodies reorders unless held over another conversation", async () => {
+  for (const hold of [false, true]) {
+    const { s, sent } = recording(pair());
+    s.prefs.agent_sort = "manual";
+    s.width = 100;
+    s.height = 30;
+    try {
+      setSystemTime(new Date(1000));
+      const entries: sidebar.Entry[] = s.sidebarEntries(),
+        side: sidebar.View = s.sidebarView(entries),
+        ys = Array.from({ length: s.height }, (_, y) => y),
+        yFor = (id: number) =>
+          ys.find(y => {
+            const hit = side.hit(10, y);
+            return hit.tag === "entry" && entries[hit.entry].target === viewerRef.pane(s.machine.id, id);
+          })!,
+        from = yFor(2),
+        to = yFor(1),
+        mouse = (button: number, y: number, release = false) => `\x1b[<${button};11;${y + 1}${release ? "m" : "M"}`;
+      await s.input(bytes(mouse(0, from) + mouse(32, to)));
+      expect(s.agent_drag.grouping).toBeNull();
+      if (hold) {
+        expect(s.frameDelay()).toBeLessThanOrEqual(30);
+        setSystemTime(new Date(1500));
+        await s.expireInput();
+        expect(s.agent_drag.grouping).toBe(viewerRef.pane(s.machine.id, 1));
+      }
+      await s.input(bytes(mouse(0, to, true)));
+      await s.settle();
+      expect(sent).toContainEqual(
+        hold
+          ? { "group.join": { workspace: 1, target: { pane: 2 }, other: { pane: 1 } } }
+          : { "agent.move": { workspace: 1, target: { pane: 2 }, before: { pane: 1 } } },
+      );
+      expect(sent.some(command => (hold ? "agent.move" in command : "group.join" in command))).toBe(false);
+    } finally {
+      setSystemTime();
+      viewer.close(s);
+    }
   }
 });
 

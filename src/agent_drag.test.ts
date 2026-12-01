@@ -9,6 +9,13 @@ const yOf = (view: View, index: number) => {
   for (let y = 0; y < view.rows; y++) if (view.agentDrop(5, y)?.index === index) return y;
   throw Error(`no row drops at ${index}`);
 };
+const bodyY = (view: View, index: number) => {
+  for (let y = 0; y < view.rows; y++) {
+    const hit = view.hit(12, y);
+    if (hit.tag === "entry" && hit.entry === index) return y;
+  }
+  throw Error(`no body for ${index}`);
+};
 test("dragging reorders stars and activity rows without changing their sections", () => {
   const entries = [
       row({ section: "starred" }, null),
@@ -268,7 +275,7 @@ test("a click, cancellation, resize, or changed entries cannot keep drag scrolli
   }
 });
 
-test("dropping on a conversation body groups while the left rail still reorders", () => {
+test("ordinary body drops reorder; holding over a conversation groups", () => {
   const entries = [row(viewerRef.pane(0, 1), null), row(viewerRef.pane(0, 2), null)],
     view = View.init(100, 36, true, 0, 2).withEntries(entries),
     drag = Drag.init(view, 0, 10, yOf(view, 0), viewerRef.workspace(0, 1), 1);
@@ -277,9 +284,86 @@ test("dropping on a conversation body groups while the left rail still reorders"
     const hit = view.hit(10, y);
     return hit.tag === "entry" && hit.entry === 1;
   })!;
-  drag.update(view, 1, 10, y);
+  drag.update(view, 1, 10, y, 1000);
+  expect(drag.grouping).toBeNull();
+  expect(drag.preview).not.toBeNull();
+  expect(drag.waiting()).toBe(true);
+  drag.update(view, 1, 10, y, 1499);
+  expect(drag.grouping).toBeNull();
+  drag.scroll(view, 1, 1500);
   expect(drag.grouping).toBe(viewerRef.pane(0, 2));
   expect(drag.drop).toBeNull();
+  expect(drag.waiting()).toBe(false);
   drag.update(view, 1, 5, y);
   expect(drag.grouping).toBeNull();
+  expect(drag.waiting()).toBe(false);
+});
+
+test("body drops reorder above and below conversations in manual and activity order", () => {
+  for (const sort of ["manual", "activity"] as const) {
+    const entries = [1, 2, 3].map(id => row(viewerRef.pane(0, id), "idle")),
+      view = View.init(100, 36, true, 0, entries.length).withEntries(entries);
+    for (const [source, y, before] of [
+      [2, bodyY(view, 0), 0],
+      [0, bodyY(view, 2) + 1, null],
+    ] as const) {
+      const drag = Drag.init(view, source, 12, yOf(view, source), viewerRef.workspace(0, 1), 1, sort);
+      drag.dragging = true;
+      drag.update(view, 1, 12, y, 1000);
+      expect(drag.grouping).toBeNull();
+      expect(drag.drop).not.toBeNull();
+      expect(drag.before()).toBe(before);
+      expect(drag.action).toBe(sort === "manual" ? "move" : "place");
+    }
+  }
+});
+
+test("leaving a grouping target restarts the hold, and stale rows cancel it", () => {
+  const entries = [1, 2, 3].map(id => row(viewerRef.pane(0, id), null)),
+    view = View.init(100, 36, true, 0, entries.length).withEntries(entries),
+    drag = Drag.init(view, 2, 12, yOf(view, 2), viewerRef.workspace(0, 1), 1);
+  drag.dragging = true;
+  drag.update(view, 1, 12, bodyY(view, 0), 1000);
+  drag.update(view, 1, 12, bodyY(view, 1), 1400);
+  drag.scroll(view, 1, 1500);
+  expect(drag.grouping).toBeNull();
+  drag.update(view, 1, 5, bodyY(view, 1), 1600);
+  drag.update(view, 1, 12, bodyY(view, 1), 2000);
+  drag.scroll(view, 1, 2400);
+  expect(drag.grouping).toBeNull();
+  drag.scroll(view, 1, 2500);
+  expect(drag.grouping).toBe(entries[1].target);
+  drag.update(view, 1, view.width + 1, bodyY(view, 1), 2600);
+  expect(drag.grouping).toBeNull();
+  expect(drag.waiting()).toBe(false);
+  drag.update(view, 1, 12, bodyY(view, 0), 3000);
+  entries[0].exit = { frame_ms: 3000, progress: 0.5 };
+  drag.scroll(view, 1, 4000);
+  expect(drag.grouping).toBeNull();
+  expect(drag.waiting()).toBe(false);
+});
+
+test("members of the same subgroup reorder even after a hold; its header accepts other agents", () => {
+  const workspace = viewerRef.workspace(0, 1),
+    entries = [
+      sidebarEntry({
+        target: { subgroup: 1, workspace },
+        name: "Feature",
+        group: { agents: 2, working: 0, attention: 0, folded: false, current: false },
+      }),
+      { ...row(viewerRef.pane(0, 1), null), subgroup: 1 },
+      { ...row(viewerRef.pane(0, 2), null), subgroup: 1, subgroup_end: true },
+      row(viewerRef.pane(0, 3), null),
+    ],
+    view = View.init(100, 40, true, 0, entries.length).withEntries(entries),
+    member = Drag.init(view, 2, 12, yOf(view, 2), workspace, 1),
+    outside = Drag.init(view, 3, 12, yOf(view, 3), workspace, 1);
+  member.dragging = outside.dragging = true;
+  member.update(view, 1, 12, bodyY(view, 1), 1000);
+  member.update(view, 1, 12, bodyY(view, 1), 2000);
+  expect(member.grouping).toBeNull();
+  expect(member.before()).toBe(1);
+  expect(member.waiting()).toBe(false);
+  outside.update(view, 1, 12, bodyY(view, 0), 1000);
+  expect(outside.grouping).toEqual(entries[0].target);
 });

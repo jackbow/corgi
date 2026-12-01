@@ -263,6 +263,7 @@ export interface Ui {
   cell_pixels: Cell | null;
   dragged_workspace: Preview | null;
   dragged_agent: Preview | null;
+  grouping_agent: sidebar.Target | null;
   /** The axis of a divider or sidebar edge being dragged. */
   resizing: Axis | null;
   sidebar_offset: number;
@@ -363,6 +364,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     cell_pixels: null,
     dragged_workspace: null,
     dragged_agent: null,
+    grouping_agent: null,
     resizing: null,
     sidebar_offset: 0,
     agents: [],
@@ -687,6 +689,7 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   side.resource_hover = u.resource_hover;
   side.corgi_intensity = u.corgi_setup?.previewIntensity(u.prefs) ?? u.prefs.corgi_intensity;
   side.dragged = u.dragged_agent ? u.dragged_agent.destination : null;
+  side.grouping = u.grouping_agent;
   side.dragged_workspace = u.dragged_workspace ? u.dragged_workspace.destination : null;
   return side;
 }
@@ -705,7 +708,11 @@ export function frame(
   const w = new Writer();
   const entries = u.dragged_agent ? u.dragged_agent.apply(u.agents) : u.agents;
   const workspaces = u.dragged_workspace ? u.dragged_workspace.apply(u.workspaces) : u.workspaces;
-  const dragging = u.dragged_agent !== null || u.dragged_workspace !== null || u.docking?.dragging === true;
+  const dragging =
+    u.dragged_agent !== null ||
+    u.grouping_agent !== null ||
+    u.dragged_workspace !== null ||
+    u.docking?.dragging === true;
   const side = sidebarView(u, width, height);
   const signals: { quality: Quality; x: number; y: number }[] = [];
   if (u.pictures && u.cell_pixels && signalBars.fits(u.cell_pixels))

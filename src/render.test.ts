@@ -41,6 +41,14 @@ function emptyView() {
   return new View(new Model(), new Selection());
 }
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+test("grouping previews highlight the destination without reordering agents", () => {
+  const target = viewerRef.pane(0, 2),
+    agents = [1, 2].map(id => sidebar.entry({ target: viewerRef.pane(0, id) })),
+    side = sidebarView(ui({ agents, grouping_agent: target, message: "", copy_mode: false }), 100, 30);
+  expect(side.grouping).toBe(target);
+  expect(side.entries.map(e => e.target)).toEqual(agents.map(e => e.target));
+  expect(side.dragged).toBeNull();
+});
 type Rows = (x: number, y: number, h: number, dimmed: boolean) => string;
 /** A pane's terminal that draws `rows`, with no links. */
 function stubTerminal(rows: Rows = () => "", cursor: { x: number; y: number } | null = null) {
