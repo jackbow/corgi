@@ -39,7 +39,6 @@ feature list and behavior changes.
 - **CLI and task orchestration:** compact `list`/`ls` output, detailed
   `list --tree` and `get`, consistent session-name targeting, tracked command
   and helper-agent runs, task-aware waits, and queued or steering messages.
-  Corgi chat views show Claude's peer-message notice in a concise form.
 - **Compact viewer:** conversations fill the top row without a tab bar. Switch
   conversations through the sidebar or existing keyboard shortcuts.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab

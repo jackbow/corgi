@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Reader, codex, claude } from "./conversation";
 import type { Conversation } from "./conversation_types";
-import * as peerMessage from "../fixtures/claude_peer_message";
 const open = fs.open;
 function trackReads() {
   const ranges: { offset: number; bytes: number }[] = [];
@@ -41,16 +40,6 @@ const record = (uuid: string, parentUuid: string | null, text: string, type = "a
   parentUuid,
   sessionId,
   message: { content: [{ type: "text", text }] },
-});
-test("phone conversation views shorten generated peer notices without changing records or assistant quotes", () => {
-  const user = record("u", null, peerMessage.message, "user"),
-    input = lines(user, record("a", "u", peerMessage.message));
-  const result = claude(input, "s")!;
-  expect(result[0].text).toContain("Message from another Claude session.");
-  expect(result[0].text).toContain('from="pane:42"');
-  expect(result[0].text).not.toContain(peerMessage.notice);
-  expect(result[1].text).toBe(peerMessage.message);
-  expect(user.message.content[0].text).toBe(peerMessage.message);
 });
 test("Codex uses canonical messages/tools and excludes event copies, system and reasoning", () => {
   const result = codex(

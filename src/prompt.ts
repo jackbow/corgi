@@ -19,7 +19,6 @@ import * as palette from "./palette";
 import * as piLocations from "./providers/pi/locations";
 import * as ompLocations from "./providers/omp/locations";
 import * as claudeHistory from "./providers/claude/history";
-import * as peerNotice from "./providers/claude/peer_notice";
 import { Rect } from "./layout";
 import { Provider, adapter } from "./providers";
 import * as effort from "./providers/effort";
@@ -2491,19 +2490,18 @@ export class Prompt {
       switch (item.kind) {
         case "user": {
           // Its chips lead it as they led the input, and its text wraps as it did there.
-          const text = peerNotice.display(item.text),
-            head = out.length,
+          const head = out.length,
             chips = item.chips?.length ? lay(item.chips, room - text_x, this.context) : null,
-            area = new TextArea(text);
+            area = new TextArea(item.text);
           area.width = Math.max(1, room - text_x);
           area.lead = chips ? Math.min(chips.width, area.width - 1) : 0;
           const lines = area.lines();
           lines.forEach((line, i) => {
-            const join = i ? text.slice(lines[i - 1].end, line.start) : "\n";
+            const join = i ? item.text.slice(lines[i - 1].end, line.start) : "\n";
             out.push({
               segs: [
                 { text: i ? "  " : "› ", style: s.user_mark },
-                { text: " ".repeat(area.leadOf(i)) + text.slice(line.start, line.end), style: s.user },
+                { text: " ".repeat(area.leadOf(i)) + item.text.slice(line.start, line.end), style: s.user },
               ],
               fill: s.user,
               ...(i === 0 && chips ? { chips } : {}),

@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { field, str } from "../json";
 import { Line } from "./transcript_line";
 import { Reads, Tail } from "./transcript_tail";
-import * as peerNotice from "../providers/claude/peer_notice";
 
 import type { Provider } from "./types";
 import type { Message, Conversation } from "./conversation_types";
@@ -65,13 +64,12 @@ function userText(text: string): string {
   return text.replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "").trim();
 }
 function message(id: string, role: Message["role"], text: string, name?: string): Message {
-  const shown = role === "user" ? peerNotice.display(text) : text;
   return {
     id: id.length > 160 ? digest(id) : id,
     role,
-    text: shown.slice(0, MAX_TEXT),
+    text: text.slice(0, MAX_TEXT),
     ...(name ? { name: name.slice(0, 128) } : {}),
-    ...(shown.length > MAX_TEXT ? { truncated: true } : {}),
+    ...(text.length > MAX_TEXT ? { truncated: true } : {}),
   };
 }
 /** Only canonical response items: event_msg copies are deliberately excluded. */
