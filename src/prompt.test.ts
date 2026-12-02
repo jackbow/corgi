@@ -25,6 +25,7 @@ import { Writer } from "./text";
 import { replyFormat } from "./prompt_tools";
 import * as host from "./fixtures/screen";
 import { HeadlessDaemon } from "./fixtures/headless_daemon";
+import * as peerMessage from "./fixtures/claude_peer_message";
 
 /** The screen's rows after `ansi`, without trailing blanks. */
 const screen = (ansi: string, cols: number, rows: number) => host.lines(ansi, cols, rows).map(l => l.trimEnd());
@@ -1819,6 +1820,18 @@ test("after /new the old thread's lists don't act", async () => {
   p.key(31);
   type(p, "x");
   expect(p["area"].text).toBe("x");
+});
+
+test("chat rows shorten peer notices while preserving the original conversation item", () => {
+  const { p } = prompt();
+  p.conversation.items.push({ kind: "user", text: peerMessage.message });
+  const shown = p["rows"](120, 0)
+    .map(row => row.segs.map(segment => segment.text).join(""))
+    .join("\n");
+  expect(shown).toContain("Message from another Claude session.");
+  expect(shown).toContain("Please review the diff.");
+  expect(shown).not.toContain("This came from another Claude session");
+  expect(p.conversation.items[0]).toEqual({ kind: "user", text: peerMessage.message });
 });
 
 test("Up/Down recalls messages and restores the edited draft and caret", () => {

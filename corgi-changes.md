@@ -53,6 +53,8 @@ Application changes added during development.
 
 ## Task orchestration
 
+- Corgi's rendered chats and phone conversation views shorten Claude Code's generated peer-message notice. Sender details and reply instructions remain visible; Claude's original input and saved transcript are preserved. Claude's own terminal UI still controls its native wording.
+
 - `task list` works without caller or workspace context, lists all daemon tasks by default, and supports an explicit workspace filter. Text rows identify their workspace; empty results print `no tasks`.
 - `run` launches commands or configured agent helpers in ordinary tabs, with retained task IDs, workspace names, output tails, and exit results.
 - Task-aware `wait` supports completion, fresh command output, child any/all waits, timeout without cancellation, and reconnecting across live reloads.
