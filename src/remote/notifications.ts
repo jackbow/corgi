@@ -69,7 +69,7 @@ export class Changes {
     const next = new Map<string, Observed>(),
       alerts: AgentAlert[] = [];
     for (const pane of snapshot.panes) {
-      if (!pane.provider || !pane.conversation || pane.exited) continue;
+      if (!pane.provider || !pane.conversation || pane.exited || pane.dormant) continue;
       const identity = JSON.stringify([snapshot.server, pane.id, pane.binding, pane.conversation]);
       const value = {
         waiting: pane.attention === "needs_input" || pane.state === "blocked",

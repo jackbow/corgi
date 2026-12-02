@@ -60,6 +60,19 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+it("does not read or send to a sleeping agent opened through a stale link", async () => {
+  const api = client();
+  api.list = vi.fn(async () => ({
+    ...fixtures.snapshot,
+    panes: fixtures.snapshot.panes.map(pane => ({ ...pane, dormant: true })),
+  }));
+  app(api, "/agents/1?view=conversation");
+  expect(await screen.findByText("Agent is sleeping")).toBeTruthy();
+  expect(api.conversation).not.toHaveBeenCalled();
+  expect(api.terminal).not.toHaveBeenCalled();
+  expect(api.send).not.toHaveBeenCalled();
+});
+
 it("searches workspaces without reordering rows on activity changes", async () => {
   const open = vi.fn(),
     props = { data: fixtures.snapshot, open, create: vi.fn(), settings: vi.fn() };

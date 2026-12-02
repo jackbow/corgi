@@ -15,7 +15,15 @@ test("adapter negotiates the existing daemon protocol and rejects input to a cha
     server_pid: 42,
     workspaces: [{ id: 1, name: "Work" }],
     panes: [
-      { id: 2, workspace: 1, binding: 9007199254740993n, name: "Shell", exited: false, agent: { state: "working" } },
+      {
+        id: 2,
+        workspace: 1,
+        binding: 9007199254740993n,
+        name: "Shell",
+        exited: false,
+        dormant: false,
+        agent: { state: "working" },
+      },
     ],
   };
   const server = createServer(client => {
@@ -52,6 +60,12 @@ test("adapter negotiates the existing daemon protocol and rejects input to a cha
     state.panes[0].binding++;
     await expect(daemon.send(2, input)).rejects.toThrow("PaneChanged");
     state.panes[0].binding--;
+    state.panes[0].dormant = true;
+    await expect(daemon.send(2, input)).rejects.toThrow("PaneChanged");
+    await expect(daemon.terminal(2, { server: 42, binding: input.binding, conversation: "" })).rejects.toThrow(
+      "PaneChanged",
+    );
+    state.panes[0].dormant = false;
     state.panes[0].exited = true;
     await expect(daemon.send(2, input)).rejects.toThrow("PaneChanged");
     expect(mutations).toHaveLength(1);
@@ -212,14 +226,46 @@ test("phone order uses shared desktop ordering and per-checkout branches", () =>
   ]);
   expect(s.panes[0].conversation).toBe("a");
 });
-test("saved dormant panes and headless sessions are excluded from the phone projection", () => {
+test("saved dormant panes retain their lifecycle in the phone projection without headless sessions", () => {
   const s = snapshot({
     server_pid: 1,
     workspaces: [],
     panes: [{ id: 1, workspace: 1, binding: 2n, dormant: true, agent: { provider: "claude", session: "saved" } }],
     headless_sessions: [{ id: 9, provider: "codex" }],
   });
-  expect(s.panes).toEqual([]);
+  expect(s.panes).toHaveLength(1);
+  expect(s.panes[0]).toMatchObject({ id: 1, dormant: true, conversation: "saved" });
+});
+
+test("phone projection separates workspace and chat archives without exposing saved account paths", () => {
+  const s = snapshot({
+    server_pid: 1,
+    workspaces: [
+      {
+        id: 1,
+        name: "Work",
+        archived: true,
+        archived_chats: [
+          { provider: "claude", session: "saved", name: "Saved chat", cwd: "/secret", account: "/secret" },
+          { provider: "unsupported", session: "other", name: "Unsupported" },
+        ],
+      },
+    ],
+    panes: [
+      { id: 1, workspace: 1, binding: 2n, agent: { provider: "claude", session: "saved" } },
+      { id: 2, workspace: 1, binding: 3n, agent: { provider: "codex", session: "saved" } },
+    ],
+  });
+  expect(s.workspaces[0]).toMatchObject({
+    archived: true,
+    archivedChats: [{ provider: "claude", conversation: "saved", name: "Saved chat" }],
+  });
+  expect(s.panes.map(p => p.archived)).toEqual([true, false]);
+  expect(JSON.stringify(s)).not.toContain("secret");
+  expect(snapshot({ server_pid: 1, workspaces: [{ id: 1 }], panes: [] }).workspaces[0]).toMatchObject({
+    archived: false,
+    archivedChats: [],
+  });
 });
 
 test("phone activity preserves completion receipts beyond number precision and normalizes outcomes", () => {

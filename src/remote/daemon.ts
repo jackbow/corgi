@@ -30,38 +30,50 @@ export function snapshot(value: unknown): Snapshot {
       id: number(field(w, "id")),
       name: str(w, "name"),
       order,
-    })),
-    panes: rows(field(value, "panes"))
-      .filter(p => field(p, "dormant") !== true)
-      .map(p => {
-        const agent = field(p, "agent"),
-          binding = field(p, "binding"),
-          observation = field(agent, "observation"),
-          completion = field(observation, "completed"),
-          outcome = str(observation, "outcome");
-        if (typeof binding !== "bigint" && (typeof binding !== "number" || !Number.isSafeInteger(binding)))
-          throw Error("InvalidSnapshot");
-        return {
-          id: number(field(p, "id")),
-          workspace: number(field(p, "workspace")),
-          name: str(agent, "name") || str(p, "name") || `Pane ${field(p, "id")}`,
-          state: str(agent, "state"),
-          activity: str(agent, "recent_activity"),
-          binding: String(binding),
-          exited: field(p, "exited") === true,
-          provider: provider(str(agent, "provider")),
-          conversation: str(agent, "session"),
-          attention: str(agent, "attention"),
-          permission: str(agent, "state") === "blocked" && field(agent, "tool_active") === true,
-          completion:
-            typeof completion === "bigint" || (typeof completion === "number" && Number.isSafeInteger(completion))
-              ? String(completion)
-              : undefined,
-          outcome: outcome === "completed" || outcome === "interrupted" || outcome === "failed" ? outcome : undefined,
-          branch: branch(value, p),
-          order: displayOrder(value, p),
-        };
+      archived: field(w, "archived") === true,
+      archivedChats: rows(field(w, "archived_chats")).flatMap(chat => {
+        const selected = provider(str(chat, "provider"));
+        return selected ? [{ provider: selected, conversation: str(chat, "session"), name: str(chat, "name") }] : [];
       }),
+    })),
+    panes: rows(field(value, "panes")).map(p => {
+      const agent = field(p, "agent"),
+        binding = field(p, "binding"),
+        observation = field(agent, "observation"),
+        completion = field(observation, "completed"),
+        outcome = str(observation, "outcome");
+      if (typeof binding !== "bigint" && (typeof binding !== "number" || !Number.isSafeInteger(binding)))
+        throw Error("InvalidSnapshot");
+      return {
+        id: number(field(p, "id")),
+        workspace: number(field(p, "workspace")),
+        name: str(agent, "name") || str(p, "name") || `Pane ${field(p, "id")}`,
+        state: str(agent, "state"),
+        activity: str(agent, "recent_activity"),
+        binding: String(binding),
+        exited: field(p, "exited") === true,
+        dormant: field(p, "dormant") === true,
+        archived: rows(field(value, "workspaces")).some(
+          w =>
+            field(w, "id") === field(p, "workspace") &&
+            rows(field(w, "archived_chats")).some(
+              chat =>
+                str(chat, "provider") === str(agent, "provider") && str(chat, "session") === str(agent, "session"),
+            ),
+        ),
+        provider: provider(str(agent, "provider")),
+        conversation: str(agent, "session"),
+        attention: str(agent, "attention"),
+        permission: str(agent, "state") === "blocked" && field(agent, "tool_active") === true,
+        completion:
+          typeof completion === "bigint" || (typeof completion === "number" && Number.isSafeInteger(completion))
+            ? String(completion)
+            : undefined,
+        outcome: outcome === "completed" || outcome === "interrupted" || outcome === "failed" ? outcome : undefined,
+        branch: branch(value, p),
+        order: displayOrder(value, p),
+      };
+    }),
   };
 }
 function provider(value: string): Provider | null {
@@ -366,7 +378,14 @@ export class Daemon implements Backend {
     const raw = await c.call("session.snapshot"),
       s = snapshot(raw),
       p = s.panes.find(p => p.id === pane);
-    if (s.server !== q.server || !p || p.binding !== q.binding || p.conversation !== q.conversation || p.exited)
+    if (
+      s.server !== q.server ||
+      !p ||
+      p.binding !== q.binding ||
+      p.conversation !== q.conversation ||
+      p.exited ||
+      p.dormant
+    )
       throw Error("PaneChanged");
     return { raw, p };
   }
@@ -435,6 +454,7 @@ export class Daemon implements Backend {
         !p ||
         p.binding !== q.binding ||
         p.exited ||
+        p.dormant ||
         (q.conversation !== undefined && p.conversation !== q.conversation)
       )
         throw Error("PaneChanged");

@@ -27,10 +27,24 @@ export function Back({ go }: { go: () => void }) {
     </Button>
   );
 }
-type State = "waiting" | "working" | "ready" | "ended";
-const labels: Record<State, string> = { waiting: "Needs input", working: "Working", ready: "Ready", ended: "Ended" };
-const icons = { waiting: CircleAlert, working: CirclePlay, ready: CircleCheck, ended: CircleStop };
+type State = "waiting" | "working" | "ready" | "sleeping" | "ended";
+const labels: Record<State, string> = {
+  waiting: "Needs input",
+  working: "Working",
+  ready: "Ready",
+  sleeping: "Sleeping",
+  ended: "Ended",
+};
+const icons = {
+  waiting: CircleAlert,
+  working: CirclePlay,
+  ready: CircleCheck,
+  sleeping: CircleStop,
+  ended: CircleStop,
+};
+const states = Object.keys(labels) as State[];
 function state(pane: Pane): State {
+  if (pane.dormant) return "sleeping";
   if (pane.exited) return "ended";
   if (pane.attention === "needs_input" || pane.state === "blocked") return "waiting";
   return pane.state === "working" ? "working" : "ready";
@@ -49,7 +63,7 @@ function StatusIcon({ pane }: { pane: Pane }) {
   return <Icon className={`status status-icon ${value}`} size={22} role="img" aria-label={labels[value]} />;
 }
 function Overview({ panes }: { panes: Pane[] }) {
-  const counts = { waiting: 0, working: 0, ready: 0, ended: 0 };
+  const counts = { waiting: 0, working: 0, ready: 0, sleeping: 0, ended: 0 };
   for (const pane of panes) counts[state(pane)]++;
   return (
     <>
@@ -71,6 +85,46 @@ function rememberedCollapsed(): Set<number> {
     return new Set();
   }
 }
+type HomeView = "live" | "chats" | "workspaces";
+function rememberedHome() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem("corgi-home-view") ?? "null");
+    return { status: value?.status === true, grouped: value?.grouped !== false };
+  } catch {
+    return { status: false, grouped: true };
+  }
+}
+function AgentRow({ pane: p, open, workspace }: { pane: Pane; open: (id: number) => void; workspace?: string }) {
+  const body = (
+    <>
+      <StatusIcon pane={p} />
+      <div className="row-body">
+        <div className="agent-name">{p.name}</div>
+        <div className="response-preview truncate">
+          {p.lastResponse?.availability === "available"
+            ? p.lastResponse.text || "No response yet"
+            : p.lastResponse?.availability === "indexing"
+              ? "Loading last response…"
+              : "Response unavailable"}
+        </div>
+        <div className="activity">
+          <Status pane={p} />
+          {workspace && <span className="truncate">{workspace}</span>}
+          <span className="truncate">{p.activity}</span>
+        </div>
+        {p.dormant && <p className="muted">Resume on your Mac to open this chat.</p>}
+      </div>
+    </>
+  );
+  return p.dormant ? (
+    <div className="agent-row">{body}</div>
+  ) : (
+    <button className="agent-row" onClick={() => open(p.id)}>
+      {body}
+      <ChevronRight size={16} className="row-chevron" />
+    </button>
+  );
+}
 export function Home({
   data,
   open,
@@ -85,17 +139,22 @@ export function Home({
   readOnly?: boolean;
 }) {
   const [search, setSearch] = useState(""),
+    [view, setView] = useState<HomeView>("live"),
+    [options, setOptions] = useState(rememberedHome),
     [collapsed, setCollapsed] = useState(rememberedCollapsed),
     [searchCollapsed, setSearchCollapsed] = useState(new Set<number>());
   useEffect(() => {
     try {
       sessionStorage.setItem("corgi-collapsed-workspaces", JSON.stringify([...collapsed]));
+      sessionStorage.setItem("corgi-home-view", JSON.stringify(options));
     } catch {
       /* Tab preferences are optional. */
     }
-  }, [collapsed]);
+  }, [collapsed, options]);
+  const matches = (value: string) => value.toLowerCase().includes(search.toLowerCase());
   const groups = [...data.workspaces]
     .sort((a, b) => a.order - b.order)
+    .filter(w => (view === "workspaces" ? w.archived : !w.archived))
     .map(w => ({
       ...w,
       panes: data.panes
@@ -103,11 +162,43 @@ export function Home({
           p =>
             p.workspace === w.id &&
             p.provider !== null &&
-            `${w.name} ${p.name} ${p.branch} ${p.provider}`.toLowerCase().includes(search.toLowerCase()),
+            (view === "workspaces" || (view === "chats" ? p.archived : !p.archived)) &&
+            matches(`${w.name} ${p.name} ${p.branch} ${p.provider}`),
         )
-        .sort((a, b) => a.order - b.order),
+        .sort(
+          (a, b) => (options.status ? states.indexOf(state(a)) - states.indexOf(state(b)) : 0) || a.order - b.order,
+        ),
+      closed:
+        view === "live"
+          ? []
+          : (w.archivedChats ?? []).filter(
+              chat =>
+                !data.panes.some(
+                  p => p.workspace === w.id && p.provider === chat.provider && p.conversation === chat.conversation,
+                ) && matches(`${w.name} ${chat.name} ${chat.provider}`),
+            ),
     }))
-    .filter(w => !search || w.panes.length || w.name.toLowerCase().includes(search.toLowerCase()));
+    .filter(
+      w =>
+        (view !== "chats" || w.panes.length || w.closed.length) &&
+        (!search || w.panes.length || w.closed.length || matches(w.name)),
+    );
+  const panes = groups.flatMap(w => w.panes),
+    count = panes.length + groups.reduce((n, w) => n + w.closed.length, 0),
+    titles = { live: "Your workspaces", chats: "Archived chats", workspaces: "Archived workspaces" };
+  const closedRow = (
+    chat: NonNullable<Snapshot["workspaces"][number]["archivedChats"]>[number],
+    workspace?: string,
+  ) => (
+    <div className="agent-row" key={`${chat.provider}:${chat.conversation}`}>
+      <CircleStop className="status status-icon" size={22} aria-hidden="true" />
+      <div className="row-body">
+        <div className="agent-name">{chat.name || "Untitled chat"}</div>
+        <div className="activity">Closed chat{workspace && ` · ${workspace}`}</div>
+        <p className="response-preview">Open in Corgi on your Mac to resume.</p>
+      </div>
+    </div>
+  );
   return (
     <>
       <header className="header">
@@ -127,90 +218,153 @@ export function Home({
         </div>
       </header>
       <main className="home scroll" data-scroll-restoration-id="home">
-        <label className="search">
-          <Search size={18} aria-hidden="true" />
-          <input
-            aria-label="Search agents"
-            placeholder="Search agents or workspaces"
-            value={search}
-            onChange={e => {
-              setSearch(e.target.value);
-              setSearchCollapsed(new Set());
-            }}
-          />
-        </label>
+        <search>
+          <label className="search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              aria-label="Search agents"
+              placeholder="Search agents or workspaces"
+              value={search}
+              onChange={e => {
+                setSearch(e.target.value);
+                setSearchCollapsed(new Set());
+              }}
+            />
+          </label>
+          <div className="home-views" role="group" aria-label="Chat view">
+            {(
+              [
+                ["live", "Live"],
+                ["chats", "Archived chats"],
+                ["workspaces", "Archived workspaces"],
+              ] as const
+            ).map(([value, label]) => (
+              <Button key={value} aria-pressed={view === value} onClick={() => setView(value)}>
+                {label}
+              </Button>
+            ))}
+          </div>
+          <div className="home-options">
+            <label>
+              <input
+                type="checkbox"
+                checked={options.status || !options.grouped}
+                disabled={!options.grouped}
+                onChange={e => setOptions({ ...options, status: e.target.checked })}
+              />
+              Sort by status
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={options.grouped}
+                onChange={e => setOptions({ ...options, grouped: e.target.checked })}
+              />
+              Group by workspace
+            </label>
+          </div>
+        </search>
         <div className="eyebrow">
-          Your workspaces <span>{data.panes.filter(p => p.provider !== null).length} agents</span>
+          {titles[view]} <span>{count} agents</span>
         </div>
         <div className="home-overview" aria-label="Agent overview">
-          <Overview panes={data.panes.filter(p => p.provider !== null)} />
+          <Overview panes={panes} />
         </div>
-        {groups.map(w => {
-          const expanded = !(search ? searchCollapsed : collapsed).has(w.id),
-            contentId = `workspace-agents-${w.id}`;
-          return (
-            <section className="workspace" key={w.id} aria-label={w.name}>
-              <h2>
-                <button
-                  className="workspace-toggle"
-                  aria-label={`${expanded ? "Collapse" : "Expand"} ${w.name}`}
-                  aria-expanded={expanded}
-                  aria-controls={contentId}
-                  aria-describedby={`workspace-overview-${w.id}`}
-                  onClick={() => {
-                    const toggle = (prior: Set<number>) => {
-                      const next = new Set(prior);
-                      if (next.has(w.id)) next.delete(w.id);
-                      else next.add(w.id);
-                      return next;
-                    };
-                    (search ? setSearchCollapsed : setCollapsed)(toggle);
-                  }}
-                >
-                  <span className="workspace-body">
-                    <span className="workspace-name" title={w.name}>
-                      {w.name}
-                    </span>
-                    <span className="workspace-overview" id={`workspace-overview-${w.id}`}>
-                      <span>
-                        {w.panes.length} {w.panes.length === 1 ? "agent" : "agents"}
+        {options.grouped
+          ? groups.map(w => {
+              const expanded = !(search ? searchCollapsed : collapsed).has(w.id),
+                contentId = `workspace-agents-${w.id}`;
+              return (
+                <section className="workspace" key={w.id} aria-label={w.name}>
+                  <h2>
+                    <button
+                      className="workspace-toggle"
+                      aria-label={`${expanded ? "Collapse" : "Expand"} ${w.name}`}
+                      aria-expanded={expanded}
+                      aria-controls={contentId}
+                      aria-describedby={`workspace-overview-${w.id}`}
+                      onClick={() => {
+                        const toggle = (prior: Set<number>) => {
+                          const next = new Set(prior);
+                          if (next.has(w.id)) next.delete(w.id);
+                          else next.add(w.id);
+                          return next;
+                        };
+                        (search ? setSearchCollapsed : setCollapsed)(toggle);
+                      }}
+                    >
+                      <span className="workspace-body">
+                        <span className="workspace-name" title={w.name}>
+                          {w.name}
+                          {w.archived && " · Archived"}
+                        </span>
+                        <span className="workspace-overview" id={`workspace-overview-${w.id}`}>
+                          <span>
+                            {w.panes.length + w.closed.length}{" "}
+                            {w.panes.length + w.closed.length === 1 ? "agent" : "agents"}
+                          </span>
+                          <Overview panes={w.panes} />
+                          {!!w.closed.length && <span>{w.closed.length} closed</span>}
+                        </span>
                       </span>
-                      <Overview panes={w.panes} />
-                    </span>
-                  </span>
-                  <ChevronDown size={16} className={`workspace-chevron ${expanded ? "expanded" : ""}`} />
-                </button>
-              </h2>
-              <div id={contentId} hidden={!expanded} className="workspace-agents">
-                {w.panes.map(p => (
-                  <button className="agent-row" key={p.id} onClick={() => open(p.id)}>
-                    <StatusIcon pane={p} />
-                    <div className="row-body">
-                      <div className="agent-name">{p.name}</div>
-                      <div className="response-preview truncate">
-                        {p.lastResponse?.availability === "available"
-                          ? p.lastResponse.text || "No response yet"
-                          : p.lastResponse?.availability === "indexing"
-                            ? "Loading last response…"
-                            : "Response unavailable"}
-                      </div>
-                      <div className="activity">
-                        <Status pane={p} />
-                        <span className="truncate">{p.activity}</span>
-                      </div>
-                    </div>
-                    <ChevronRight size={16} className="row-chevron" />
-                  </button>
-                ))}
-                {!w.panes.length && <p className="muted empty-workspace">No agents in this workspace.</p>}
-              </div>
-            </section>
-          );
-        })}
-        {!data.workspaces.length && (
-          <Empty title="No workspaces" text="Open a workspace in Corgi on your Mac to get started." />
+                      <ChevronDown size={16} className={`workspace-chevron ${expanded ? "expanded" : ""}`} />
+                    </button>
+                  </h2>
+                  <div id={contentId} hidden={!expanded} className="workspace-agents">
+                    {w.panes.map(p => (
+                      <AgentRow key={p.id} pane={p} open={open} />
+                    ))}
+                    {w.closed.map(chat => closedRow(chat))}
+                    {!w.panes.length && !w.closed.length && (
+                      <p className="muted empty-workspace">No agents in this workspace.</p>
+                    )}
+                  </div>
+                </section>
+              );
+            })
+          : states.map(status => {
+              const matching = panes.filter(p => state(p) === status);
+              const closed =
+                status === "ended"
+                  ? groups.flatMap(w => w.closed.map(chat => ({ chat, workspace: w.name, id: w.id })))
+                  : [];
+              if (!matching.length && !closed.length) return null;
+              return (
+                <section className="workspace" key={status} aria-label={labels[status]}>
+                  <h2 className="status-heading">
+                    {labels[status]} <span className="muted">{matching.length + closed.length}</span>
+                  </h2>
+                  <div className="workspace-agents">
+                    {matching.map(p => (
+                      <AgentRow
+                        key={p.id}
+                        pane={p}
+                        open={open}
+                        workspace={groups.find(w => w.id === p.workspace)?.name}
+                      />
+                    ))}
+                    {closed.map(({ chat, workspace, id }) => (
+                      <div key={`${id}:${chat.provider}:${chat.conversation}`}>{closedRow(chat, workspace)}</div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+        {!groups.length && (
+          <Empty
+            title={
+              search ? "No matching agents" : view === "live" ? "No workspaces" : `No ${titles[view].toLowerCase()}`
+            }
+            text={
+              search
+                ? "Try another name or branch."
+                : view === "live"
+                  ? "Open a workspace in Corgi on your Mac to get started."
+                  : "Archived items will appear here."
+            }
+          />
         )}
-        {search && !groups.length && <Empty title="No matching agents" text="Try another name or branch." />}
+        {!options.grouped && groups.length > 0 && !count && <Empty title="No agents" text="No chats in this view." />}
       </main>
       <footer className="home-footer">
         {!readOnly && (

@@ -56,7 +56,8 @@ feature list and behavior changes.
   Claude's agent view is set as the default.
 - **Phone access and notifications:** a paired Tailscale phone app with
   conversation history, terminal control, agent management, launch profiles,
-  archives, and web push. macOS alerts show conversation titles and previews
+  separate chat/workspace archives, status sorting with optional workspace grouping,
+  and web push. macOS alerts show conversation titles and previews
   and open the originating conversation when clicked.
 - **Recovery and development polish:** ordered asynchronous recovery saves,
   retained local task and notification state across upstream migrations,

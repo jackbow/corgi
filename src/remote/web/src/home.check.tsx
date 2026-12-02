@@ -132,3 +132,88 @@ it("keeps the latest response on the second line and restores status and activit
   expect(within(row).getByText("Response unavailable")).toBeTruthy();
   expect(within(row).queryByText(p.data.panes[0].lastResponse!.text)).toBeNull();
 });
+
+it("separates archived workspaces and chats, retaining closed and sleeping chats without duplicates", async () => {
+  const p = props();
+  const data = {
+    ...p.data,
+    workspaces: p.data.workspaces.map(w => ({
+      ...w,
+      archived: w.id === 2,
+      archivedChats:
+        w.id === 1
+          ? [
+              { provider: "claude" as const, conversation: "thread-2", name: "Tidy up empty states" },
+              { provider: "codex" as const, conversation: "closed", name: "Closed archived task" },
+            ]
+          : [],
+    })),
+    panes: p.data.panes.map(pane => ({ ...pane, archived: pane.id === 2, dormant: pane.id === 4 })),
+  };
+  render(<Home {...p} data={data} />);
+  expect(screen.queryByText("Tidy up empty states")).toBeNull();
+  expect(screen.queryByRole("region", { name: "acme-ios" })).toBeNull();
+  expect(screen.getByLabelText("Agent overview").textContent).toBe("1 working1 ready");
+  await userEvent.click(screen.getByRole("button", { name: "Archived chats" }));
+  expect(screen.getAllByText("Tidy up empty states")).toHaveLength(1);
+  expect(screen.getByText("Closed archived task")).toBeTruthy();
+  expect(screen.queryByText(/Fix input overflow/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Tidy up empty states/ }));
+  expect(p.open).toHaveBeenCalledWith(2);
+  await userEvent.type(screen.getByRole("textbox", { name: "Search agents" }), "closed archived");
+  expect(screen.getByText("Closed archived task")).toBeTruthy();
+  expect(screen.queryByText("Tidy up empty states")).toBeNull();
+  await userEvent.clear(screen.getByRole("textbox", { name: "Search agents" }));
+  await userEvent.click(screen.getByRole("button", { name: "Archived workspaces" }));
+  expect(screen.getByRole("region", { name: "acme-ios" })).toBeTruthy();
+  expect(screen.getByText(/Add transcription demo/)).toBeTruthy();
+  expect(screen.getByText("Resume on your Mac to open this chat.")).toBeTruthy();
+  expect(screen.queryByText("Closed archived task")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add transcription demo/ })).toBeNull();
+});
+
+it("sorts within workspaces by status and updates the order as agents change status", async () => {
+  const p = props(),
+    { rerender } = render(<Home {...p} />);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Sort by status" }));
+  const names = () =>
+    within(screen.getByRole("region", { name: "corgi" }))
+      .getAllByRole("button")
+      .slice(1)
+      .map(button => button.querySelector(".agent-name")?.textContent);
+  expect(names()).toEqual([p.data.panes[1].name, p.data.panes[0].name, p.data.panes[2].name]);
+  rerender(
+    <Home
+      {...p}
+      data={{
+        ...p.data,
+        panes: p.data.panes.map(pane => (pane.id === 2 ? { ...pane, state: "idle", attention: "none" } : pane)),
+      }}
+    />,
+  );
+  expect(names()).toEqual([p.data.panes[0].name, p.data.panes[1].name, p.data.panes[2].name]);
+});
+
+it("groups by status across workspaces, keeps workspace context and remembers the layout", async () => {
+  const p = props(),
+    { unmount } = render(<Home {...p} />);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Group by workspace" }));
+  expect(screen.queryByRole("region", { name: "corgi" })).toBeNull();
+  expect(screen.getAllByRole("region").map(section => section.getAttribute("aria-label"))).toEqual([
+    "Needs input",
+    "Working",
+    "Ready",
+  ]);
+  const working = within(screen.getByRole("region", { name: "Working" }));
+  expect(working.getAllByRole("button")).toHaveLength(2);
+  expect(working.getByText("corgi")).toBeTruthy();
+  expect(working.getByText("acme-ios")).toBeTruthy();
+  await userEvent.click(working.getByRole("button", { name: /Add transcription demo/ }));
+  expect(p.open).toHaveBeenCalledWith(4);
+  unmount();
+  render(<Home {...p} />);
+  expect((screen.getByRole("checkbox", { name: "Group by workspace" }) as HTMLInputElement).checked).toBe(false);
+  await userEvent.type(screen.getByRole("textbox", { name: "Search agents" }), "acme-ios");
+  expect(screen.getAllByRole("region")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /Add transcription demo/ })).toBeTruthy();
+});

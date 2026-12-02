@@ -32,6 +32,17 @@ const subscription = {
     auth: "BTBZMqHH6r4Tts7J_aSIgg", // RFC 8291 example auth secret. gitleaks:allow
   },
 };
+test("sleeping panes do not emit stale input or completion alerts", () => {
+  const tracker = new Changes();
+  tracker.update(snapshot());
+  expect(tracker.update(snapshot({ dormant: true, attention: "needs_input", state: "blocked" }))).toEqual([]);
+  expect(tracker.update(snapshot({ dormant: true, completion: "1", attention: "finished", state: "idle" }))).toEqual(
+    [],
+  );
+  expect(tracker.update(snapshot({ dormant: false, completion: "1", attention: "finished", state: "idle" }))).toEqual(
+    [],
+  );
+});
 test("agent alerts follow waiting transitions and completion receipts without unread or polling duplicates", () => {
   const tracker = new Changes();
   expect(tracker.update(snapshot({ attention: "finished", completion: "8" }))).toEqual([]);

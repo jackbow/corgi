@@ -445,6 +445,7 @@ export function AgentScreen() {
   if (query.error instanceof RequestError && query.error.status === 401) return <Pairing />;
   if (
     !p ||
+    p.dormant ||
     (search.notification &&
       search.notification !== JSON.stringify([query.data?.server, p.id, p.binding, p.conversation]))
   )
@@ -458,8 +459,10 @@ export function AgentScreen() {
           <ConnectionError />
         ) : (
           <Empty
-            title={query.isPending ? "Connecting…" : "Agent no longer available"}
-            text="Return to your workspaces to choose an agent."
+            title={query.isPending ? "Connecting…" : p?.dormant ? "Agent is sleeping" : "Agent no longer available"}
+            text={
+              p?.dormant ? "Resume on your Mac to open this chat." : "Return to your workspaces to choose an agent."
+            }
           />
         )}
       </>

@@ -12,6 +12,8 @@ export interface Pane {
   activity: string;
   binding: string;
   exited: boolean;
+  dormant?: boolean;
+  archived?: boolean;
   provider: Provider | null;
   conversation: string;
   branch: string;
@@ -25,7 +27,13 @@ export interface Pane {
 export interface Snapshot {
   server: number;
   observed?: number;
-  workspaces: { id: number; name: string; order: number }[];
+  workspaces: {
+    id: number;
+    name: string;
+    order: number;
+    archived?: boolean;
+    archivedChats?: { provider: Provider; conversation: string; name: string }[];
+  }[];
   panes: Pane[];
 }
 export interface Identity {
