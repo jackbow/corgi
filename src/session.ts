@@ -784,6 +784,11 @@ function agentView(r: Runtime, a: any, conversation: number) {
   };
 }
 const text = (v: any) => v?.text?.() ?? (typeof v === "string" ? v : "");
+function visibleModel(model: Model, hidden: Set<number>): Model {
+  const visible = Model.fromData(model.toJSON());
+  for (const id of hidden) if (visible.tabForPane(id) !== null) visible.close(id);
+  return visible;
+}
 export function snapshot(r: Runtime) {
   return { ...build(r, false), resources: r.resources.current };
 }
@@ -797,8 +802,11 @@ function build(r: Runtime, viewer: boolean) {
   if (r.raiseEntered()) r.changed();
   const coarse = (s: number) => (s <= 0 ? s : Math.floor(s / 5000000) * 5000000);
   const followed = viewer ? r.followed() : null;
+  const hidden = new Set(r.panes.filter(p => p.hidden).map(p => p.id));
+  const hiddenActors = new Set(r.panes.filter(p => p.hidden).map(p => p.attachment.actor));
+  for (const p of r.panes) if (!p.hidden) hiddenActors.delete(p.attachment.actor);
   const conversations = r.conversations.items
-    .filter(a => !followed || followed.has(a))
+    .filter(a => !followed || (followed.has(a) && !hiddenActors.has(a)))
     .map((a: any) => {
       const usage = a.usageView?.(Date.now()) ?? {},
         out: any = {
@@ -849,7 +857,7 @@ function build(r: Runtime, viewer: boolean) {
     auto_retry: r.auto_retry,
     system_usage: r.system_usage,
     system_working: r.system_working,
-    startup_waits: r.startup_waits,
+    startup_waits: viewer ? r.startup_waits.filter(w => !hidden.has(w.pane)) : r.startup_waits,
     server_pid: process.pid,
     ports: r.link_labels.snapshot?.(r.ports.current) ?? [],
     resources: viewer ? {} : (r.resources.current ?? {}),
@@ -896,27 +904,30 @@ function build(r: Runtime, viewer: boolean) {
       worktree_removal: r.worktree_tracker.removal(w.id),
       worktree_briefs: r.worktree_briefs.view(w.worktrees),
       stats: w.away.counts ?? {},
-      model: w.model,
+      model: viewer && hidden.size ? visibleModel(w.model, hidden) : w.model,
     })),
-    panes: r.panes.map(p => ({
-      ...placement(r, p.id),
-      id: p.id,
-      binding: p.attachment.generation,
-      name: p.label,
-      cwd: p.cwd,
-      command: p.command,
-      brand: p.brand,
-      pid: p.terminal.pid,
-      cols: p.terminal.vt.cols,
-      rows: p.terminal.vt.rows,
-      exited: p.terminal.exited,
-      agent: agentView(r, p.agent(), p.attachment.actor?.id ?? 0),
-      account: p.account(),
-      restoring: p.restoring(),
-      forking: p.ghost?.fork !== null && p.ghost !== null,
-      dormant: p.dormant,
-      view: p.view && { path: p.view.path, line: p.view.line, column: p.view.column },
-    })),
+    panes: r.panes
+      .filter(p => !viewer || !p.hidden)
+      .map(p => ({
+        hidden: p.hidden,
+        ...placement(r, p.id),
+        id: p.id,
+        binding: p.attachment.generation,
+        name: p.label,
+        cwd: p.cwd,
+        command: p.command,
+        brand: p.brand,
+        pid: p.terminal.pid,
+        cols: p.terminal.vt.cols,
+        rows: p.terminal.vt.rows,
+        exited: p.terminal.exited,
+        agent: agentView(r, p.agent(), p.attachment.actor?.id ?? 0),
+        account: p.account(),
+        restoring: p.restoring(),
+        forking: p.ghost?.fork !== null && p.ghost !== null,
+        dormant: p.dormant,
+        view: p.view && { path: p.view.path, line: p.view.line, column: p.view.column },
+      })),
     headless_sessions: r.sessions.map(s => ({
       agent: agentView(r, s.attachment.agent(), s.attachment.actor?.id ?? 0),
       session: s.session,

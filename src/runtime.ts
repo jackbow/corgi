@@ -44,6 +44,7 @@ import * as effort from "./providers/effort";
 import type { HeldStop, Retry } from "./agent_retry";
 import { Registry as Tasks } from "./task_registry";
 export type Create = {
+  hidden?: boolean;
   observe?: (pane: number, terminal: Terminal) => void;
   workspace: number;
   split?: { pane: number; axis: Axis; before?: boolean } | null;
@@ -261,6 +262,7 @@ export class Launch {
   }
 }
 export class Pane {
+  hidden = false;
   readonly holder = "pane";
   label = "";
   #attachment = new Attachment();
@@ -687,6 +689,7 @@ export class Runtime {
     return account ? this.account_yolo.includes(account) : this.agent_yolo[provider];
   }
   rememberAgent(id: number, p: Provider) {
+    if (this.pane(id)?.hidden) return;
     this.last_agent = p;
     const w = this.workspaces.owner(id);
     if (w) w.last_agent = p;
@@ -733,6 +736,7 @@ export class Runtime {
     }
     const p = new Pane(id, t, dir);
     p.dormant = opts.asleep === true;
+    p.hidden = opts.hidden === true;
     if (opts.effort && !p.dormant) this.wanted_efforts.push(new WantedEffort(id, t, opts.effort));
     this.panes.push(p);
     this.unarchiveWorkspace(ws.id);
@@ -764,7 +768,7 @@ export class Runtime {
       if (!p.detection.claim) p.resume_hint.observe(p.agent());
       const running = (p.dormant || !p.terminal.exited) && p.attachment.actor !== null;
       this.stopShell(p.terminal);
-      if (running && p.resume_hint.args() !== null) {
+      if (!p.hidden && running && p.resume_hint.args() !== null) {
         if (this.closedCount(owner.id) === closed_per_workspace) {
           const n = this.closedIndex(owner.id, "oldest")!;
           this.closed.splice(n, 1)[0].destroy();
@@ -1326,7 +1330,12 @@ export class Runtime {
   }
   agentTargets(ws: Workspace, out: Target[] = []) {
     const headless = this.sessions.filter(s => s.workspace_id === ws.id && !s.corgi);
-    return liveAgents(ws.model, this.panes, headless, out);
+    return liveAgents(
+      ws.model,
+      this.panes.filter(p => !p.hidden),
+      headless,
+      out,
+    );
   }
   /** Pane rows follow tabs; headless rows retain their manually chosen slots. */
   syncAgentOrder(ws: Workspace): boolean {

@@ -127,11 +127,12 @@ test("commands retain complete output and nonzero status after ordinary pane tea
     r.destroy();
   }
 });
-test("typed tracked prompts finish only after their work, without clearing UI receipts", async () => {
+test.each([false, true])("tracked prompts complete with hidden=%s without clearing UI receipts", async hidden => {
   const { r, pane } = fixture(),
     child = pane("child"),
     channel = spyOn(adapter("claude").message!, "channel").mockResolvedValue(null);
   try {
+    child.hidden = hidden;
     const task = service.message(r, message(child.id, "review"));
     service.tick(r);
     await until(() => task.delivery !== null);
@@ -233,38 +234,42 @@ test("uncertain delivery is never retried and blocks later queued prompts", asyn
     r.destroy();
   }
 });
-test("parent notes defer while busy, send once when idle, and never target a replacement", async () => {
-  const { r, pane } = fixture(),
-    parent = pane("parent"),
-    child = pane("child"),
-    sent: string[] = [],
-    channel = spyOn(adapter("claude").message!, "channel").mockImplementation(async () => async text => {
-      sent.push(text);
-    });
-  try {
-    const task = r.tasks.add({ kind: "agent", workspace: 1, pane: child.id, parent: service.identity(parent) });
-    parent.agent().beginTurn("busy");
-    r.tasks.set(task, "completed");
-    service.tick(r);
-    expect(sent).toEqual([]);
-    parent.agent().state = "idle";
-    service.tick(r);
-    await until(() => r.tasks.notes[0].delivery === "sent");
-    service.tick(r);
-    expect(sent).toHaveLength(1);
-    expect(r.tasks.tasks).toHaveLength(1);
-    const another = r.tasks.add({ kind: "agent", workspace: 1, pane: child.id, parent: service.identity(parent) });
-    parent.attachment.select(r.conversations.get("claude", "replacement"));
-    r.tasks.set(another, "failed");
-    service.tick(r);
-    expect(r.tasks.notes[1].delivery).toBe("suppressed");
-    expect(sent).toHaveLength(1);
-    expect(r.pane(child.id)).not.toBeNull();
-  } finally {
-    channel.mockRestore();
-    r.destroy();
-  }
-});
+test.each([false, true])(
+  "parent notes with hidden=%s defer while busy and never target a replacement",
+  async hidden => {
+    const { r, pane } = fixture(),
+      parent = pane("parent"),
+      child = pane("child"),
+      sent: string[] = [],
+      channel = spyOn(adapter("claude").message!, "channel").mockImplementation(async () => async text => {
+        sent.push(text);
+      });
+    try {
+      child.hidden = hidden;
+      const task = r.tasks.add({ kind: "agent", workspace: 1, pane: child.id, parent: service.identity(parent) });
+      parent.agent().beginTurn("busy");
+      r.tasks.set(task, "completed");
+      service.tick(r);
+      expect(sent).toEqual([]);
+      parent.agent().state = "idle";
+      service.tick(r);
+      await until(() => r.tasks.notes[0].delivery === "sent");
+      service.tick(r);
+      expect(sent).toHaveLength(1);
+      expect(r.tasks.tasks).toHaveLength(1);
+      const another = r.tasks.add({ kind: "agent", workspace: 1, pane: child.id, parent: service.identity(parent) });
+      parent.attachment.select(r.conversations.get("claude", "replacement"));
+      r.tasks.set(another, "failed");
+      service.tick(r);
+      expect(r.tasks.notes[1].delivery).toBe("suppressed");
+      expect(sent).toHaveLength(1);
+      expect(r.pane(child.id)).not.toBeNull();
+    } finally {
+      channel.mockRestore();
+      r.destroy();
+    }
+  },
+);
 test("automated notes and queued work wait for a recognized draft to clear", async () => {
   const { r, pane } = fixture(),
     parent = pane("p"),
@@ -427,6 +432,46 @@ test("helper launches inherit their parent's subgroup and can select or create a
     expect(r.panes).toHaveLength(before);
   } finally {
     create.mockRestore();
+    r.destroy();
+  }
+});
+
+test("hidden commands retain output, exit status and CLI targeting without entering groups", async () => {
+  const { r } = fixture();
+  try {
+    const task = await service.start(
+      r,
+      ctx,
+      protocol.decode("task.start", {
+        workspace: 1,
+        name: "hidden-check",
+        hidden: true,
+        group: "helpers",
+        argv: ["/bin/echo", "hidden-output"],
+      }),
+    );
+    expect(r.pane(task.pane)?.hidden).toBe(true);
+    expect(r.getWorkspace(1).agent_groups.slice()).toEqual([]);
+    await until(
+      () => task.state === "completed",
+      () => service.tick(r),
+    );
+    expect(service.get(r, protocol.decode("task.get", { workspace: 1, target: "hidden-check" }))).toMatchObject({
+      exit_code: 0,
+      output: "hidden-output\r\n",
+    });
+    for (const live of [false, true]) {
+      const saved = checkpoint.capture(r, live),
+        restored = new Runtime();
+      try {
+        validateCheckpoint(json.clone(saved));
+        await checkpoint.restore(restored, saved, live, ctx.socket, ctx.executable, false);
+        expect(restored.pane(task.pane)?.hidden).toBe(true);
+      } finally {
+        restored.destroy();
+      }
+    }
+  } finally {
     r.destroy();
   }
 });

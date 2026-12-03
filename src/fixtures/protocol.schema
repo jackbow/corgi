@@ -904,6 +904,7 @@ $.snapshot.workspaces[].stats.tokens_known: bool
 $.snapshot.panes[].binding: u64
 $.snapshot.panes[].name: string
 $.snapshot.panes[].id: u32
+$.snapshot.panes[].hidden: bool
 $.snapshot.panes[].workspace: u32
 $.snapshot.panes[].tab: u32
 $.snapshot.panes[].cwd: string
@@ -1274,6 +1275,7 @@ $.snapshot.startup_waits[].started_at: i64
 $.snapshot.startup_waits[].cancelled: bool
 $.requests|viewer.stream: versioned protocol.Request.Sync
 $.requests|viewer.stream.sequence: u32
+$.requests|task.start.hidden: bool
 $.requests|task.start.workspace: u32
 $.requests|task.start.caller: u32
 $.requests|task.start.parent: optional

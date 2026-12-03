@@ -751,6 +751,7 @@ const stream = {
 } as const satisfies Fields;
 const requests = {
   "task.start": {
+    hidden: ["bool", false],
     workspace: ["u32", 0],
     group: ["string", ""],
     caller: ["u32", 0],

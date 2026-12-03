@@ -356,6 +356,7 @@ $.panes[].launch?|agent.env[][]: string
 $.panes[].launch?|agent.observed: bool
 $.panes[].launch?|command: string
 $.panes[].dormant: bool
+$.panes[].hidden: bool
 $.panes[].manual_resume: bool
 $.panes[].effort: optional
 $.panes[].effort?.value: string

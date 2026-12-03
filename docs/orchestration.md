@@ -1,12 +1,13 @@
 # Tasks and helper agents
 
 Corgi tracks command runs and submitted agent assignments without replacing its
-terminal runtime. Every helper remains an ordinary tab with the usual rendering,
-input, history, and provider integration.
+terminal runtime. Helpers use the usual terminal and provider integration.
+By default they appear in ordinary tabs; `--hidden` keeps them out of the
+desktop and phone views, including their standalone desktop notifications.
 
 ```sh
 corgi run --name tests -- bun test
-corgi run --bg --agent codex --name reviewer "Review this branch"
+corgi run --bg --hidden --agent codex --name reviewer "Review this branch"
 corgi message reviewer "Check error handling" --busy queue --wait
 corgi wait --children all
 corgi task list
@@ -19,6 +20,13 @@ tracked tasks on that daemon; `--workspace ID` filters it. Outside a managed
 pane, launching work requires `--workspace ID`. Names resolve in the caller's
 workspace or, outside a managed pane, across workspaces when unique. Use
 `--workspace ID` or a canonical ID to disambiguate; task IDs can be collected anywhere.
+Hidden helpers keep the same task IDs, messaging, waits, and parent notifications.
+Use `task get NAME` for task status and `pane read PANE` for agent output; `list`
+and `get` still expose them for CLI inspection. They remain hidden across live
+reload and recovery. `--bg` controls waiting independently of visibility.
+Choose any configured launcher (including model-specific clones) with `--agent`
+to delegate across providers.
+
 Helpers inherit their parent's workspace and cwd. Names are aliases within that
 workspace and do not follow mutable tab titles. Explicit parent links stay on
 one daemon, including when that daemon is selected through an existing remote

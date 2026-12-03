@@ -126,3 +126,15 @@ test("run accepts a subgroup selector for agent launches", async () => {
     request: { group: "Research", caller: 3, agent: "claude", prompt: "Investigate" },
   });
 });
+
+test("hidden runs keep visibility separate from background waiting", async () => {
+  expect(await parse(["run", "--hidden", "--agent", "claude", "work"], 1)).toMatchObject({
+    bg: false,
+    request: { hidden: true, agent: "claude", caller: 1 },
+  });
+  expect(await parse(["run", "--bg", "--hidden", "--", "echo", "ok"])).toMatchObject({
+    bg: true,
+    request: { hidden: true, argv: ["echo", "ok"] },
+  });
+  expect(await parse(["run", "--agent", "codex", "work"])).toMatchObject({ request: { hidden: false } });
+});

@@ -240,6 +240,7 @@ export function capture(r: Runtime, live: boolean) {
       }
       return {
         id: p.id,
+        hidden: p.hidden,
         label: p.label,
         cwd: p.cwd,
         screen: Screen.capture(p.terminal, live),
@@ -470,6 +471,7 @@ export async function restore(
     check(!isAbsolute(p.cwd), () => `pane ${p.id}'s folder isn't an absolute path`);
     const pane = new Pane(p.id, Screen.restore(p.screen, live), p.cwd);
     r.panes.push(pane);
+    pane.hidden = p.hidden === true;
     pane.label = p.label ?? "";
     pane.attachment = restoreBinding(r.conversations, p.binding, live, { what: `pane ${p.id}`, repairs, strict });
     pane.detection = live ? hydrate(new Tracker(), p.detection) : new Tracker();

@@ -1,0 +1,9 @@
+{
+  "parent": "b6541d23de07",
+  "structures": {
+    "checkpoint": "df4e107d1e9164afffb09b9a9577fe7706550509866e919e799e6f730cb2a3b6",
+    "handoff": "e6f686e194c1778c544e3e9d9c5b411cb513906116cdd052e6474becd2b53880",
+    "protocol": "89e4f4a7e52b7ad3e08069e76b5c2194168aaea528c3bdfa3f92f00b1d2a5939",
+    "viewer": "02c36d674dbf3689cd11283c930e20347b23752afe1406c74ca3763bd529c8d9"
+  }
+}

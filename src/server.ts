@@ -744,7 +744,7 @@ export class Server {
     if (tracked) this.runtime.refreshed();
     this.notifications.update(
       this.runtime.panes
-        .filter(p => !p.terminal.exited)
+        .filter(p => !p.hidden && !p.terminal.exited)
         .map(p => {
           const agent = p.agent();
           return {

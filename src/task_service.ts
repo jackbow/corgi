@@ -177,6 +177,7 @@ export async function start(r: Runtime, ctx: Context, q: Requests["task.start"])
     const pane = await r.create({
       ...ctx,
       workspace,
+      hidden: q.hidden,
       cwd: dir,
       cols: 100,
       rows: 30,
@@ -191,8 +192,10 @@ export async function start(r: Runtime, ctx: Context, q: Requests["task.start"])
         observe(r, task, terminal);
       },
     });
-    const group =
-      selectedGroup ?? (q.group ? (ws.agent_groups.named(groupName) ?? ws.agent_groups.create(groupName)) : undefined);
+    const group = q.hidden
+      ? undefined
+      : (selectedGroup ??
+        (q.group ? (ws.agent_groups.named(groupName) ?? ws.agent_groups.create(groupName)) : undefined));
     if (group) ws.agent_groups.add(group.id, { pane });
     if (launch) {
       r.pane(pane)!.launch = launch;

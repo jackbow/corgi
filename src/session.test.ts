@@ -734,3 +734,27 @@ test("moving a tab to another workspace removes its old subgroup membership", as
     r.destroy();
   }
 });
+
+test("hidden helpers stay in CLI snapshots but leave viewer panes, layouts and agent navigation", () => {
+  const { r, home } = setup();
+  try {
+    const visible = addPane(r, home),
+      hidden = addPane(r, home);
+    visible.attachment.select(r.conversations.get("claude", "visible"));
+    hidden.attachment.select(r.conversations.get("codex", "hidden"));
+    hidden.hidden = true;
+    r.rememberAgent(visible.id, "claude");
+    r.rememberAgent(hidden.id, "codex");
+    expect(r.lastAgent(home)).toBe("claude");
+    const view = viewerSnapshot(r);
+    expect(view.panes.map(p => p.id)).toEqual([visible.id]);
+    expect(view.workspaces[0].model.tabForPane(hidden.id)).toBeNull();
+    expect(view.workspaces[0].model.tabForPane(visible.id)).not.toBeNull();
+    expect(view.conversations.map(c => c.id)).not.toContain(hidden.attachment.actor!.id);
+    expect(r.agentTargets(home)).toEqual([{ pane: visible.id }]);
+    expect(snapshot(r).panes.find(p => p.id === hidden.id)).toMatchObject({ hidden: true });
+    expect(home.model.tabForPane(hidden.id)).not.toBeNull();
+  } finally {
+    r.destroy();
+  }
+});

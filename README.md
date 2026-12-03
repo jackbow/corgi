@@ -39,6 +39,8 @@ feature list and behavior changes.
 - **CLI and task orchestration:** compact `list`/`ls` output, detailed
   `list --tree` and `get`, consistent session-name targeting, tracked command
   and helper-agent runs, task-aware waits, and queued or steering messages.
+  `run --hidden` creates helpers outside the desktop and phone views, with
+  the same CLI controls and parent completion notifications.
 - **Compact viewer:** conversations fill the top row without a tab bar. Switch
   conversations through the sidebar or existing keyboard shortcuts.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab

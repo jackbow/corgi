@@ -282,3 +282,9 @@ test("phone activity preserves completion receipts beyond number precision and n
       .panes[0].completion,
   ).toBeUndefined();
 });
+
+test("phone snapshots omit hidden helper panes", () => {
+  const pane = { id: 1, workspace: 1, binding: 1, agent: { provider: "claude", session: "work" } };
+  const state = snapshot({ server_pid: 42, panes: [pane, { ...pane, id: 2, hidden: true }] });
+  expect(state.panes.map(p => p.id)).toEqual([1]);
+});

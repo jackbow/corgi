@@ -58,6 +58,7 @@ export async function parse(words: string[], caller = 0, input = () => Bun.stdin
           parent: number(args.option("parent")) || null,
           no_parent: args.flag("no-parent"),
           notify: !args.flag("no-notify"),
+          hidden: args.flag("hidden"),
           argv: end < 0 ? [] : words.slice(end + 1),
           prompt: agent ? (stdin ? await input() : args.positional.join(" ")) : "",
         };

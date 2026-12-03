@@ -39,7 +39,12 @@ ungrouping keeps its agents running. `group move ID --before PANE` or
 Commands default to your workspace;
 outside Corgi, pass `--workspace ID`.
 
-`run` creates ordinary tabs. Helpers inherit the calling agent's workspace and
+`run` creates ordinary tabs. Add `--hidden` for helpers that stay out of the
+desktop and phone views and standalone desktop alerts. Hidden helpers retain
+task IDs, messaging, waits, parent notifications, and CLI inspection (`list`,
+`get`, `pane read`); visibility survives reload/recovery. `--bg` separately
+controls whether the calling command waits. Use a model-specific launcher
+clone with `--agent` to delegate to another model or provider. Helpers inherit the calling agent's workspace and
 cwd; outside Corgi, supply `--workspace ID`. `--agent` names an existing launcher,
 including its saved model/account/options. Command argv follows `--`; use
 `-- sh -c '...'` for shell expressions. Names are workspace-scoped aliases;

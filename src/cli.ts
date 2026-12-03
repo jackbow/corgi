@@ -60,6 +60,7 @@ const flags = new Set([
   "up",
   "down",
   "bg",
+  "hidden",
   "wait",
   "no-parent",
   "no-notify",
