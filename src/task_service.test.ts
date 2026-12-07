@@ -3,6 +3,7 @@ import { Runtime, Pane } from "./runtime";
 import { Terminal } from "./pane/terminal";
 import { Workspace } from "./workspace";
 import { adapter, Text } from "./providers";
+import { retitled } from "./observer_service";
 import * as service from "./task_service";
 import * as protocol from "./protocol";
 import * as checkpoint from "./persist/checkpoint";
@@ -98,6 +99,40 @@ test("first structured binding can adopt a provisional agent but a replacement c
     child.attachment.select(r.conversations.get("claude", "replacement"));
     service.tick(r);
     expect(task).toMatchObject({ state: "interrupted", reason: "agent_changed" });
+  } finally {
+    r.destroy();
+  }
+});
+
+test("a hidden Codex task survives its first session title and completes", async () => {
+  const { r, pane } = fixture(),
+    child = pane("unused"),
+    session = "11111111-1111-4111-8111-111111111111";
+  try {
+    child.hidden = true;
+    child.attachment.detach();
+    child.attachment.provisional.provider = "codex";
+    child.attachment.provisional.state = "idle";
+    child.terminal.feed(
+      "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\r\n\x1b[1m?\x1b[0m for shortcuts\x1b[1;3H",
+    );
+    const task = service.message(r, message(child.id, "work"));
+    service.tick(r);
+    await until(() => task.delivery === "typed");
+
+    retitled(r, child, "codex", new Text(session));
+    service.tick(r);
+    expect(task.state).toBe("running");
+
+    const actor = r.conversations.get("codex", session);
+    child.attachment.select(actor);
+    actor.state.beginTurn("first-turn");
+    service.tick(r);
+    expect(task.identity?.session).toBe(session);
+
+    actor.state.endTurn("first-turn", "completed", "protocol", Date.now() * 1000);
+    service.tick(r);
+    expect(task).toMatchObject({ state: "completed", source: "protocol" });
   } finally {
     r.destroy();
   }

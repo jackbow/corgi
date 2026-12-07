@@ -54,6 +54,7 @@ Application changes added during development.
 ## Task orchestration
 
 - `corgi run --hidden` launches commands or cross-provider helpers without desktop/phone rows or standalone desktop alerts. Task status, CLI inspection, messages, waits, and parent notifications remain available; visibility survives live handoff and cold recovery. Combine with `--bg` to return immediately.
+- Codex helper tasks keep tracking the first turn as the session title appears and the conversation attaches, avoiding false interruption notifications during startup.
 
 - `task list` works without caller or workspace context, lists all daemon tasks by default, and supports an explicit workspace filter. Text rows identify their workspace; empty results print `no tasks`.
 - `run` launches commands or configured agent helpers in ordinary tabs, with retained task IDs, workspace names, output tails, and exit results.

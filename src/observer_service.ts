@@ -218,7 +218,8 @@ export function retitled(runtime: Runtime, pane: Pane, provider: Provider, prefi
   )
     binding.deselect();
   binding.side = false;
-  binding.generation++;
+  // The first session title refines the provisional agent's identity.
+  if (actor || binding.known_len || binding.selection_hash !== 0n) binding.generation++;
   binding.selection_hash = hash;
 }
 export function reattachFromTitle(server: Server, pane: Pane, provider: Provider, pid: number, observed?: Title) {
