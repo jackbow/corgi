@@ -683,6 +683,8 @@ for (const [preset, list] of Object.entries(tables)) {
   list.push({ key: 9, mods: { ctrl: true }, prefixed: false, action: { name: "next" } });
   list.push({ key: 9, mods: { ctrl: true, shift: true }, prefixed: false, action: { name: "prev" } });
   list.push({ key: 103, mods: { super: true, shift: true }, prefixed: false, action: { name: "pull-request-toggle" } });
+  list.push({ key: 57350, mods: { super: true }, prefixed: false, action: { name: "chat-back" } });
+  list.push({ key: 57351, mods: { super: true }, prefixed: false, action: { name: "chat-forward" } });
   list.push({ key: 103, mods: { super: true, ctrl: true }, prefixed: false, action: { name: "conversation-prs" } });
   list.push({
     key: 107,

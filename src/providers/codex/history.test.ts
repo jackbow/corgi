@@ -14,9 +14,17 @@ test("a Codex rollout tail yields the last typed prompt and an abort", () => {
       type: "event_msg",
       payload: { type: "turn_aborted" },
     });
-  expect(tail(t)).toEqual({ last: "why is it slow?", interrupted: true });
+  expect(tail(t)).toEqual({ last: "why is it slow?", interrupted: true, updated_at: 0 });
   expect(tail(t + lines(message("try again")))).toEqual({
     last: "try again",
     interrupted: false,
+    updated_at: 0,
   });
+});
+
+test("Codex history dates the last conversation message and ignores later bookkeeping", () => {
+  const message = { type: "response_item", payload: { type: "message", role: "assistant", content: [] } };
+  const time = "2026-12-08T11:00:00Z";
+  const t = tail(lines({ ...message, timestamp: time }, { type: "turn_context", timestamp: "2026-12-09T10:00:00Z" }));
+  expect(t.updated_at).toBe(Date.parse(time) / 1000);
 });

@@ -31,6 +31,7 @@ export interface Entry {
   interrupted: boolean;
   starred: boolean;
   subagent?: boolean;
+  visit?: number;
   /** Another machine's conversation: that machine, as the viewer numbers it,
    * and its name. Unset for the machine shown. */
   machine?: { id: number; name: string };
@@ -66,6 +67,12 @@ export interface Open {
   /** Where its agent works: the checkout the agent list puts the pane
    * under, which it may have moved to after starting elsewhere. */
   folder: string;
+  working?: boolean;
+  /** Seconds since the epoch, from the latest transcript message. */
+  active_at?: number;
+}
+function lastActive(e: Entry, open: Open | null): number {
+  return Math.max(e.updated_at, open?.active_at ?? 0);
 }
 const session_capacity = 160;
 /** An account besides a provider's default, by the name Corgi knows it. */
@@ -185,6 +192,34 @@ export function stableSort<T>(items: T[], less: (x: T, y: T) => boolean): T[] {
 
 /** How many conversations show before the list is expanded. */
 export const collapsed_rows = 5;
+
+/** Browser-style conversation visits in one viewer. Entries carry their originating machine. */
+export class Visits {
+  items: Entry[] = [];
+  cursor = -1;
+  private sequence = 0;
+  private shown = "";
+  observe(e: Entry): void {
+    const key = this.key(e);
+    if (key === this.shown) return;
+    this.shown = key;
+    if (this.items[this.cursor] && this.key(this.items[this.cursor]) === key) return;
+    this.items.splice(this.cursor + 1);
+    this.items.push({ ...e, visit: ++this.sequence });
+    if (this.items.length > 200) this.items.shift();
+    this.cursor = this.items.length - 1;
+  }
+  private key(e: Entry): string {
+    return `${e.machine?.id}:${e.provider}:${e.session}`;
+  }
+  go(index: number): Entry | null {
+    const e = this.items[index];
+    if (!e) return null;
+    this.cursor = index;
+    return e;
+  }
+}
+
 /** Searches narrower than this many columns match too much to look for in
  * conversations' text: three letters, or two wide characters, as CJK's are. */
 export const mention_min = 3;
@@ -275,7 +310,7 @@ export type Line =
   | { elsewhere: number }
   /** Expands the list; the value counts the conversations it starts on. */
   | { more: number };
-type Key = { conversation: { provider: Provider; session: string; machine: number | null } } | "more";
+type Key = { conversation: { provider: Provider; session: string; machine: number | null; visit?: number } } | "more";
 /** The entry a conversation row shows; null for any other row. */
 function entryOf(c: Context, line: Line): Entry | null {
   if ("entry" in line) return c.history.entries[line.entry];
@@ -291,6 +326,7 @@ function keyOf(c: Context, line: Line): Key | null {
         provider: e.provider,
         session: truncatedText(e.session, session_capacity),
         machine: e.machine?.id ?? null,
+        ...(e.visit !== undefined ? { visit: e.visit } : {}),
       },
     };
   }
@@ -301,6 +337,7 @@ function keyEql(k: Key, other: Key): boolean {
   if (k === "more") return other === "more";
   return (
     other !== "more" &&
+    k.conversation.visit === other.conversation.visit &&
     k.conversation.provider === other.conversation.provider &&
     k.conversation.session === other.conversation.session &&
     k.conversation.machine === other.conversation.machine
@@ -369,6 +406,7 @@ export class View {
   focused = false;
   searching = false;
   direct_search = false;
+  viewed: Entry[] | null = null;
   include_subagents = false;
   /** The list was expanded before the search began, so leaving it goes back there. */
   searched_expanded = false;
@@ -502,6 +540,14 @@ export class View {
   lines(c: Context): Line[] {
     const out: Line[] = [];
     const entries = c.history.entries;
+    if (this.viewed) {
+      const rows: Line[] = [];
+      entries.forEach((e, i) => {
+        if (!this.matches(e, c.where(e).branch) && !this.mentioned(e)) return;
+        rows.push(c.opened(e) ? { open: i } : { entry: i });
+      });
+      return rows;
+    }
     if ((this.direct_search && this.searching) || this.search().length > 0) return this.found(c);
     if (!this.expanded) {
       // The newest in this folder; "more" counts the expanded list's
@@ -546,6 +592,19 @@ export class View {
     });
     if (openMentions.length && !open) out.push({ heading: "open" });
     out.push(...openMentions);
+    if (this.direct_search && out.length > 1) {
+      const indices = out.flatMap(line => ("open" in line ? [line.open] : []));
+      const openByIndex = new Map(indices.map(i => [i, c.opened(entries[i])!]));
+      indices.sort((a, b) => {
+        const left = openByIndex.get(a)!,
+          right = openByIndex.get(b)!;
+        return (
+          Number(!!right.working) - Number(!!left.working) ||
+          lastActive(entries[b], right) - lastActive(entries[a], left)
+        );
+      });
+      out.splice(1, out.length - 1, ...indices.map(open => ({ open })));
+    }
     out.push({ heading: "results" });
     let elsewhere = 0;
     const mentions: Line[] = [];
@@ -765,7 +824,7 @@ export class View {
       y,
       width,
       this.search().length > 0 ? i18n.t`${found} of ${total}` : "",
-      scopeLabel(this.scope),
+      this.viewed ? null : scopeLabel(this.scope),
     );
     this.drawHeadings(w, x, y + 1, width, cols);
     if (context) {
@@ -977,6 +1036,10 @@ export class View {
         tag(branch, Math.min(displayWidth(branch), Math.floor(room / 2)), palette.fg("muted"));
     }
     w.write(`\x1b[${row};${col}H` + style);
+    if (this.direct_search && c.opened(e)?.working && cols.last < 9 && room >= 2) {
+      w.write(palette.fg("accent") + "● " + style);
+      room -= 2;
+    }
     writeEllipsis(w, (e.starred ? "★ " : "") + (e.title.length > 0 ? e.title : e.first), room);
     col += cols.title + 2;
     if (where) {
@@ -987,7 +1050,9 @@ export class View {
     }
     if ("open" in line) {
       w.write(`\x1b[${row};${col}H` + palette.fg("muted"));
-      writeEllipsis(w, i18n.t`↗ open in a tab`, cols.last);
+      const working = this.direct_search && c.opened(e)?.working;
+      if (working) w.write(palette.fg("accent"));
+      writeEllipsis(w, working ? "● working" : i18n.t`↗ open in a tab`, cols.last);
     } else if ("mention" in line && cols.last > 12) {
       // Where it said the search, in place of what it said last.
       w.write(`\x1b[${row};${col}H` + (selected ? palette.fg("text") : dim));
@@ -1002,14 +1067,15 @@ export class View {
       w.write(selected ? palette.fg("text") : dim);
       writeEllipsis(w, e.last, room);
     }
-    const text = ageLabel(c.now - e.updated_at);
+    const active = this.direct_search ? lastActive(e, c.opened(e)) : e.updated_at;
+    const text = active <= 0 || active > c.now ? "—" : c.now - active < 60 ? "now" : ageLabel(c.now - active);
     w.write(`\x1b[${row};${x + width - 3 - displayWidth(text)}H${selected ? "" : dim}${text}`);
   }
   /** What terminal cell `x`, `y` holds in the expanded list drawn in `area`. */
   hit(c: Context, area: Area, x: number, y: number): Hit | null {
     if (x <= area.x || x >= area.x + area.width - 1) return null;
     const scope = ellipsis(scopeLabel(this.scope), sat(area.width, 15));
-    if (y === area.y && x >= area.x + area.width - 2 - (displayWidth(scope) + 8)) return "scope";
+    if (!this.viewed && y === area.y && x >= area.x + area.width - 2 - (displayWidth(scope) + 8)) return "scope";
     const rows = this.lines(c);
     const viewport = this.viewport(c, rows, area.listHeight());
     const top = area.listTop() + (viewport.context ? 1 : 0);

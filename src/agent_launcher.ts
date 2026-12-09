@@ -642,8 +642,17 @@ export class Menu {
     return { pending: this.history.pending, entries: launcherResume.newest(this.history.entries, this.elsewhere) };
   }
   resumeContext(): launcherResume.Context {
+    let history = this.everywhere();
+    if (this.resume_view.viewed) {
+      const key = (e: launcherResume.Entry) => `${e.machine?.id}:${e.provider}:${e.session}`;
+      const known = new Map(history.entries.map(e => [key(e), e]));
+      history = {
+        ...history,
+        entries: this.resume_view.viewed.map(e => ({ ...(known.get(key(e)) ?? e), visit: e.visit })),
+      };
+    }
     return new launcherResume.Context(
-      this.everywhere(),
+      history,
       this.destination(),
       this.workspace_cwd,
       this.open_elsewhere.length ? [...this.open, ...this.open_elsewhere] : this.open,
@@ -744,9 +753,19 @@ export class Menu {
     return new launcherResume.Area(b.x + 1, top, b.w, sat(b.y + b.h - 1, top));
   }
   /** The conversation row or scope under a pointer, in 0-based cells. */
-  resumeHit(cols: number, rowsCount: number, side: SidebarView, x: number, y: number): launcherResume.Hit | null {
+  private viewedButton(b: Rect): Rect {
+    return new Rect(b.x + 2, b.y, 8 + displayWidth(this.resume_view.viewed ? "All chats" : "Viewed"), 1);
+  }
+  resumeHit(
+    cols: number,
+    rowsCount: number,
+    side: SidebarView,
+    x: number,
+    y: number,
+  ): launcherResume.Hit | "viewed" | null {
     if (!this.hasResume(rowsCount)) return null;
     const b = this.bounds(cols, rowsCount, side);
+    if (this.resume_view.direct_search && this.viewedButton(b).contains(x, y)) return "viewed";
     if (x <= b.x || x >= b.x + b.w - 1) return null;
     if (this.resume_view.expanded)
       return this.resume_view.hit(this.resumeContext(), this.resumeArea(cols, rowsCount, side), x + 1, y + 1);
@@ -957,13 +976,17 @@ export class Menu {
     }
     if (m.resume_view.direct_search) {
       if (b.h < 7) return;
+      const toggle = m.viewedButton(b);
+      w.write(w.cup(toggle.y + 1, toggle.x + 1));
+      writeKey(w, "Ctrl+R", panel);
+      w.write(m.resume_view.viewed ? "All chats" : "Viewed");
       m.resume_view.draw(
         w,
         m.resumeContext(),
         m.resumeArea(cols, rowsCount, side),
         m.transition.active ? null : m.marks,
       );
-      Menu.drawFooter(w, b, panel, "Find conversation", [
+      Menu.drawFooter(w, b, panel, m.resume_view.viewed ? "Viewed chats" : "Find conversation", [
         { key: "↑↓", label: i18n.t`pick` },
         { key: "↵", label: i18n.t`open` },
         { key: "esc", label: i18n.t`close` },

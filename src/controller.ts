@@ -548,6 +548,7 @@ export class Controller {
   all_offset = 0;
   /** A tab this viewer launched or restored; its agent scrolls into view once listed. */
   launched = 0;
+  private readonly chat_visits = new launcherResume.Visits();
   private selected_pane: number | null = null;
   private wake_pending: number | null = null;
   private unarchive_pending: number | null = null;
@@ -2958,6 +2959,33 @@ export class Controller {
     const target = this.focusedAgent();
     this.navigation.agentHistory(this.runtime.workspaces).observe(target);
   }
+  private rememberViewedChat(): void {
+    const pane = this.focused();
+    if (!pane?.agent.provider || !pane.agent.session) return;
+    this.chat_visits.observe({
+      ...launcherResume.historyEntry({
+        provider: pane.agent.provider,
+        account: pane.account,
+        session: pane.agent.session,
+        cwd: pane.agent.cwd || pane.cwd,
+        title: pane.label || pane.agent.name || adapter(pane.agent.provider).name,
+        updated_at: Math.floor(pane.agent.last_message_at / 1000),
+      }),
+      machine: { id: this.machine.id, name: this.machine.name },
+    });
+  }
+  private visitEntry(e: launcherResume.Entry): launcherResume.Entry {
+    return e.machine?.id === this.machine.id ? { ...e, machine: undefined } : e;
+  }
+  private async goToVisit(index: number): Promise<void> {
+    const entry = this.chat_visits.items[index];
+    if (!entry?.machine) return;
+    const machine = this.machines_by_id.get(entry.machine.id);
+    if (!machine || (machine !== this.machine && !machine.presence().online)) return;
+    this.chat_visits.go(index);
+    this.closeMenu();
+    await this.showConversation(this.visitEntry(entry));
+  }
   private navigateAgent(next: boolean | null): void {
     this.rememberAgent();
     // Stepping follows the list as shown; going back reaches a folded agent too.
@@ -5039,7 +5067,13 @@ export class Controller {
         this.dirty = true;
         break;
       }
+      case "chat-back":
+      case "chat-forward":
+        this.rememberViewedChat();
+        await this.goToVisit(this.chat_visits.cursor + (act.name === "chat-back" ? -1 : 1));
+        break;
       case "find-conversation": {
+        this.rememberViewedChat();
         this.openLauncher(true);
         const launch = this.agent_launcher;
         if (!launch) break;
@@ -6872,7 +6906,17 @@ export class Controller {
     const open = others.flatMap(machine =>
       machine.runtime.panes.flatMap(p =>
         p.agent.provider && p.agent.session
-          ? [{ provider: p.agent.provider, session: p.agent.session, pane: p.id, folder: p.cwd, machine: machine.id }]
+          ? [
+              {
+                provider: p.agent.provider,
+                session: p.agent.session,
+                pane: p.id,
+                folder: p.cwd,
+                machine: machine.id,
+                working: p.agent.state === "working",
+                active_at: Math.floor(p.agent.last_message_at / 1000),
+              },
+            ]
           : [],
       ),
     );
@@ -6896,7 +6940,7 @@ export class Controller {
               .filter((e: unknown) => Provider.parse((e as { provider?: unknown } | null)?.provider))
               .map(launcherResume.historyEntry);
             read.entries = launcherResume
-              .merge(entries, this.known(machine))
+              .merge(entries, this.known(machine, launch.resume_view.direct_search))
               .map(e => ({ ...e, machine: { id: machine.id, name: machine.name } }));
             if (reads.get(machine.id) === read) show();
           },
@@ -7138,7 +7182,10 @@ export class Controller {
   /** Give the launcher the conversations as they are now, with this
    * Corgi's names and times for the ones it ran. */
   private showHistory(launch: LauncherMenu): void {
-    launch.history = { pending: this.launch_previews.history.pending, entries: this.mergedHistory() };
+    launch.history = {
+      pending: this.launch_previews.history.pending,
+      entries: this.mergedHistory(launch.resume_view.direct_search),
+    };
     launch.open = this.running.slice();
     if (launch.resume_view.direct_search) {
       const known = new Set(launch.history.entries.map(e => e.provider + ":" + e.session));
@@ -7151,33 +7198,39 @@ export class Controller {
           launcherResume.historyEntry({
             ...open,
             cwd: open.folder,
+            updated_at: open.active_at || 0,
             title: pane?.label || pane?.agent.name || adapter(open.provider).name,
           }),
         );
       }
     }
   }
-  private mergedHistory(): launcherResume.Entry[] {
+  private mergedHistory(direct = false): launcherResume.Entry[] {
     const entries = this.launch_previews.history.entries.filter((e: any) => Provider.parse(e?.provider));
     const starred = this.historyStars();
-    return launcherResume.merge(entries.map(launcherResume.historyEntry), this.known(this.machine)).map(entry => ({
-      ...entry,
-      starred: starred.has(`${entry.provider}:${entry.session}`),
-    }));
+    return launcherResume
+      .merge(entries.map(launcherResume.historyEntry), this.known(this.machine, direct))
+      .map(entry => ({
+        ...entry,
+        starred: starred.has(`${entry.provider}:${entry.session}`),
+      }));
   }
   /** The names `machine`'s Corgi showed for the conversations it ran, and when
    * it last saw or closed them. */
-  private known(machine: Machine): launcherResume.Known[] {
+  private known(machine: Machine, direct = false): launcherResume.Known[] {
     const known: launcherResume.Known[] = [];
     for (const c of machine.runtime.conversations) {
       const provider = c.agent.provider;
       if (!provider) continue;
       if ((c.parent !== null && c.parent !== undefined) || c.agent.session.length === 0) continue;
-      const at = Math.trunc(Math.max(Number(c.observed_at ?? 0), c.agent.changed_at) / 1_000_000);
+      const at = direct
+        ? Math.floor(c.agent.last_message_at / 1000)
+        : Math.trunc(Math.max(Number(c.observed_at ?? 0), c.agent.changed_at) / 1_000_000);
       known.push({ provider, session: c.agent.session, name: c.agent.name, at });
     }
-    for (const stop of machine.stopped)
-      known.push({ provider: stop.provider, session: stop.session, name: "", at: stop.at });
+    if (!direct)
+      for (const stop of machine.stopped)
+        known.push({ provider: stop.provider, session: stop.session, name: "", at: stop.at });
     return known;
   }
   /** The current workspace's stars: a resumed conversation gets its star back only there. */
@@ -7192,7 +7245,14 @@ export class Controller {
       const provider = p.agent.provider;
       if (!provider) continue;
       if (p.agent.session.length === 0) continue;
-      running.push({ provider, session: p.agent.session, pane: p.id, folder: this.agentFolder(p) });
+      running.push({
+        provider,
+        session: p.agent.session,
+        pane: p.id,
+        folder: this.agentFolder(p),
+        working: p.agent.state === "working",
+        active_at: Math.floor(p.agent.last_message_at / 1000),
+      });
     }
     const now = nowSeconds();
     for (const was of this.running) {
@@ -7234,12 +7294,30 @@ export class Controller {
     launch.resume_view.focused = false;
     launch.select(launch.lastRow());
   }
+  private toggleViewedChats(launch: LauncherMenu): void {
+    const view = launch.resume_view;
+    view.viewed = view.viewed ? null : this.chat_visits.items.toReversed().map(e => this.visitEntry(e));
+    view.home();
+    const current = this.chat_visits.items[this.chat_visits.cursor];
+    if (view.viewed && current) {
+      const context = launch.resumeContext();
+      const i = view
+        .lines(context)
+        .findIndex(
+          line =>
+            ("open" in line || "entry" in line) &&
+            context.history.entries["open" in line ? line.open : line.entry].visit === current.visit,
+        );
+      if (i >= 0) view.select(context, i);
+    }
+  }
   private async resumeKey(byte: number): Promise<void> {
     const launch = this.agent_launcher!;
     const view = launch.resume_view;
     const c = launch.resumeContext();
     const rows = view.lines(c);
-    if (byte === 7 && view.expanded) view.toggleSubagents();
+    if (byte === 18 && view.direct_search) this.toggleViewedChats(launch);
+    else if (byte === 7 && view.expanded) view.toggleSubagents();
     else if (view.searching) {
       switch (byte) {
         // Esc, and Backspace with nothing typed, leave the search as the prompt's menus do.
@@ -7259,7 +7337,7 @@ export class Controller {
         case 13:
           return this.resumeSelected();
         case 9:
-          view.nextScope(true);
+          if (!view.viewed) view.nextScope(true);
           break;
         case 14:
           this.moveResume(rows, 1);
@@ -7372,6 +7450,7 @@ export class Controller {
     // The row past the newest few shows them all.
     const e = launch.resume_view.entry(c, launch.resume_view.lines(c));
     if (!e) return this.expandResume(false);
+    if (e.visit !== undefined) return this.goToVisit(this.chat_visits.items.findIndex(v => v.visit === e.visit));
     if (launch.resume_view.direct_search) return this.showConversation(e);
     return this.resumeEntry(e, this.current().id);
   }
@@ -10691,7 +10770,8 @@ export class Controller {
         if (resume !== null) {
           const launch = this.agent_launcher;
           launch.pinned = true;
-          if (resume === "scope") launch.resume_view.nextScope(true);
+          if (resume === "viewed") this.toggleViewedChats(launch);
+          else if (resume === "scope") launch.resume_view.nextScope(true);
           else if (launch.resume_view.select(launch.resumeContext(), resume.row)) return this.resumeSelected();
           this.revealResume();
           this.dirty = true;
@@ -10724,7 +10804,8 @@ export class Controller {
             launch.resume_view.focused = false;
           } else {
             const target = launch.resumeHit(this.width, this.height, side, x, y);
-            if (target !== null && target !== "scope") launch.resume_view.select(launch.resumeContext(), target.row);
+            if (target !== null && typeof target === "object")
+              launch.resume_view.select(launch.resumeContext(), target.row);
           }
         }
         this.dirty = true;
@@ -12752,6 +12833,7 @@ export class Controller {
         hand ? render.handShape(this.host.iterm2_pointer) : "default",
       );
     }
+    this.rememberViewedChat();
     this.rememberAgent();
     const entries = this.agent_picker
       ? this.pickerEntries()

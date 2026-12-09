@@ -298,6 +298,67 @@ test("Cmd+K searches open panes and closed history across workspaces", async () 
   }
 });
 
+test("Cmd+arrows and Cmd+K Viewed share browser order across workspaces", async () => {
+  const s = controller(),
+    snapshot = folders("/a", "/b", "/c");
+  for (const [i, p] of snapshot.panes.entries()) {
+    p.agent = {
+      ...agent(),
+      provider: "codex",
+      session: "session" + i,
+      name: "Chat " + i,
+      last_message_at: (1700000000 + i) * 1000,
+    } as any;
+  }
+  s.width = 160;
+  s.height = 30;
+  s.input_state.attached = true;
+  s.receiveSnapshot(snapshot);
+  try {
+    s.frame();
+    s.focusPane(2);
+    s.frame();
+    s.focusPane(3);
+    s.frame();
+    await s.input(bytes("\x1b[57350;9u"));
+    expect(s.focused().id).toBe(2);
+    s.frame();
+    await s.input(bytes("\x1b[57350;9u"));
+    expect(s.focused().id).toBe(1);
+    s.frame();
+    await s.input(bytes("\x1b[57351;9u"));
+    expect(s.focused().id).toBe(2);
+    await s.input(bytes("\x1b[107;9u"));
+    s.width = 42;
+    const b = s.agent_launcher.bounds(s.width, s.height, s.sidebarView([]));
+    expect(s.frame()).toContain("Viewed");
+    const pointer = bytes(`\x1b[<0;${b.x + 5};${b.y + 1}M\x1b[<0;${b.x + 5};${b.y + 1}m`);
+    await s.input(pointer);
+    expect(s.agent_launcher.resume_view.viewed).not.toBeNull();
+    await s.input(bytes("\x12"));
+    expect(s.agent_launcher.resume_view.viewed).toBeNull();
+    await s.input(bytes("\x1b[114;5u"));
+    const menu = s.agent_launcher,
+      v = menu.resume_view,
+      context = menu.resumeContext();
+    expect(context.history.entries.map((e: any) => e.title)).toEqual(["Chat 2", "Chat 1", "Chat 0"]);
+    expect(v.entry(context, v.lines(context)).title).toBe("Chat 1");
+    await s.input(bytes("\x1b[A"));
+    await s.input(bytes("\r"));
+    expect(s.focused().id).toBe(3);
+    s.frame();
+    await s.input(bytes("\x1b[57350;9u"));
+    expect(s.focused().id).toBe(2);
+    s.frame();
+    s.focusPane(1);
+    s.frame();
+    await s.input(bytes("\x1b[57351;9u"));
+    expect(s.focused().id).toBe(1);
+  } finally {
+    viewer.close(s);
+  }
+});
+
 test("PR search finds conversations across workspaces from typed numbers and pasted links", async () => {
   const s = controller(),
     snapshot = folders("/a", "/b"),

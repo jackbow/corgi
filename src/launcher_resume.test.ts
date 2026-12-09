@@ -164,6 +164,9 @@ test("direct search shows every open match above gray closed conversations", () 
   const open = entries
     .slice(1)
     .map((e, i) => ({ provider: e.provider, session: e.session, pane: i + 1, folder: e.cwd }));
+  Object.assign(open[4], { working: true, active_at: 500 });
+  Object.assign(open[2], { working: true, active_at: 600 });
+  Object.assign(open[0], { active_at: 700 });
   const c = new Context({ pending: false, entries }, "/w/corgi", "/w/corgi", open, 1000);
   const v = new View({ direct_search: true });
   v.startSearch();
@@ -173,13 +176,39 @@ test("direct search shows every open match above gray closed conversations", () 
   v.endMentions(generation, false);
   expect(v.lines(c)).toEqual([
     { heading: "open" },
-    ...[1, 2, 3, 4, 5].map(open => ({ open })),
+    ...[3, 5, 1, 2, 4].map(open => ({ open })),
     { heading: "results" },
     { entry: 0 },
   ]);
   const w = new Writer();
   v.draw(w, c, new Area(0, 1, 120, 20));
   expect(w.buffered()).toContain(palette.fg("muted") + "Search a");
+  expect(w.buffered()).toContain("● working");
+});
+
+test("direct search shows the newest known activity or a dash when no date is available", () => {
+  const now = 1_790_000_000;
+  const entries = [testEntry("a", "/w", "Newer transcript", now - 7200), testEntry("b", "/w", "No timestamp", 0)];
+  const c = new Context(
+    { pending: false, entries },
+    "/w",
+    "/w",
+    [{ provider: "claude", session: "a", pane: 1, folder: "/w", active_at: now - 86400 }],
+    now,
+  );
+  const v = new View({ direct_search: true });
+  v.startSearch();
+  const writer = new Writer(),
+    term = new Terminal(100, 14);
+  try {
+    v.draw(writer, c, new Area(0, 1, 100, 12));
+    term.feed(writer.s);
+    const lines = term.text().split("\n");
+    expect(lines.find(line => line.includes("Newer transcript"))).toContain("2h");
+    expect(lines.find(line => line.includes("No timestamp"))).toContain("—");
+  } finally {
+    term.destroy();
+  }
 });
 
 test("expanded groups by day and widens; search finds open conversations and counts the rest", () => {
