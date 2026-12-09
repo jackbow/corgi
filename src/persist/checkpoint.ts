@@ -188,7 +188,7 @@ export function capture(r: Runtime, live: boolean) {
     next_workspace: r.workspaces.next_id,
     next_pane: r.workspaces.next_pane_id,
     next_session: r.next_session,
-    tasks: r.tasks.save(),
+    tasks: r.tasks.save(live),
     revision: r.revision,
     next_conversation: r.conversations.next_id,
     worktree_placements: r.worktree_tracker.capture(),
@@ -320,7 +320,7 @@ export async function restore(
   state = json.parse(json.stringify(state));
   // A check can play a release that failed on what this one repairs; only test builds do.
   const strict = !recover && testBuild && !!process.env.CORGI_TEST_STRICT_REFERENCES;
-  validateCheckpoint(state);
+  validateCheckpoint(state, live ? r.tasks.waiting.size : 0);
   check(state.version !== version, () => `version ${state.version}, expected ${version}`);
   check(state.live !== live, () => `saved ${state.live ? "live" : "cold"}, loaded ${live ? "live" : "cold"}`);
   check(

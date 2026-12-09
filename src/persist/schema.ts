@@ -33,7 +33,7 @@ function requireFields(value: any, fields: string[]): void {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail();
   for (const field of fields) if (!Object.hasOwn(value, field)) fail("MissingField");
 }
-export function validateCheckpoint(value: any): void {
+export function validateCheckpoint(value: any, waiting = 0): void {
   requireFields(value, [
     "live",
     "saved_at",
@@ -68,7 +68,11 @@ export function validateCheckpoint(value: any): void {
   if (value.tasks !== undefined) {
     requireFields(value.tasks, ["next", "sequence", "revision", "tasks", "helpers", "notes"]);
     for (const field of ["tasks", "helpers", "notes"]) if (!Array.isArray(value.tasks[field])) fail();
-    if (value.tasks.tasks.length > 2304 || value.tasks.helpers.length > 1024 || value.tasks.notes.length > 1024)
+    if (
+      value.tasks.tasks.length > 2304 + waiting ||
+      value.tasks.helpers.length > 1024 ||
+      value.tasks.notes.length > 1024
+    )
       fail("Overflow");
     const ids = new Set<bigint>();
     for (const task of value.tasks.tasks) {

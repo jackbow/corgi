@@ -1711,3 +1711,6 @@ $.snapshot.workspaces[].agent_groups[].before?|headless: u32
 $.snapshot.workspaces[].agent_groups[].members[]: one of
 $.snapshot.workspaces[].agent_groups[].members[]|pane: u32
 $.snapshot.workspaces[].agent_groups[].members[]|headless: u32
+$.requests|task.start.wait: string
+$.requests|task.message.wait: string
+$.requests|task.subscribe.wait: string

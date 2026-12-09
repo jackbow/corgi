@@ -93,6 +93,29 @@ test("retention evicts settled work but preserves queued work and the latest liv
   expect(r.tasks).toHaveLength(retained + 2);
   expect(() => r.get(3n)).toThrow("TaskExpired");
 });
+test("wait protection keeps a result under pressure and is excluded from cold saves", () => {
+  const r = new Registry(),
+    task = r.add({ kind: "command", workspace: 1 });
+  r.waiting.set("first", task.id);
+  r.waiting.set("second", task.id);
+  r.append(task, "final 🎉");
+  task.exit_code = 9;
+  r.set(task, "failed");
+  for (let i = 0; i <= retained; i++) r.set(r.add({ kind: "command", workspace: 1 }), "completed");
+  expect(r.get(task.id)).toMatchObject({ output: "final 🎉", exit_code: 9 });
+  expect(r.save(false).tasks.some(t => t.id === task.id)).toBe(false);
+
+  const live = new Registry();
+  for (const [token, id] of r.waiting) live.waiting.set(token, id);
+  live.restore(json.clone(r.save()), true);
+  live.waiting.delete("first");
+  live.prune();
+  expect(live.get(task.id).exit_code).toBe(9);
+  live.waiting.delete("second");
+  live.prune();
+  expect(live.tasks).toHaveLength(retained);
+  expect(() => live.get(task.id)).toThrow("TaskExpired");
+});
 test("live restore retains queued prompts and identities; cold restore never replays them", () => {
   const before = new Registry(),
     task = before.add({ kind: "agent", workspace: 1, parent, prompt: "work" });

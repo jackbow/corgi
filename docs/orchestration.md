@@ -50,10 +50,13 @@ Inspect the session, cancel unsent prompts, and close/replace the helper if its
 delivery state cannot be established. `task cancel` does not kill running work.
 
 `wait NAME` selects its latest tracked assignment at registration. `wait
---children any` consumes the parent's unseen attention/completion news. `all`
-snapshots the direct children and their accepted assignments; later assignments
-do not extend it. Blocked work returns attention rather than success. These
-acknowledgments do not change viewer unread indicators.
+--children any` returns the parent's oldest unseen child news first, including
+errors and attention. With no unseen news, it waits while a child assignment is
+starting, queued, or running. Otherwise it returns `reason: "children"`, no task
+records, and exit 0. An empty result means there was no pending work. `all` waits
+on a snapshot of accepted assignments taken when the wait starts. Child news
+is acknowledged after the waiter writes the result. Viewer unread indicators
+are independent.
 
 Command `--output TEXT` waits match new plain output only, across PTY reads and
 terminal escape boundaries. They do not search historic output. A truncated
@@ -61,9 +64,11 @@ interval is reported rather than treated as readiness. Command output merges
 stdout/stderr because it comes from the terminal.
 Exiting without a fresh match returns `output_not_found` and a nonzero status.
 
-Waits default to 180 seconds. Timeout (exit 124) and Ctrl+C (130) end only the
-CLI waiter. Foreground command runs return the command's status; unsuccessful
-agent/aggregate waits return 1. `--json` returns the reason and task records.
+Waits default to 180 seconds. Timeout (exit 124), Ctrl+C (130), and caller
+termination release the wait and leave accepted commands, helpers, and queued
+prompts in place. Foreground command runs return the command's exit status and
+captured output after automatic pane cleanup. Unsuccessful agent or aggregate
+waits return 1. `--json` includes the reason, task records, and output truncation flag.
 
 ## Notifications and lifetime
 
@@ -82,8 +87,11 @@ cleanup and cross-daemon parentage are outside this version.
 
 Each task retains a valid UTF-8 output tail of at most 256 KiB. At most 256 settled
 records are retained in addition to pending work and live helpers' latest
-assignments. Pruned IDs return `TaskExpired`. There are at most 1024 pending
-assignments and 1024 recent parent events.
+assignments. A targeted waiter protects its result during collection and has a
+short window to reconnect with the same task ID and deadline after a disconnect.
+Protection is released when the caller exits. Pruned IDs return
+`TaskExpired`. There are at most 1024 pending assignments and 1024 recent parent
+events.
 
 Live handoff preserves task records, FIFO prompts, links, output decoding state,
 and notification progress. CLI subscriptions reconnect without repeating a

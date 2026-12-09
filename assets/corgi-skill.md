@@ -67,7 +67,8 @@ unsent work or closing/replacing its pane. Plain numeric `message` without
 orchestration flags retains its existing delivery behavior.
 
 `wait NAME` binds its latest tracked task; startup idle never completes a launch
-assignment. `--children any` collects unseen child news; `all` waits on accepted
+assignment. `--children any` collects unseen child news or returns an empty result
+when no child assignment is pending. `all` waits on accepted
 work present when called, returning when each task finishes or needs attention.
 `wait TASK --output TEXT` watches only command output after registration. Output
 gaps return `output_truncated`, so a lost readiness marker cannot imply success.

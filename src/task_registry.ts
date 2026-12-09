@@ -167,6 +167,7 @@ export class Registry {
   sequence = 0n;
   revision = 1n;
   tasks: Task[] = [];
+  readonly waiting = new Map<string, bigint>();
   helpers: Helper[] = [];
   notes: Note[] = [];
   add(
@@ -289,21 +290,26 @@ export class Registry {
       notes: this.notes.filter(n => same(n.parent, parent)),
     };
   }
-  prune(): void {
+  private evictions(live: boolean): Set<bigint> {
     const pinned = new Set(this.helpers.map(h => this.tasks.findLast(t => t.pane === h.pane)?.id));
+    if (live) for (const id of this.waiting.values()) pinned.add(id);
     const evictable = this.tasks.filter(t => settled(t.state) && !pinned.has(t.id));
-    const remove = new Set(evictable.slice(0, Math.max(0, evictable.length - retained)).map(t => t.id));
+    return new Set(evictable.slice(0, Math.max(0, evictable.length - retained)).map(t => t.id));
+  }
+  prune(): void {
+    const remove = this.evictions(true);
     this.tasks = this.tasks.filter(t => !remove.has(t.id));
     this.notes = this.notes.filter(n => !remove.has(n.task)).slice(-1024);
   }
-  save(): Saved {
+  save(live = true): Saved {
+    const remove = live ? null : this.evictions(false);
     return {
       next: this.next,
       sequence: this.sequence,
       revision: this.revision,
-      tasks: this.tasks,
+      tasks: remove ? this.tasks.filter(t => !remove.has(t.id)) : this.tasks,
       helpers: this.helpers,
-      notes: this.notes,
+      notes: remove ? this.notes.filter(n => !remove.has(n.task)) : this.notes,
     };
   }
   restore(saved: Saved | undefined, live: boolean): void {

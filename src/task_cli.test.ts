@@ -108,7 +108,27 @@ test("any children returns unseen news once acknowledged, including attention ev
   const result = waiter.update(r.snapshot(1, null, parent));
   expect(result).toMatchObject({ reason: "blocked", exit_code: 1 });
   r.acknowledge(parent, result!.note!.seq);
-  expect(new Waiter("any", null).update(r.snapshot(1, null, parent))).toBeNull();
+  expect(new Waiter("any", null).update(r.snapshot(1, null, parent))).toEqual({
+    ok: true,
+    reason: "children",
+    tasks: [],
+    exit_code: 0,
+  });
+});
+test("any children returns immediately only after pending work and unseen news are exhausted", () => {
+  const r = new Registry();
+  const update = () => new Waiter("any", null).update(r.snapshot(1, null, parent));
+  expect(update()).toMatchObject({ reason: "children", exit_code: 0, tasks: [] });
+  const task = r.add({ kind: "agent", workspace: 1, parent, launched: true });
+  expect(update()).toBeNull();
+  for (const state of ["queued", "running"] as const) {
+    r.set(task, state);
+    expect(update()).toBeNull();
+  }
+  r.set(task, "completed");
+  expect(update()).toMatchObject({ reason: "completed", exit_code: 0, tasks: [{ id: task.id }] });
+  r.acknowledge(parent, r.sequence);
+  expect(update()).toMatchObject({ reason: "children", exit_code: 0, tasks: [] });
 });
 test("child waits cannot collect a replacement parent's work after reconnecting", () => {
   const r = new Registry(),

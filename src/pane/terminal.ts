@@ -177,22 +177,23 @@ export class Terminal extends EventEmitter {
       this.runs_command = command !== null;
       symbols.app_terminal_fd(this.handle, master, this.pid);
       this.attachReadiness();
-      void this.child.exited.then(code => {
-        if (!this.destroyed) {
-          this.drain();
-          this.exited = true;
-          const signal = this.child?.signalCode;
-          this.exit_status = signal ? (constants.signals[signal] ?? code << 8) : code << 8;
-          this.emit("exit", code);
-          this.emit("change");
-        }
-      });
+      void this.child.exited.then(code => this.childExited(code));
     } catch (error) {
       n.probe_close(master);
       throw error;
     } finally {
       n.probe_close(slave);
     }
+  }
+  private childExited(code: number): void {
+    // The handoff candidate owns buffered output and exit evidence while paused.
+    if (this.destroyed || this.paused || this.exited) return;
+    this.drain();
+    this.exited = true;
+    const signal = this.child?.signalCode;
+    this.exit_status = signal ? (constants.signals[signal] ?? code << 8) : code << 8;
+    this.emit("exit", code);
+    this.emit("change");
   }
   adopt(fd: number, pid: number): void {
     this.fd = fd;
@@ -474,6 +475,8 @@ export class Terminal extends EventEmitter {
   resume(): void {
     this.paused = false;
     this.attachReadiness();
+    const code = this.child?.exitCode;
+    if (code != null) this.childExited(code);
   }
   releaseFD(): number {
     this.pause();

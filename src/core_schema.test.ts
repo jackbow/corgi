@@ -192,7 +192,7 @@ test("the runtime wire matches protocol.version", () => {
   // `hello` and `server.reload` stay on 1 so new clients find old daemons; see HACKING.md.
   expect(protocol.management_version).toBe(1);
   expect(createHash("sha256").update(schemas.protocol).digest("hex")).toBe(
-    "34ca398007cf590d0e9f98d395f19f34a135fb67db4bb5393931956efd473f8c",
+    "fc8f9f62405c2e63ff9d73177b7bb1ed6c9b053d5da720c906afed4c41efde39",
   );
   const { server, client, dispose } = fixture();
   try {
@@ -298,7 +298,7 @@ test("saved handoff format matches its version", async () => {
   expect(handoff_version).toBe(7);
   expect(checkpoint_version).toBe(6);
   expect(createHash("sha256").update(schemas.handoff).digest("hex")).toBe(
-    "f7b47d0a8a5e48c419ae4f2dc4a00e6b980491ca2a307aa0618a6b1ef9fedd77",
+    "defa29a6c107c9b115cebebb90ef27f1a1db109da87531ba36c0867551e51eaf",
   );
   const { server, client, dispose } = fixture();
   const summaries = new Worker();
@@ -329,6 +329,7 @@ test("saved handoff format matches its version", async () => {
   waiting.detached_at = 1_700_000_000_000;
   for (const l of [carried, waiting]) server.links.set(l.id, l);
   client.link = carried;
+  server.runtime.tasks.waiting.set("1:11111111-1111-4111-8111-111111111111", 1n);
   Object.assign(client, { viewer: true, viewer_id: 4 });
   try {
     const captured = json.parse(json.stringify(captureManifest(server, 9, null, 5)));

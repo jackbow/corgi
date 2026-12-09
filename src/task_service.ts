@@ -88,15 +88,13 @@ function observe(r: Runtime, task: tasks.Task, terminal: Terminal): void {
       r.tasks.changed(task);
     }
   });
-  terminal.on("exit", () => {
-    if (task.kind === "command") r.tasks.append(task, output.feed(new Uint8Array(), true));
-    exited(r, task, terminal);
-  });
+  terminal.on("exit", () => exited(r, task, terminal));
   if (terminal.exited) exited(r, task, terminal);
 }
 function exited(r: Runtime, task: tasks.Task, terminal: Terminal): void {
   if (tasks.settled(task.state)) return;
   if (task.kind === "command") {
+    r.tasks.append(task, new tasks.Output(task.decoder).feed(new Uint8Array(), true));
     const status = terminal.exit_status;
     let receipt: number | null = null;
     if (
@@ -120,7 +118,12 @@ function exited(r: Runtime, task: tasks.Task, terminal: Terminal): void {
     r.tasks.set(task, task.exit_code === 0 ? "completed" : "failed", "exited");
   } else r.tasks.set(task, "interrupted", "agent_exited");
 }
-export async function start(r: Runtime, ctx: Context, q: Requests["task.start"]): Promise<tasks.Task> {
+export async function start(
+  r: Runtime,
+  ctx: Context,
+  q: Requests["task.start"],
+  retain?: (id: bigint) => void,
+): Promise<tasks.Task> {
   sockets.set(r, ctx.socket);
   if (q.no_parent && q.parent !== null) throw Error("InvalidParent");
   const parentPane = q.no_parent ? null : r.pane(q.parent ?? q.caller),
@@ -173,6 +176,7 @@ export async function start(r: Runtime, ctx: Context, q: Requests["task.start"])
     notify: q.notify,
     prompt: q.prompt,
   });
+  retain?.(task.id);
   if (!launch) task.receipt = `${ctx.socket}.task-${task.id}-${crypto.randomUUID()}.exit`;
   try {
     const pane = await r.create({
@@ -313,6 +317,7 @@ async function deliver(r: Runtime, task: tasks.Task, pane: Pane): Promise<void> 
 }
 function advance(r: Runtime, task: tasks.Task): void {
   if (tasks.settled(task.state)) return;
+  if (!task.pane) return; // The terminal creation callback assigns the pane.
   const pane = r.pane(task.pane);
   if (!pane) {
     r.tasks.set(task, "interrupted", "pane_closed");
@@ -451,6 +456,7 @@ export function flush(server: Server): void {
     const sub = client.tasks;
     if (client.dead || !sub || sub.revision === server.runtime.tasks.revision) continue;
     sub.revision = server.runtime.tasks.revision;
-    client.queue(server.runtime.tasks.snapshot(sub.workspace, sub.task, sub.parent));
+    const parent = sub.parent && identity(server.runtime.pane(sub.parent.pane));
+    client.queue(server.runtime.tasks.snapshot(sub.workspace, sub.task, parent));
   }
 }

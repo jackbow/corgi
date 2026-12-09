@@ -777,6 +777,7 @@ const stream = {
 } as const satisfies Fields;
 const requests = {
   "task.start": {
+    wait: ["string", ""],
     hidden: ["bool", false],
     workspace: ["u32", 0],
     group: ["string", ""],
@@ -791,6 +792,7 @@ const requests = {
     argv: ["[]string", []],
   },
   "task.message": {
+    wait: ["string", ""],
     target: "string",
     text: "string",
     busy: ["reject|queue|steer", "reject"],
@@ -800,7 +802,12 @@ const requests = {
   "task.get": { target: "string", caller: ["u32", 0], workspace: ["u32", 0] },
   "task.cancel": { target: "string", caller: ["u32", 0], workspace: ["u32", 0] },
   "task.list": { workspace: ["u32", 0], caller: ["u32", 0] },
-  "task.subscribe": { target: ["string", ""], workspace: ["u32", 0], caller: ["u32", 0] },
+  "task.subscribe": {
+    target: ["string", ""],
+    workspace: ["u32", 0],
+    caller: ["u32", 0],
+    wait: ["string", ""],
+  },
   "task.ack": { caller: "u32", through: "u64" },
   hello: { accept_encoding: ["[]string", []] },
   /** `output: false` leaves out pushes for terminal output alone, as a status display wants. */

@@ -41,7 +41,9 @@ feature list and behavior changes.
   and helper-agent runs, task-aware waits, and queued or steering messages.
   `run --hidden` creates helpers outside the desktop and phone views, with
   the same CLI controls and parent completion notifications. Codex helper tasks
-  track the first turn across session-title discovery.
+  track the first turn across session-title discovery. Child waits return when
+  there is no pending work. Foreground waits retain command results through pane
+  cleanup and reconnect after live reload. Interrupting a wait leaves work running.
 - **Compact viewer:** conversations start directly beside or below the sidebar
   without a tab bar. Switch through the sidebar or existing keyboard shortcuts.
 - **Resume search:** agent-launched helpers are hidden by default. In the

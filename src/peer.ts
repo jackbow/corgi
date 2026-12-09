@@ -30,6 +30,7 @@ export class Reply {
   }
 }
 export class Client {
+  task_wait = "";
   tasks: {
     workspace: number;
     task: bigint | null;

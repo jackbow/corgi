@@ -83,6 +83,23 @@ test("repeated agent assignments do not accumulate terminal listeners", () => {
     r.destroy();
   }
 });
+test("an idle agent does not settle its launch assignment before a fresh completion", async () => {
+  const { r, pane } = fixture(),
+    child = pane("child"),
+    channel = spyOn(adapter("claude").message!, "channel").mockResolvedValue(null);
+  try {
+    const task = r.tasks.add({ kind: "agent", workspace: 1, pane: child.id, prompt: "work", launched: true });
+    expect(child.agent().state).toBe("idle");
+    service.tick(r);
+    await until(() => task.state === "running");
+    service.tick(r);
+    expect(task.state).toBe("running");
+    expect(child.agent().state).toBe("idle");
+  } finally {
+    channel.mockRestore();
+    r.destroy();
+  }
+});
 test("first structured binding can adopt a provisional agent but a replacement cannot", () => {
   const { r, pane } = fixture(),
     child = pane("unused");

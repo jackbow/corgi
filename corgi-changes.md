@@ -51,6 +51,12 @@ Application changes added during development.
 - Test files are hidden by default; `t` shows or hides them. Saved per-conversation choices are retained.
 - The bottom hint ribbon shows the clickable `Z` shortcut for switching between hunks and full-file context, including PR diffs.
 
+## Task waits
+
+- `wait --children any` returns unseen child news first and exits immediately with an empty result when there is no pending work.
+- Foreground commands retain the exit status and UTF-8 output tail after automatic pane cleanup, including while an active wait reconnects after live handoff.
+- Timeout, Ctrl+C, and caller termination release wait resources and leave accepted commands, helpers, and queued messages in place. Child news is acknowledged after collection.
+
 ## Compact CLI discovery
 
 - `list` and its new `ls` alias show one row per live pane or headless agent, with pane/tab/workspace IDs, provider, separate workspace/session names and status. Piped text keeps full names. Inactive sessions are counted; `--all` includes them.

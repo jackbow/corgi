@@ -148,7 +148,7 @@ export class Waiter {
     if (this.children === "any") {
       this.latest = snapshot.tasks.filter(t => tasks.same(t.parent, snapshot.caller));
       const note = snapshot.notes.find(n => !n.seen);
-      if (!note) return null;
+      if (!note) return this.latest.some(t => !tasks.stopped(t.state)) ? null : status([], "children");
       const task = snapshot.tasks.find(t => t.id === note.task);
       if (!task) return null;
       const result = status([task], note.state);
@@ -198,74 +198,162 @@ export class Waiter {
     return status(this.latest, "timeout");
   }
 }
-async function wait(
-  daemon: Daemon,
-  inv: Common,
-  target: string,
-  children: "any" | "all" | null,
-  output: string | null,
-  stream = false,
-  initial: tasks.Task | null = null,
+async function subscribe(
+  connection: rpc.Connection,
+  waiter: Waiter,
+  query: RequestInput<"task.subscribe">,
 ): Promise<Result> {
-  const waiter = new Waiter(children, output, stream && !inv.json ? text => process.stdout.write(text) : null, initial),
-    until = Date.now() + inv.timeout * 1000;
-  let interrupted = false;
-  const interrupt = () => {
-    interrupted = true;
+  const { promise, resolve, reject } = Promise.withResolvers<Result>();
+  let active = true;
+  let initial = true;
+  let pushed: Parameters<typeof tasks.decode>[0] | null = null;
+  const update = (snapshot: Parameters<typeof tasks.decode>[0]) => {
+    if (!active) return;
+    try {
+      const result = waiter.update(tasks.decode(snapshot));
+      if (result) {
+        active = false;
+        resolve(result);
+      }
+    } catch (error) {
+      active = false;
+      reject(error);
+    }
+  };
+  const offClose = connection.onClose(() => reject(connection.failure ?? Error("ConnectionClosed")));
+  const offEvent = connection.onEvent(event => {
+    if (event.type !== "tasks") return;
+    if (initial) pushed = event;
+    else update(event);
+  });
+  void connection.call("task.subscribe", query).then(reply => {
+    update(reply.snapshot);
+    initial = false;
+    if (pushed) update(pushed);
+  }, reject);
+  try {
+    return await promise;
+  } finally {
+    active = false;
+    offEvent();
+    offClose();
+  }
+}
+
+function lines(result: Result, jsonOutput: boolean, stream: boolean): [stdout: string, stderr: string] {
+  if (jsonOutput) return [json.stringify(result) + "\n", ""];
+  return [
+    !stream && result.tasks.length === 1 ? result.tasks[0].output : "",
+    `${result.reason}${result.tasks.length ? ": " + result.tasks.map(label).join("; ") : ""}\n`,
+  ];
+}
+function write(file: NodeJS.WriteStream, text: string): Promise<void> {
+  if (!text) return Promise.resolve();
+  return new Promise((resolve, reject) => file.write(text, error => (error ? reject(error) : resolve())));
+}
+
+async function wait(daemon: Daemon, inv: Invocation): Promise<void> {
+  const children = inv.op === "wait" ? inv.children : null,
+    output = inv.op === "wait" ? inv.output : null,
+    stream = inv.op === "start" && !inv.request.agent && !inv.json,
+    waiter = new Waiter(children, output, stream ? text => process.stdout.write(text) : null),
+    token = children ? "" : `${process.pid}:${crypto.randomUUID()}`,
+    stoppedWaiting = Promise.withResolvers<void>();
+  let connection: rpc.Connection | null = null,
+    timer: ReturnType<typeof setTimeout> | undefined,
+    stopped: "timeout" | "interrupted" | null = null,
+    target = inv.op === "wait" ? inv.target : "",
+    submit =
+      inv.op === "start"
+        ? (conn: rpc.Connection) => conn.call("task.start", { ...inv.request, wait: token })
+        : inv.op === "message"
+          ? (conn: rpc.Connection) => conn.call("task.message", { ...inv.request, wait: token })
+          : null;
+  const stop = (reason: typeof stopped) => {
+    if (stopped) return;
+    stopped = reason;
+    stoppedWaiting.resolve();
+    connection?.close();
+  };
+  const interrupt = () => stop("interrupted");
+  const startDeadline = () => {
+    timer = setTimeout(() => stop("timeout"), inv.timeout * 1000);
   };
   process.on("SIGINT", interrupt);
   try {
-    for (;;) {
-      const connection = new rpc.Connection(daemon.socket);
+    if (!submit) startDeadline();
+    while (!stopped) {
+      connection = new rpc.Connection(daemon.socket, { timeout_ms: 45_000 });
       try {
-        const result = await new Promise<Result | "reconnect">((resolve, reject) => {
-          const update = (snapshot: tasks.Snapshot) => {
-            try {
-              const result = waiter.update(snapshot);
-              if (result) resolve(result);
-            } catch (error) {
-              reject(error);
-            }
-          };
-          const timer = setInterval(() => {
-            if (interrupted) resolve({ ...waiter.timeout(), ok: false, reason: "interrupted", exit_code: 130 });
-            else if (Date.now() >= until) resolve(waiter.timeout());
-          }, 50);
-          connection.onEvent(event => {
-            if (event.type === "tasks") update(tasks.decode(event));
-          });
-          connection.onClose(() => {
-            clearInterval(timer);
-            resolve("reconnect");
-          });
-          void (async () => {
-            await connection.call("hello");
-            const reply = await connection.call("task.subscribe", {
-              target: waiter.target(target),
-              caller: inv.caller,
-              workspace: inv.workspace,
-            });
-            update(tasks.decode(reply.snapshot));
-          })().catch(reject);
-        });
-        if (result !== "reconnect") {
-          if (result.note) await daemon.call("task.ack", { caller: inv.caller, through: result.note.seq });
-          return result;
+        await connection.call("hello");
+        if (submit) {
+          const send = submit;
+          submit = null;
+          const reply = await send(connection).finally(startDeadline);
+          const task = tasks.decodeTask(reply.task);
+          waiter.latest = [task];
+          target = `task:${task.id}`;
+          if (!inv.json) process.stderr.write(label(task) + "\n");
         }
+        const result = await subscribe(connection, waiter, {
+          target: waiter.target(target),
+          caller: inv.caller,
+          workspace: inv.workspace,
+          wait: token,
+        });
+        if (children) {
+          for (const [i, task] of result.tasks.entries()) {
+            const reply = await connection.call("task.get", { target: `task:${task.id}` });
+            result.tasks[i] = tasks.decodeTask(reply.task);
+          }
+        }
+        if (stopped) break;
+        const [stdout, stderr] = lines(result, inv.json, stream);
+        const written = Promise.all([write(process.stdout, stdout), write(process.stderr, stderr)]);
+        await Promise.race([written, stoppedWaiting.promise]);
+        if (result.note && !stopped) {
+          // A lost acknowledgment leaves already printed news available for recollection.
+          try {
+            await connection.call("task.ack", { caller: inv.caller, through: result.note.seq });
+          } catch (error) {
+            if (!connection.disconnected) throw error;
+          }
+        }
+        process.exitCode = stopped === "interrupted" ? 130 : result.exit_code;
+        return;
       } catch (error) {
+        if (stopped) break;
         if (
+          submit ||
           !connection.disconnected ||
-          !["ConnectionClosed", "ConnectFailed", "ENOENT", "ECONNREFUSED"].includes(errors.name(error) ?? "")
+          ![
+            "ConnectionClosed",
+            "ConnectFailed",
+            "WebSocketFailed",
+            "WebSocketConnectFailed",
+            "ServerReloading",
+            "ServerRolledBack",
+            "ENOENT",
+            "ECONNREFUSED",
+            "ECONNRESET",
+            "EPIPE",
+          ].includes(errors.name(error) ?? "")
         )
           throw error;
       } finally {
         connection.close();
+        connection = null;
       }
-      if (interrupted) return { ...waiter.timeout(), ok: false, reason: "interrupted", exit_code: 130 };
-      if (Date.now() >= until) return waiter.timeout();
-      await Bun.sleep(50);
+      if (!stopped) await Bun.sleep(50);
     }
+    const result = waiter.timeout();
+    if (stopped === "interrupted") Object.assign(result, { reason: stopped, exit_code: 130 });
+    const [stdout, stderr] = lines(result, inv.json, stream);
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    process.exitCode = result.exit_code;
   } finally {
+    clearTimeout(timer);
     process.off("SIGINT", interrupt);
   }
 }
@@ -335,41 +423,14 @@ export async function run(daemon: Daemon, words: string[]): Promise<void> {
     process.stdout.write(inv.json ? json.stringify(reply) + "\n" : list(tasks.decode(reply.snapshot).tasks));
     return;
   }
-  let target = inv.op === "wait" ? inv.target : "",
-    stream = false,
-    initial: tasks.Task | null = null;
-  if (inv.op === "start" || inv.op === "message") {
+  if ((inv.op === "start" && inv.bg) || (inv.op === "message" && !inv.wait)) {
     const reply =
         inv.op === "start"
           ? await daemon.call("task.start", inv.request)
           : await daemon.call("task.message", inv.request),
       task = tasks.decodeTask(reply.task);
-    initial = task;
-    if (inv.op === "start" ? inv.bg : !inv.wait) {
-      process.stdout.write(inv.json ? json.stringify({ ok: true, task }) + "\n" : label(task) + "\n");
-      return;
-    }
-    target = `task:${task.id}`;
-    stream = inv.op === "start" && task.kind === "command";
-    if (!inv.json) process.stderr.write(label(task) + "\n");
+    process.stdout.write(inv.json ? json.stringify({ ok: true, task }) + "\n" : label(task) + "\n");
+    return;
   }
-  const result = await wait(
-    daemon,
-    inv,
-    target,
-    inv.op === "wait" ? inv.children : null,
-    inv.op === "wait" ? inv.output : null,
-    stream,
-    initial,
-  );
-  for (let i = 0; inv.op === "wait" && inv.children && i < result.tasks.length; i++) {
-    const reply = await daemon.call("task.get", { target: `task:${result.tasks[i].id}` });
-    result.tasks[i] = tasks.decodeTask(reply.task);
-  }
-  if (inv.json) process.stdout.write(json.stringify(result) + "\n");
-  else {
-    if (!stream && result.tasks.length === 1) process.stdout.write(result.tasks[0].output);
-    process.stderr.write(`${result.reason}${result.tasks.length ? ": " + result.tasks.map(label).join("; ") : ""}\n`);
-  }
-  process.exitCode = result.exit_code;
+  await wait(daemon, inv);
 }

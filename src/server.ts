@@ -60,8 +60,15 @@ import * as socket_server from "./socket_server";
 import * as legacy_socket from "./legacy_socket";
 import * as start_lock from "./start_lock";
 import * as taskService from "./task_service";
+import { same as sameTaskIdentity } from "./task_registry";
 
 const log = getLogger("server");
+function taskWaitPid(token: string): number | null {
+  const match = /^([1-9][0-9]{0,9}):[a-f0-9-]{36}$/.exec(token);
+  const pid = match ? Number(match[1]) : 0;
+  return pid > 0 && pid <= 0x7fffffff ? pid : null;
+}
+
 export class Server {
   readonly instance = crypto.randomUUID();
   summaries: SummaryWorker | null = null;
@@ -128,6 +135,7 @@ export class Server {
   private handoff_uploads = new handoffUpload.Uploads();
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
+  private taskWaitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private subscribedRevision = -1n;
   private subscribedShown = -1n;
   private watched = new WeakSet<object>();
@@ -620,6 +628,7 @@ export class Server {
           this.runtime.changed();
         }
         this.handoff_uploads.drop(client);
+        this.detachTaskWait(client.task_wait);
         if (this.handed_off) return;
         if (client.viewer) viewer.data(this, client)?.close();
         if (client.headless_start) {
@@ -878,6 +887,44 @@ export class Server {
     Object.assign(cl, viewer);
     return true;
   }
+  private holdTaskWait(cl: Client, token: string, id: bigint): void {
+    if (!taskWaitPid(token) || cl.dead || cl.http) return;
+    this.clearTaskWaitTimer(token);
+    if (cl.task_wait !== token) this.releaseTaskWait(cl.task_wait);
+    // A reconnect can arrive before the previous socket's close callback.
+    for (const other of this.clients) if (other !== cl && other.task_wait === token) other.task_wait = "";
+    cl.task_wait = token;
+    this.runtime.tasks.waiting.set(token, id);
+    this.runtime.tasks.prune();
+  }
+  private clearTaskWaitTimer(token: string): void {
+    clearTimeout(this.taskWaitTimers.get(token));
+    this.taskWaitTimers.delete(token);
+  }
+  private releaseTaskWait(token: string): void {
+    this.clearTaskWaitTimer(token);
+    if (this.runtime.tasks.waiting.delete(token)) this.runtime.tasks.prune();
+  }
+  private detachTaskWait(token: string): void {
+    if (!this.runtime.tasks.waiting.has(token)) return;
+    const pid = taskWaitPid(token);
+    const until = performance.now() + start_lock.wait_ms;
+    const check = () => {
+      if (!pid || !running(pid) || performance.now() >= until) this.releaseTaskWait(token);
+      else this.taskWaitTimers.set(token, setTimeout(check, 100));
+    };
+    check();
+  }
+  restoreTaskWaits(waits: { token: string; task: string }[]): void {
+    for (const { token, task } of waits) this.runtime.tasks.waiting.set(token, BigInt(task));
+    // A closed waiter must stay pinned until checkpoint restore has applied retention.
+    for (const { token } of waits)
+      this.taskWaitTimers.set(
+        token,
+        setTimeout(() => this.detachTaskWait(token), 0),
+      );
+  }
+
   /** Drops links no client came back for. */
   private expireLinks(now: number): void {
     const detached = [...this.links.values()].filter(l => l.detached_at !== null);
@@ -901,14 +948,21 @@ export class Server {
     if (!["onboarding.copy", "onboarding.handoff"].includes(op)) importer.admit(this, op);
     switch (request.op) {
       case "task.start":
-        reply.ok({ task: await taskService.start(this.runtime, this.context(), request.payload) });
+        reply.ok({
+          task: await taskService.start(this.runtime, this.context(), request.payload, id =>
+            this.holdTaskWait(cl, request.payload.wait, id),
+          ),
+        });
         this.bindPanes();
         this.dirty = true;
         await this.saveWorkspaces();
         return;
-      case "task.message":
-        reply.ok({ task: taskService.message(this.runtime, request.payload) });
+      case "task.message": {
+        const task = taskService.message(this.runtime, request.payload);
+        this.holdTaskWait(cl, request.payload.wait, task.id);
+        reply.ok({ task });
         return;
+      }
       case "task.get":
         reply.ok({ task: { ...taskService.get(this.runtime, request.payload), prompt: "" } });
         return;
@@ -925,20 +979,27 @@ export class Server {
         return;
       }
       case "task.subscribe": {
+        if (cl.http) throw Error("SubscriptionRequiresWebSocket");
         const q = request.payload,
-          task = "target" in q && q.target ? taskService.get(this.runtime, { ...q, target: q.target }) : null,
+          resumed = q.wait ? this.runtime.tasks.waiting.get(q.wait) : undefined;
+        if (resumed === undefined && q.wait && !q.target) throw Error("TaskAcceptanceUnknown");
+        const task =
+            resumed !== undefined
+              ? this.runtime.tasks.get(resumed)
+              : q.target
+                ? taskService.get(this.runtime, q)
+                : null,
           ctx = taskService.context(this.runtime, q.caller, q.workspace || task?.workspace || 0),
           id = task?.id ?? null;
-        if (request.op === "task.subscribe") {
-          if (cl.http) throw Error("SubscriptionRequiresWebSocket");
-          cl.tasks = { workspace: ctx.workspace, task: id, parent: ctx.caller, revision: this.runtime.tasks.revision };
-        }
+        if (id !== null) this.holdTaskWait(cl, q.wait, id);
+        cl.tasks = { workspace: ctx.workspace, task: id, parent: ctx.caller, revision: this.runtime.tasks.revision };
         reply.ok({ snapshot: this.runtime.tasks.snapshot(ctx.workspace, id, ctx.caller) });
         return;
       }
       case "task.ack": {
         const parent = taskService.identity(this.runtime.pane(request.payload.caller));
         if (!parent) throw Error("NoAgent");
+        if (cl.tasks && !sameTaskIdentity(parent, cl.tasks.parent)) throw Error("ParentChanged");
         this.runtime.tasks.acknowledge(parent, request.payload.through);
         reply.ok();
         return;

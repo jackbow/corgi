@@ -266,3 +266,5 @@ $.runtime.workspaces[].agent_groups[].before?|headless: u32
 $.runtime.workspaces[].agent_groups[].members[]: one of
 $.runtime.workspaces[].agent_groups[].members[]|pane: u32
 $.runtime.workspaces[].agent_groups[].members[]|headless: u32
+$.task_waits[].token: string
+$.task_waits[].task: u64

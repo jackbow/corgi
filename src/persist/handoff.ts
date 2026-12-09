@@ -57,6 +57,7 @@ export function captureManifest(
     /** The start lock, held until the candidate listens: clients wait meanwhile. */
     start_lock: lock,
     runtime: checkpoint.capture(server.runtime, true),
+    task_waits: [...server.runtime.tasks.waiting].map(([token, task]) => ({ token, task })),
     summaries: server.summaries?.capture() ?? null,
     usage: server.usage?.capture() ?? null,
     links: [...server.links.values()].map(l => {
@@ -96,6 +97,7 @@ export function restoreMetadata(server: Server, value: unknown): void {
   server.last_bell_target = saved.last_bell_target
     ? notificationTarget.parse(json.stringify(saved.last_bell_target))
     : null;
+  server.restoreTaskWaits(saved.task_waits ?? []);
   for (const l of saved.links ?? []) {
     const restored = link.Link.restore(l);
     server.links.set(restored.id, restored);

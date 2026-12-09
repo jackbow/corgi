@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { Runtime, EXE } from "./runtime";
 import { registerCase, run, shellJoin } from "./support";
 import { ORDINARY_PROVIDER, write_executable } from "./provider_sim";
@@ -84,6 +84,30 @@ class Orchestration extends Runtime {
     await this.until(async () => !(await this.panes()).some((p: any) => p.id === task.pane));
     this.assertEqual((await this.task(task.id)).exit_code, 7);
   }
+  async test_foreground_preserves_large_utf8_tail_in_json_and_text() {
+    for (const json of [true, false]) {
+      const reply = await this.cli([
+        "run",
+        "--workspace",
+        "1",
+        ...(json ? ["--json"] : []),
+        "--",
+        "/bin/sh",
+        "-c",
+        `LC_ALL=C awk 'BEGIN { for (i=0;i<170000;i++) printf "é"; printf "final 🎉" }'; exit 11`,
+      ]);
+      this.assertEqual(reply.code, 11, reply.stderr);
+      const task = json ? JSON.parse(reply.stdout).tasks[0] : null;
+      const output = task?.output ?? reply.stdout;
+      this.assertTrue(output.endsWith("final 🎉"));
+      this.assertTrue(!output.includes("�"));
+      if (task) {
+        this.assertTrue(task.truncated);
+        this.assertTrue(Buffer.byteLength(output) <= 256 * 1024);
+        this.assertEqual(task.output_end - task.output_start, Buffer.byteLength(output));
+      } else this.assertIn("output_truncated", reply.stderr);
+    }
+  }
   async test_timeout_leaves_command_running_and_later_wait_collects_it() {
     const reply = await this.cli([
         "run",
@@ -154,26 +178,82 @@ class Orchestration extends Runtime {
     this.assertEqual((await this.task(task.id)).state, "running");
   }
   async test_live_reload_keeps_exit_status_and_reconnects_the_waiter() {
-    const started = await this.cli([
-        "run",
-        "--workspace",
-        "1",
-        "--bg",
-        "--json",
-        "--",
-        "/bin/sh",
-        "-c",
-        "printf before; sleep 2; printf after; exit 9",
-      ]),
+    const gate = join(this.temp.name, "finish");
+    const proc = this.spawnCli([
+      "run",
+      "--workspace",
+      "1",
+      "--timeout",
+      "10",
+      "--",
+      "/bin/sh",
+      "-c",
+      'printf before; while [ ! -f "$1" ]; do sleep .05; done; printf "after 🎉"; exit 9',
+      "corgi-test",
+      gate,
+    ]);
+    const stdout = new Response(proc.stdout).text();
+    await this.until(async () => (await this.task(1).catch(() => null))?.output === "before");
+    const pane = (await this.task(1)).pane;
+    proc.kill("SIGSTOP");
+    await this.rpc({ op: "server.reload", executable: EXE });
+    writeFileSync(gate, "");
+    await this.until(async () => !(await this.panes()).some((p: any) => p.id === pane));
+    proc.kill("SIGCONT");
+    this.assertEqual(await proc.exited, 9, await new Response(proc.stderr).text());
+    this.assertEqual(await stdout, "beforeafter 🎉");
+    this.assertEqual((await this.task(1)).exit_code, 9);
+    this.assertEqual((await this.rpc({ op: "task.list" })).snapshot.tasks.length, 1);
+  }
+  spawnCli(args: string[], caller?: number) {
+    const proc = Bun.spawn([EXE, ...args], {
+      env: { ...this.env, CORGI_PANE: caller ? String(caller) : undefined },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    this.addCleanup(async () => {
+      if (proc.exitCode === null) proc.kill("SIGKILL");
+      await proc.exited;
+    });
+    return proc;
+  }
+  async test_killed_foreground_run_remains_collectable_after_pane_cleanup() {
+    const gate = join(this.temp.name, "finish");
+    const proc = this.spawnCli([
+      "run",
+      "--workspace",
+      "1",
+      "--json",
+      "--",
+      "/bin/sh",
+      "-c",
+      'printf ready; while [ ! -f "$1" ]; do sleep .05; done; printf "last 🎉"; exit 12',
+      "corgi-test",
+      gate,
+    ]);
+    await this.until(async () => (await this.task(1).catch(() => null))?.output === "ready");
+    proc.kill("SIGKILL");
+    await proc.exited;
+    writeFileSync(gate, "");
+    const pane = (await this.task(1)).pane;
+    await this.until(async () => !(await this.panes()).some((p: any) => p.id === pane));
+    const waited = await this.cli(["wait", "task:1", "--json"]);
+    this.assertEqual(waited.code, 12, waited.stderr);
+    this.assertEqual(JSON.parse(waited.stdout).tasks[0].output, "readylast 🎉");
+  }
+  async test_handoff_does_not_restart_the_wait_deadline() {
+    const started = await this.cli(["run", "--workspace", "1", "--bg", "--json", "--", "/bin/sh", "-c", "sleep 10"]),
       task = JSON.parse(started.stdout).task,
-      waiter = this.cli(["wait", `task:${task.id}`, "--timeout", "10", "--json"]);
+      start = performance.now(),
+      waiter = this.cli(["wait", `task:${task.id}`, "--timeout", "3", "--json"]);
+    await Bun.sleep(2400);
     await this.rpc({ op: "server.reload", executable: EXE });
     const reply = await waiter,
       result = JSON.parse(reply.stdout);
-    this.assertEqual(reply.code, 9, reply.stderr);
-    this.assertEqual(result.tasks[0].exit_code, 9);
-    this.assertIn("before", result.tasks[0].output);
-    this.assertIn("after", result.tasks[0].output);
+    this.assertEqual(reply.code, 124, reply.stderr);
+    this.assertEqual(result.tasks[0].id, task.id);
+    this.assertTrue(performance.now() - start < 4500, "wait deadline was extended across handoff");
+    this.assertEqual((await this.task(task.id)).state, "running");
   }
   async test_helper_is_an_ordinary_tab_in_parent_workspace_and_queue_waits_for_completion() {
     const executable = write_executable(
@@ -195,6 +275,9 @@ class Orchestration extends Runtime {
         (p: any) => p.id === parent && p.agent.provider === "claude" && p.agent.session && p.agent.state === "idle",
       ),
     );
+    const empty = await this.cli(["wait", "--children", "any", "--timeout", "2", "--json"], parent);
+    this.assertEqual(empty.code, 0, empty.stderr);
+    this.assertEqual(JSON.parse(empty.stdout).tasks, []);
     const started = await this.cli(
       ["run", "--agent", "command/1", "--name", "reviewer", "--no-notify", "--bg", "--json", "work"],
       parent,
@@ -215,14 +298,31 @@ class Orchestration extends Runtime {
     const busy = await this.cli(["message", "reviewer", "work", "--json"], parent);
     this.assertNotEqual(busy.code, 0);
     this.assertIn("AgentBusy", busy.stderr);
-    const queued = await this.cli(["message", "reviewer", "work", "--busy", "queue", "--json"], parent),
-      second = JSON.parse(queued.stdout).task;
-    this.assertEqual(second.state, "queued");
+    const queued = this.spawnCli(["message", "reviewer", "work", "--busy", "queue", "--wait", "--json"], parent);
+    await this.until(async () => (await this.task(first.id + 1).catch(() => null))?.state === "queued");
+    const second = await this.task(first.id + 1);
+    queued.kill("SIGINT");
+    this.assertEqual(await queued.exited, 130, await new Response(queued.stderr).text());
+    this.assertEqual((await this.task(second.id)).state, "queued");
+
+    for (const signal of ["SIGINT", "SIGKILL", "SIGKILL"] as const) {
+      const waiter = this.spawnCli(["wait", "--children", "any", "--json"], parent);
+      await Bun.sleep(80);
+      waiter.kill(signal);
+      const code = await waiter.exited;
+      if (signal === "SIGINT") this.assertEqual(code, 130);
+      else this.assertEqual(waiter.signalCode, "SIGKILL");
+    }
+    const abandoned = this.spawnCli(["wait", "--children", "any", "--json"], parent);
+    await Bun.sleep(80);
+    abandoned.kill("SIGSTOP");
     await this.rpc({
       op: "session.command",
       command: { "pane.send": { target: first.pane, text: "stop", enter: true } },
     });
     await this.until(async () => (await this.task(second.id)).delivered);
+    abandoned.kill("SIGKILL");
+    await abandoned.exited;
     this.assertEqual((await this.task(first.id)).state, "completed");
     const news = await this.cli(["wait", "--children", "any", "--timeout", "2", "--json"], parent);
     this.assertEqual(news.code, 0, news.stderr);
@@ -234,6 +334,12 @@ class Orchestration extends Runtime {
     const all = await this.cli(["wait", "--children", "all", "--timeout", "5", "--json"], parent);
     this.assertEqual(all.code, 0, all.stderr);
     this.assertTrue(JSON.parse(all.stdout).tasks.every((t: any) => t.state === "completed"));
+    const next = await this.cli(["wait", "--children", "any", "--timeout", "2", "--json"], parent);
+    this.assertEqual(next.code, 0, next.stderr);
+    this.assertEqual(JSON.parse(next.stdout).tasks[0].id, second.id);
+    const done = await this.cli(["wait", "--children", "any", "--timeout", "2", "--json"], parent);
+    this.assertEqual(done.code, 0, done.stderr);
+    this.assertEqual(JSON.parse(done.stdout).tasks, []);
     await this.rpc({ op: "session.command", command: { "pane.close": { target: parent } } });
     this.assertTrue((await this.panes()).some((p: any) => p.id === first.pane));
   }
