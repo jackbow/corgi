@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SampleLog } from "./fixtures/event_log";
 import * as i18n from "./i18n";
 import { Menu, items, status, type Hit } from "./corgi_setup";
 import { Menu as LauncherMenu, preferred_width, preview } from "./agent_launcher";
@@ -20,6 +21,12 @@ function draw(menu: Menu, cols = 100, rows = 30, now = 0, s = status(), prefs = 
   const w = new Writer();
   menu.drawAt(w, s, prefs, cols, rows, now);
   return screen.lines(w.s, cols, rows);
+}
+/** Setup opened on Clever Corgi. */
+function clever(): Menu {
+  const menu = Menu.open();
+  menu.item = "clever_corgi";
+  return menu;
 }
 function hits(menu: Menu, cols = 100, rows = 30, s = status(), prefs = new Preferences()): Hit[] {
   const out: Hit[] = [];
@@ -60,7 +67,7 @@ const no_setup_rpc: Pick<Connection, "call"> = {
 };
 
 test("entering a visible Clever Corgi pane starts discovery asynchronously, not on each picker open", async () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     s = status(),
     prefs = new Preferences(),
     requests: string[] = [],
@@ -125,20 +132,20 @@ test("setup keeps its options while aiming diagonally across list rows and gaps"
     [34, 7, 1400],
   ]) {
     hover(x, y, now);
-    expect(menu.item).toBe("clever_corgi");
+    expect(menu.item).toBe("ui_style");
   }
   // The divider and blank space in the options cancel a pending list hover.
   hover(35, 7, 1450);
   hover(36, 7, 1500);
   expect(await menu.poll(no_setup_rpc, 100, 30, 2000)).toBe(false);
-  expect(menu.item).toBe("clever_corgi");
-  // Up and to the right, toward Keymap's options, crosses Shell.
-  hover(25, 11, 2100);
-  expect(menu.item).toBe("keyboard");
-  hover(30, 10, 2200);
-  expect(menu.item).toBe("keyboard");
+  expect(menu.item).toBe("ui_style");
+  // Up and to the right, toward Resources' options, crosses Shell.
+  hover(25, 14, 2100);
+  expect(menu.item).toBe("readings");
+  hover(28, 12, 2200);
+  expect(menu.item).toBe("readings");
   hover(36, 7, 2300);
-  expect(menu.item).toBe("keyboard");
+  expect(menu.item).toBe("readings");
 });
 
 test("setup selects the crossed row when the pointer pauses", async () => {
@@ -148,9 +155,9 @@ test("setup selects the crossed row when the pointer pauses", async () => {
   menu.hover(100, 30, 15, 3, s, prefs, 0);
   menu.hover(100, 30, 22, 4, s, prefs, 100);
   expect(await menu.poll(no_setup_rpc, 100, 30, 399)).toBe(false);
-  expect(menu.item).toBe("clever_corgi");
+  expect(menu.item).toBe("ui_style");
   expect(await menu.poll(no_setup_rpc, 100, 30, 400)).toBe(true);
-  expect(menu.item).toBe("flourishes");
+  expect(menu.item).toBe("theme");
 });
 
 test("vertical setup browsing selects every row immediately in both directions", async () => {
@@ -158,11 +165,13 @@ test("vertical setup browsing selects every row immediately in both directions",
     s = status(),
     prefs = new Preferences();
   for (const [y, item] of [
-    [3, "clever_corgi"],
-    [4, "flourishes"],
-    [5, "readings"],
-    [4, "flourishes"],
-    [3, "clever_corgi"],
+    [3, "ui_style"],
+    [4, "theme"],
+    [5, "code_colors"],
+    [6, "language"],
+    [5, "code_colors"],
+    [4, "theme"],
+    [3, "ui_style"],
   ] as const) {
     menu.hover(100, 30, 15, y, s, prefs, 100);
     expect(menu.item).toBe(item);
@@ -175,12 +184,12 @@ test("setup keeps its options across the single-cell steps a terminal reports", 
     s = status(),
     prefs = new Preferences();
   let now = 0;
-  menu.hover(100, 30, 15, 3, s, prefs, now);
-  // Two columns right, then a row straight down, until the options.
-  for (let x = 16, y = 3; x <= 36; x++) {
+  menu.hover(100, 30, 15, 7, s, prefs, now);
+  // Two columns right, then a row straight down, until Keymap's options.
+  for (let x = 16, y = 7; x <= 36; x++) {
     menu.hover(100, 30, x, y, s, prefs, (now += 16));
     if (x % 2 === 1 && x < 35) menu.hover(100, 30, x, ++y, s, prefs, (now += 16));
-    expect(menu.item).toBe("clever_corgi");
+    expect(menu.item).toBe("keyboard");
   }
 });
 
@@ -191,32 +200,32 @@ test("setup tells a column of drift down the list from a turn toward the options
     // Drifting a column right on the way down the list keeps browsing.
     [
       [
-        [16, 4, 45],
-        [16, 5, 60],
+        [16, 8, 45],
+        [16, 9, 60],
       ],
-      "readings",
+      "agents",
     ],
     // Pausing on the row first, or moving two columns right, turns toward the options.
     [
       [
-        [16, 4, 500],
-        [16, 5, 516],
+        [16, 8, 500],
+        [16, 9, 516],
       ],
-      "flourishes",
+      "clever_corgi",
     ],
     [
       [
-        [16, 4, 40],
-        [17, 4, 50],
-        [17, 5, 60],
+        [16, 8, 40],
+        [17, 8, 50],
+        [17, 9, 60],
       ],
-      "flourishes",
+      "clever_corgi",
     ],
   ] as const) {
     const menu = Menu.open();
-    menu.hover(100, 30, 15, 3, s, prefs, 0);
-    menu.hover(100, 30, 15, 4, s, prefs, 30);
-    for (const [x, y, now] of steps) menu.hover(100, 30, x, y, s, prefs, now);
+    menu.hover(100, 30, 15, 7, s, prefs, 0);
+    menu.hover(100, 30, 15, 9, s, prefs, 30);
+    for (const [x, y, now] of steps) menu.hover(100, 30, x, y + 1, s, prefs, now);
     expect(menu.item).toBe(item);
   }
 });
@@ -229,9 +238,9 @@ test("turning straight down drops the setup guard on the second row", async () =
   menu.hover(100, 30, 16, 3, s, prefs, 100);
   // One step straight down may be the path bending toward the options.
   menu.hover(100, 30, 16, 4, s, prefs, 150);
-  expect(menu.item).toBe("clever_corgi");
+  expect(menu.item).toBe("ui_style");
   menu.hover(100, 30, 16, 5, s, prefs, 200);
-  expect(menu.item).toBe("readings");
+  expect(menu.item).toBe("code_colors");
   expect(await menu.poll(no_setup_rpc, 100, 30, 500)).toBe(false);
 });
 
@@ -251,23 +260,23 @@ function walk(x0: number, y0: number, x1: number, y1: number): [number, number][
 test("setup aims only at the options a click acts on", () => {
   const s = status(),
     prefs = new Preferences();
-  // Visual flourishes' Intensity sits on rows 7 and 8, its preview below.
+  // UI Style's Intensity sits on rows 9 and 10, its preview below.
   for (const [y, kept] of [
-    [8, true],
-    [15, false],
+    [10, true],
+    [16, false],
   ] as const) {
     const menu = Menu.open();
-    menu.hover(100, 30, 15, 4, s, prefs, 0);
-    menu.hover(100, 30, 16, 4, s, prefs, 200);
+    menu.hover(100, 30, 15, 3, s, prefs, 0);
+    menu.hover(100, 30, 16, 3, s, prefs, 200);
     let now = 200;
-    for (const [x, row] of walk(16, 4, 35, y)) menu.hover(100, 30, x, row, s, prefs, (now += 16));
-    expect(menu.item === "flourishes").toBe(kept);
+    for (const [x, row] of walk(16, 3, 35, y)) menu.hover(100, 30, x, row, s, prefs, (now += 16));
+    expect(menu.item === "ui_style").toBe(kept);
   }
   // Terminal capabilities has nothing to click, so nothing guards it.
   const menu = Menu.open();
   menu.hover(100, 30, 15, 16, s, prefs, 0);
   menu.hover(100, 30, 22, 12, s, prefs, 100);
-  expect(menu.item).toBe("source_control");
+  expect(menu.item).toBe("shell");
 });
 
 test("setup stops guarding when moving away, leaving the frame, or resizing", async () => {
@@ -292,7 +301,7 @@ test("setup stops guarding when moving away, leaving the frame, or resizing", as
         menu.hover(100, 30, 15, 7, s, prefs, 200);
         break;
     }
-    expect(menu.item).toBe(end === "outside" ? "clever_corgi" : end === "vertical" ? "theme" : "flourishes");
+    expect(menu.item).toBe(end === "outside" ? "ui_style" : end === "vertical" ? "keyboard" : "theme");
     expect(await menu.poll(no_setup_rpc, 100, 30, 500)).toBe(false);
   }
 });
@@ -304,11 +313,11 @@ test("setup clicks and keyboard navigation override a guarded hover", async () =
     const menu = Menu.open();
     menu.hover(100, 30, 15, 3, s, prefs, 0);
     menu.hover(100, 30, 28, 5, s, prefs, 100);
-    if (action === "click") menu.click({ item: "theme" }, s, prefs);
+    if (action === "click") menu.click({ item: "shell" }, s, prefs);
     else if (action === "move") menu.move(true, s, prefs);
     else menu.openOptions(s, prefs);
     expect(await menu.poll(no_setup_rpc, 100, 30, 500)).toBe(false);
-    expect(menu.item).toBe(action === "click" ? "theme" : action === "move" ? "flourishes" : "clever_corgi");
+    expect(menu.item).toBe(action === "click" ? "shell" : action === "move" ? "theme" : "ui_style");
   }
 });
 
@@ -319,7 +328,7 @@ test("resizing setup cancels a pending row even without further pointer motion",
   menu.hover(100, 30, 15, 3, s, prefs, 0);
   menu.hover(100, 30, 22, 4, s, prefs, 100);
   expect(await menu.poll(no_setup_rpc, 60, 30, 500)).toBe(false);
-  expect(menu.item).toBe("clever_corgi");
+  expect(menu.item).toBe("ui_style");
 });
 
 test("single-column setup hovers immediately", () => {
@@ -328,15 +337,15 @@ test("single-column setup hovers immediately", () => {
     prefs = new Preferences();
   menu.hover(60, 30, 15, 3, s, prefs, 0);
   menu.hover(60, 30, 22, 4, s, prefs, 100);
-  expect(menu.item).toBe("flourishes");
+  expect(menu.item).toBe("theme");
 });
 
 test("setup lists every setting beside the selected one's options", () => {
-  const menu = Menu.open();
+  const menu = clever();
   const rows = draw(menu, 100, 30, 0, status({ choice: "claude" }));
   const top = rows.findIndex(row => row.includes("Corgi setup"));
   expect(rows[top].indexOf("╭")).toBe(8);
-  expect(rows[top + 2]).toMatch(/Clever Corgi\s+│\s+Clever Corgi/);
+  expect(rows[top + 2]).toMatch(/UI Style\s+│\s+Clever Corgi/);
   expect(rows.join("\n")).toMatch(/Model +● Claude ▾/);
   for (const use of ["Activity summaries", "Worktree briefs", "Smart Links", "Auto-retry capacity errors"])
     expect(rows.join("\n")).toMatch(new RegExp(`${use} +● On`));
@@ -353,7 +362,7 @@ test("setup lists every setting beside the selected one's options", () => {
 });
 
 test("the top border says when the build was made and links its commit", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     s = status(),
     prefs = new Preferences(),
     commit = "be82c7b9090a" + "0".repeat(28);
@@ -388,7 +397,7 @@ test("translated setup titles and chart labels leave their borders intact", () =
   try {
     for (const language of i18n.locales) {
       i18n.setLanguage(language);
-      const menu = Menu.open(),
+      const menu = clever(),
         s = status(),
         prefs = new Preferences();
       menu.openOptions(s, prefs);
@@ -407,7 +416,7 @@ test("translated setup titles and chart labels leave their borders intact", () =
 });
 
 test("Model opens the prompt's model picker on the choice in use, and Left closes it", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({
       choice: "codex",
@@ -482,17 +491,17 @@ test("Model opens the prompt's model picker on the choice in use, and Left close
   expect(menu.back()).toBe(true);
   expect(menu.back()).toBe(false);
   menu.move(true, s, prefs);
-  expect(menu.item).toBe("flourishes");
+  expect(menu.item).toBe("agents");
   for (let i = 0; i < 20; i++) menu.move(true, s, prefs, false);
   expect(menu.item).toBe(items.at(-1)!);
   menu.move(true, s, prefs);
-  expect(menu.item).toBe("clever_corgi");
+  expect(menu.item).toBe("ui_style");
   menu.move(false, s, prefs);
   expect(menu.item).toBe(items.at(-1)!);
 });
 
 test("typing and pasting search every model of every account; Esc leaves the search first", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences();
   const available = Array.from({ length: 30 }, (_, i) => ({
     provider: "pi",
@@ -525,11 +534,11 @@ test("typing and pasting search every model of every account; Esc leaves the sea
   for (const byte of Buffer.from("no-such\nmodel")) menu.paste(byte);
   expect(menu.modelSearch()?.name()).toBe("no-such model");
   expect(draw(menu, 100, 30, 0, s, prefs).join("\n")).toContain("No models match");
-  expect(menu.escape()).toBe(true);
+  expect(menu.escape(s, prefs)).toBe(true);
   expect(menu.modelSearch()?.name()).toBe("");
   expect(draw(menu, 100, 30, 0, s, prefs).join("\n")).toContain("⏎ pick · esc close");
   // Outside a search, Esc is setup's, which closes.
-  expect(menu.escape()).toBe(false);
+  expect(menu.escape(s, prefs)).toBe(false);
   // Left keeps a search, and leaves an empty one.
   menu.key(47);
   menu.key("m".charCodeAt(0));
@@ -539,7 +548,7 @@ test("typing and pasting search every model of every account; Esc leaves the sea
 });
 
 test("the wheel scrolls a long search, and hovers and clicks pick the model under the pointer", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({
       choice: "pi",
@@ -588,7 +597,7 @@ test("the wheel scrolls a long search, and hovers and clicks pick the model unde
 });
 
 test("headers show each agent's mark and its account's plan and limits; rows what's true of the model alone", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({
       choice: "codex",
@@ -653,7 +662,7 @@ test("headers show each agent's mark and its account's plan and limits; rows wha
 });
 
 test("a launcher account that is signed out says so in its brief", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({ choice: "claude", models: { codex: "gpt-6-luna" } });
   menu.agents = new LauncherMenu();
@@ -696,7 +705,7 @@ test("a provider's recommended model follows the provider's choice, and picking 
         available,
       }),
     open = (s: ReturnType<typeof status>) => {
-      const menu = Menu.open();
+      const menu = clever();
       menu.enter(s, prefs);
       menu.enter(s, prefs);
       return menu;
@@ -735,7 +744,7 @@ test("a provider's recommended model follows the provider's choice, and picking 
 });
 
 test("named accounts list their own models, and a pick carries the account", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({
       choice: "claude",
@@ -783,7 +792,7 @@ test("named accounts list their own models, and a pick carries the account", () 
 
 test("suggestions are cheap models, with heavier ones a search away", () => {
   for (const provider of ["codex", "claude"] as const) {
-    const menu = Menu.open(),
+    const menu = clever(),
       prefs = new Preferences(),
       available = ["", "/nvidia"].flatMap(account =>
         Array.from({ length: 8 }, (_, i) => ({
@@ -825,7 +834,7 @@ test("suggestions are cheap models, with heavier ones a search away", () => {
 });
 
 test("a selected native account's model does not leak into the default account row", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({
       choice: "codex",
@@ -856,7 +865,7 @@ test("a heavy explicit default selection doesn't become another native account's
     ["codex", "gpt-6-astra", "gpt-6-luna"],
     ["claude", "claude-opus-5-5[1m]", "claude-haiku-5-5"],
   ] as const) {
-    const menu = Menu.open(),
+    const menu = clever(),
       prefs = new Preferences(),
       s = status({
         choice: provider,
@@ -878,7 +887,7 @@ test("a heavy explicit default selection doesn't become another native account's
 });
 
 test("cached models stay listed while catalogs refresh, and arrive in an open picker", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     loading = status({ choice: "pi", provider: "pi", loading: true });
   menu.enter(loading, prefs);
@@ -931,7 +940,7 @@ test("a narrow frame clips names inside the picker without crossing its borders"
       ],
     });
   for (const cols of [44, 50]) {
-    const menu = Menu.open();
+    const menu = clever();
     menu.enter(s, prefs);
     menu.enter(s, prefs);
     const rows = draw(menu, cols, 30, 0, s, prefs),
@@ -954,7 +963,7 @@ test("a narrow frame clips names inside the picker without crossing its borders"
 });
 
 test("where the picker overhangs the settings list, clicks go to the picker", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({ models: { codex: "gpt-6-luna" } });
   menu.enter(s, prefs);
@@ -969,7 +978,7 @@ test("where the picker overhangs the settings list, clicks go to the picker", ()
 });
 
 test("catalog billing reads as plans, metered, free or nothing", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences(),
     s = status({
       available: [
@@ -996,7 +1005,7 @@ test("catalog billing reads as plans, metered, free or nothing", () => {
 });
 
 test("the automatic choice says whom it follows", () => {
-  const menu = Menu.open(),
+  const menu = clever(),
     prefs = new Preferences();
   let text = draw(
     menu,
@@ -1092,12 +1101,13 @@ test("Command keys omit unbound actions and show customized cmux keys", () => {
   expect(text).not.toMatch(/New tab +⌘T/);
 });
 
-test("visual flourishes preview working and idle corgis with a keyboard slider", () => {
+test("UI Style puts the sidebar above the visual flourishes, whose slider takes left and right", () => {
   const menu = Menu.open(),
     prefs = new Preferences(),
     s = status();
-  menu.item = "flourishes";
+  menu.item = "ui_style";
   const text = (now = 0) => draw(menu, 100, 30, now, s, prefs).join("\n");
+  expect(text()).toMatch(/Sidebar[^]*● Left[^]*Visual flourishes[^]*Intensity +50%/);
   expect(text()).toContain("Intensity");
   expect(text()).toContain("━");
   expect(text()).toContain("agents: corgi ▾");
@@ -1108,14 +1118,18 @@ test("visual flourishes preview working and idle corgis with a keyboard slider",
   expect(text(corgiAnimation.puff_duration_ms)).not.toContain("ᶻ");
   expect(text()).not.toContain("Sleeping corgi");
   expect(text()).not.toContain("Reset");
-  expect(menu.intensityKey("left", prefs)).toBeNull();
+  expect(menu.intensityKey("left", s, prefs)).toBeNull();
+  // Options open on the sidebar in use, where left goes back.
   menu.openOptions(s, prefs);
-  expect(menu.intensityKey("left", prefs)).toEqual({ kind: "corgi_intensity", value: 45 });
-  expect(menu.intensityKey("right", prefs)).toEqual({ kind: "corgi_intensity", value: 55 });
-  expect(menu.intensityKey("home", prefs)).toEqual({ kind: "corgi_intensity", value: 0 });
-  expect(menu.intensityKey("end", prefs)).toEqual({ kind: "corgi_intensity", value: 100 });
+  expect(menu.intensityKey("left", s, prefs)).toBeNull();
+  expect(menu.escape(s, prefs)).toBe(false);
+  for (let i = 0; i < 3; i++) menu.move(true, s, prefs);
+  expect(menu.intensityKey("left", s, prefs)).toEqual({ kind: "corgi_intensity", value: 45 });
+  expect(menu.intensityKey("right", s, prefs)).toEqual({ kind: "corgi_intensity", value: 55 });
+  expect(menu.intensityKey("home", s, prefs)).toEqual({ kind: "corgi_intensity", value: 0 });
+  expect(menu.intensityKey("end", s, prefs)).toEqual({ kind: "corgi_intensity", value: 100 });
   prefs.corgi_intensity = 0;
-  expect(menu.intensityKey("left", prefs)).toEqual({ kind: "corgi_intensity", value: 0 });
+  expect(menu.intensityKey("left", s, prefs)).toEqual({ kind: "corgi_intensity", value: 0 });
   expect(text()).not.toContain("~ᐯ");
   expect(text()).toContain("ᶻ");
   expect(text()).toContain("Release notes");
@@ -1130,7 +1144,7 @@ test("the intensity slider previews a drag, clamps outside its track, and cancel
     const menu = Menu.open(),
       prefs = new Preferences(),
       s = status();
-    menu.item = "flourishes";
+    menu.item = "ui_style";
     menu.openOptions(s, prefs);
     const rendered = draw(menu, cols, rows, 0, s, prefs);
     const y = rendered.findIndex(row => row.includes("━"));
@@ -1295,10 +1309,10 @@ test("shortcuts grow the frame into onboarding's preset detail", () => {
   menu.openOptions(s, prefs);
   // The growth starts with the first frame after Enter.
   let text = draw(menu, 140, 36, 1000, s, prefs).join("\n");
-  expect(text).toContain("Visual flourishes");
+  expect(text).toContain("UI Style");
   expect(text).not.toContain("PREFIX");
   text = draw(menu, 140, 36, 1100, s, prefs).join("\n");
-  expect(text).not.toContain("Visual flourishes");
+  expect(text).not.toContain("UI Style");
   expect(text).not.toContain("PREFIX");
   text = draw(menu, 140, 36, 2000, s, prefs).join("\n");
   expect(text).toContain("Corgi setup › Keymap");
@@ -1316,7 +1330,7 @@ test("shortcuts grow the frame into onboarding's preset detail", () => {
   expect(menu.back()).toBe(true);
   text = draw(menu, 140, 36, 2200, s, prefs).join("\n");
   text = draw(menu, 140, 36, 3000, s, prefs).join("\n");
-  expect(text).toContain("Visual flourishes");
+  expect(text).toContain("UI Style");
   expect(text).not.toContain("PREFIX");
 });
 
@@ -1392,7 +1406,7 @@ test("each import source opens its sessions beside the list", async () => {
   expect(draw(menu, 100, 30, 0, s, prefs).join("\n")).toContain("Copying into Corgi");
   expect(menu.back()).toBe(true);
   expect(menu.focus).toBe("options");
-  expect(menu.escape()).toBe(true);
+  expect(menu.escape(s, prefs)).toBe(true);
   expect(menu.focus).toBe("options");
   progress.phase = "complete";
   menu.import_picker.last_poll = 0;
@@ -1674,7 +1688,7 @@ test("expanded settings and the popup render the same account rows and usage bar
 test("Report a bug opens an issue at once, filled in once its details are in, and copies them", () => {
   const s = status(),
     prefs = new Preferences(),
-    menu = Menu.open();
+    menu = Menu.open("/tmp/report-test/control.sock");
   menu.item = "report_bug";
   // Already under way, so drawing doesn't ask the real daemon.
   (menu as unknown as { gathering: boolean }).gathering = true;
@@ -1683,7 +1697,19 @@ test("Report a bug opens an issue at once, filled in once its details are in, an
   expect(gathering).toContain("Gathering bug report info…");
   expect(gathering).not.toContain("Copy details");
   const early = hits(menu, 100, 30, s, prefs).filter(hit => "option" in hit);
-  expect(early).toHaveLength(1);
+  expect(new Set(early.map(hit => hit.option))).toEqual(new Set([0, 2, 3]));
+  expect(gathering).toContain("/tmp/report-test/server.log");
+  expect(
+    menu.click(
+      early.find(hit => hit.option === 2)!,
+      s,
+      prefs,
+    ),
+  ).toEqual({
+    kind: "copy",
+    text: "/tmp/report-test/server.log",
+    copied: "log_path",
+  });
   expect(menu.click(early[0], s, prefs)).toEqual({ kind: "open", url: "https://github.com/tals/corgi/issues/new" });
   menu.report = {
     corgi: "1.2.3 (abc1234), linux-x64",
@@ -1754,6 +1780,191 @@ test("Report a bug opens an issue at once, filled in once its details are in, an
   const attach = draw(menu, 100, 30, 0, s, prefs).join("\n");
   expect(attach).toContain("Please attach /tmp/full_bug_report.txt,");
   expect(attach).toContain("Corgi runs on.");
+});
+test("the report log follows events, holds its place in history and returns to the report", async () => {
+  const menu = Menu.open(),
+    prefs = new Preferences(),
+    s = status(),
+    log = new SampleLog(),
+    logPath = "/remote/runtime/" + "workspace-".repeat(8) + "/server.log";
+  prefs.corgi_intensity = 0;
+  menu.item = "report_bug";
+  (menu as unknown as { gathering: boolean }).gathering = true;
+  menu.enter(s, prefs);
+  const conn = {
+    call: async (
+      op: string,
+      q: { before: number | null; limit: number; query: string; offset: number; activity_and_warnings: boolean },
+    ) => {
+      expect(op).toBe("log.list");
+      return {
+        ok: true,
+        path: logPath,
+        ...log.page(q.before, q.limit, q.query, q.offset, undefined, q.activity_and_warnings),
+      };
+    },
+  } as Pick<Connection, "call">;
+  const render = (now: number) => draw(menu, 60, 24, now, s, prefs).join("\n");
+  expect(render(0)).toContain("Loading events…");
+  await menu.poll(conn, 60, 24, 1);
+  const empty = render(1).split("\n"),
+    pathRow = empty.findIndex(row => row.includes("server.log")),
+    pathHit = menu.hit(60, 24, empty[pathRow].indexOf("server.log"), pathRow, s, prefs)!,
+    copyPath = { kind: "copy", text: logPath, copied: "log_path" } as const;
+  expect(empty.join("\n")).toContain("No events yet");
+  expect(empty[pathRow + 1]).toContain("▸ Event log");
+  expect(empty[pathRow]).toContain("…");
+  expect(menu.click(pathHit, s, prefs)).toEqual(copyPath);
+  expect(menu.enter(s, prefs)).toEqual(copyPath);
+  for (let i = 0; i < 20; i++)
+    if (i % 10 === 0)
+      log.add({ kind: "turn.finished", message: "finished a turn", fields: { outcome: "completed" } }, "transcript", {
+        kind: "conversation",
+        id: i + 7,
+        provider: "claude",
+        name: `Review ${i}`,
+      });
+    else log.pane(i, "opened");
+  await menu.poll(conn, 60, 24, 1100);
+  const preview = render(1100).split("\n"),
+    heading = preview.findIndex(row => row.includes("▸ Event log")),
+    dog = preview.findLastIndex(row => row.includes("ᴥ")),
+    last = dog - 2,
+    visible = last - heading,
+    count = `…${20 - visible} more`;
+  expect(heading).toBeGreaterThan(preview.findIndex(row => row.includes("Gathering bug report info")));
+  expect(visible).toBeGreaterThan(4);
+  expect(preview[heading]).toContain(count);
+  expect(preview[heading + 1]).toContain(`pane ${20 - visible}`);
+  expect(preview[last]).toMatch(/│ +\d\d:\d\d:\d\d +opened +pane 19/);
+  expect(preview[dog - 1]).not.toContain(count);
+  expect(dog).toBe(24 - 4);
+  draw(menu, 60, 40, 1100, s, prefs);
+  await menu.poll(conn, 60, 40, 1100);
+  const tall = draw(menu, 60, 40, 1100, s, prefs).join("\n");
+  expect(tall).toContain("Review 0");
+  expect(tall).toContain("pane 19");
+  expect(tall).not.toMatch(/…\d+ more/);
+  render(1100);
+  await menu.poll(conn, 60, 24, 1100);
+  expect(render(1100)).toBe(preview.join("\n"));
+  const hit = menu.hit(60, 24, preview[heading].indexOf(count), heading, s, prefs);
+  expect(hit).toEqual({ option: 3 });
+  menu.click(hit!, s, prefs);
+  expect(render(1100)).toContain("▾ Event log");
+  await menu.poll(conn, 60, 24, 1101);
+  const expanded = render(1101);
+  expect(expanded).toMatch(/│ +\d\d:\d\d:\d\d\.\d{3}Z +opened +pane 19[^\n]*\n[^\n]*│ +\d{4}-\d\d-\d\d +daemon/);
+  expect(expanded).toMatch(/opened +pane 18[\s\S]*opened +pane 19/);
+  expect(expanded).not.toContain(count);
+  expect(menu.key(9)).toBe(true);
+  expect(menu.enter(s, prefs)).toEqual(copyPath);
+  expect(menu.sequence("\x1b[Z")).toBe(true);
+  menu.sequence("\x1b[5~");
+  await menu.poll(conn, 60, 24, 1200);
+  const older = render(1200);
+  expect(older).not.toContain("pane 19");
+  log.pane(20, "closed");
+  await menu.poll(conn, 60, 24, 2300);
+  expect(render(2300)).toBe(older);
+  menu.sequence("\x1b[F");
+  await menu.poll(conn, 60, 24, 2400);
+  expect(render(2400)).toMatch(/closed +pane 20/);
+  expect(render(2400)).toContain("/ search");
+  menu.sequence("\x1b[5~");
+  await menu.poll(conn, 60, 24, 2401);
+  const beforeSearch = render(2401);
+  menu.key(47);
+  for (const byte of Buffer.from("review CLAUDE")) menu.key(byte);
+  await menu.poll(conn, 60, 24, 2401);
+  const filtered = render(2401);
+  expect(filtered).toContain("2 of 21");
+  const filteredPath = filtered.split("\n").findIndex(row => row.includes("server.log"));
+  expect(
+    menu.click(
+      menu.hit(60, 24, filtered.split("\n")[filteredPath].indexOf("server.log"), filteredPath, s, prefs)!,
+      s,
+      prefs,
+    ),
+  ).toEqual(copyPath);
+  expect(render(2401)).toBe(filtered);
+  expect(menu.key(9)).toBe(true);
+  expect(menu.enter(s, prefs)).toEqual(copyPath);
+  expect(menu.key(9)).toBe(true);
+  expect(render(2401)).toContain("2 of 21");
+  expect(filtered).toMatch(/finished a turn +\* +Review 0/);
+  expect(filtered).toMatch(/finished a turn +\* +Review 10/);
+  expect(filtered).not.toContain("conversation 7");
+  const marks: string[] = [];
+  menu.marks = provider => {
+    marks.push(provider);
+    return true;
+  };
+  const wide = draw(menu, 130, 30, 2401, s, prefs).join("\n");
+  expect(wide).toMatch(/│ +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}Z +finished a turn +transcript +Review 10/);
+  expect(wide).not.toContain("claude conversation");
+  expect(marks).toEqual(["claude", "claude"]);
+  menu.marks = null;
+  expect(filtered).not.toContain("pane 20");
+  menu.key(13);
+  expect(menu.inputField()).toBeNull();
+  menu.key(47);
+  for (const byte of Buffer.from("\nmissing")) menu.paste(byte);
+  await menu.poll(conn, 60, 24, 2402);
+  expect(render(2402)).toContain("No matches.");
+  expect(menu.inputField()?.raw()).toBe("review CLAUDE missing");
+  expect(menu.escape(s, prefs)).toBe(true);
+  await menu.poll(conn, 60, 24, 2403);
+  expect(render(2403)).toBe(beforeSearch);
+  expect(menu.escape(s, prefs)).toBe(true);
+  expect(render(2401)).toContain("Open an Issue on GitHub");
+  expect(menu.cursor).toBe(3);
+  expect(render(2410)).toContain("▸ Event log");
+  menu.key(47);
+  for (const byte of Buffer.from("Review")) menu.key(byte);
+  render(2411);
+  await menu.poll(conn, 60, 24, 2411);
+  expect(render(2411)).toContain("2 of 21");
+  menu.escape(s, prefs);
+  menu.escape(s, prefs);
+  log.add({ kind: "message.received", message: "received a user message" }, "hook", {
+    kind: "conversation",
+    id: 22,
+    provider: "claude",
+    name: "Investigate a very long conversation title",
+  });
+  render(3500);
+  await menu.poll(conn, 60, 24, 3500);
+  const latest = render(3500).split("\n"),
+    received = latest.find(row => row.includes("received a user message"))!,
+    opened = latest.find(row => row.includes("pane 19"))!;
+  expect(received).toMatch(/│ +\d\d:\d\d:\d\d +received a user message +\* +Invest[^\n]*…/);
+  expect(received.indexOf("*")).toBe(opened.indexOf("pane 19"));
+  menu.full_path = "/some/very/long/path/for/a/full/diagnostic/report.txt";
+  const tiny = draw(menu, 44, 12, 3500, s, prefs),
+    top = tiny.findIndex(row => row.includes("▸ Event log"));
+  expect(tiny[top + 1]).toMatch(/│ +\d\d:\d\d:\d\d +received[^…]*… +\* +Inv[^…]*…/);
+  expect(tiny[top]).toContain("…21 more");
+  expect(tiny[top + 3]).toContain("ᴥ");
+  menu.enter(s, prefs);
+  expect(draw(menu, 44, 12, 3501, s, prefs).join("\n")).toContain("▾ Event log");
+  const diagnostic = { at: Date.now(), kind: "diagnostic", subject: null, scope: "summary", source: "daemon" } as const;
+  log.append({ ...diagnostic, level: "warn", message: "usage read failed" });
+  log.append({ ...diagnostic, level: "info", message: "summary requested" });
+  await menu.poll(conn, 60, 24, 4600);
+  expect(render(4600)).toMatch(/usage read failed +summary/);
+  expect(render(4600)).not.toContain("summary requested");
+  menu.key(47);
+  for (const byte of Buffer.from("summary info")) menu.key(byte);
+  await menu.poll(conn, 60, 24, 4601);
+  expect(render(4601)).toMatch(/summary requested +summary/);
+  expect(render(4601)).not.toContain("usage read failed");
+  log.append({ ...diagnostic, level: "info", message: "requested a new conversation summary" });
+  await menu.poll(conn, 130, 30, 5700);
+  expect(draw(menu, 130, 30, 5700, s, prefs).join("\n")).toMatch(/requested a new conversation summary +info +summary/);
+  menu.noteCopied("log_path", 5700);
+  expect(render(5701)).toContain("✓ Copied");
+  expect(render(7200)).toContain("server.log");
 });
 test("a setup choice or provider the viewer doesn't know reads as auto and none", () => {
   expect([status({ choice: "future", provider: "future" }).choice, status({ provider: "future" }).provider]).toEqual([

@@ -12,6 +12,7 @@ import { Probe } from "./terminal_info";
 import { Host } from "./host";
 import * as protocol from "./protocol";
 import * as machine_path from "./machine_path";
+import * as machine_update from "./machine_update";
 import { Controller } from "./controller";
 import * as worktrees from "./fixtures/worktrees";
 import { transport } from "./fixtures/transport";
@@ -321,7 +322,7 @@ test("failed and retried builds leave a compatible connection online", async () 
   }
 });
 
-test("a paused update cannot replace the path and a completed update retries an incompatible daemon", async () => {
+test("a completed update retries an incompatible daemon", async () => {
   const daemon = await flakyDaemon();
   const obsolete = (): machine_path.Path => ({
     ...machine_path.local(daemon.path)(false, false),
@@ -347,22 +348,15 @@ test("a paused update cannot replace the path and a completed update retries an 
   try {
     endpoint.pump(false);
     await until(() => endpoint.status === "incompatible");
-    endpoint.pause();
-    expect(jobs[0].signal.aborted).toBe(true);
-    endpoint.retry();
-    endpoint.pump(false);
-    await until(() => endpoint.status === "incompatible");
-    jobs[1].progress("Uploading delta");
-    jobs[0].progress("Stale progress");
-    jobs[0].finish(obsolete);
+    jobs[0].progress("Uploading delta");
     await Bun.sleep(0);
     expect(endpoint.status).toBe("incompatible");
     expect(endpoint.updateMessage).toBe("Uploading delta");
-    jobs[1].finish(machine_path.local(daemon.path));
+    jobs[0].finish(machine_path.local(daemon.path));
     await until(() => endpoint.status === "connecting");
     endpoint.pump(false);
     await until(() => endpoint.status === "online");
-    expect(jobs).toHaveLength(2);
+    expect(jobs).toHaveLength(1);
   } finally {
     await endpoint.close();
     await daemon.close();
@@ -372,6 +366,8 @@ test("a paused update cannot replace the path and a completed update retries an 
 test("an update the machine didn't need leaves an incompatible daemon to the user", async () => {
   const daemon = await flakyDaemon();
   const finished = Promise.withResolvers<null>();
+  let opens = 0,
+    updates = 0;
   const endpoint = new Endpoint(
     "work",
     true,
@@ -379,21 +375,117 @@ test("an update the machine didn't need leaves an incompatible daemon to the use
     () => ({
       ...machine_path.local(daemon.path)(false, false),
       async open() {
+        opens++;
         throw Error("IncompatibleRemoteCorgi");
       },
       diagnose: () => ({ issue: "error", detail: "" }),
     }),
     new Probe(),
     new Host(),
-    () => finished.promise,
+    () => (updates++, finished.promise),
   );
   try {
     endpoint.pump(false);
     await until(() => endpoint.status === "incompatible");
+    const connect = opens;
     finished.resolve(null);
     await until(() => !endpoint.updateMessage);
+    // It reads the daemon's hello once more, and doesn't update again.
+    await until(() => (endpoint.pump(false), opens === 2 * connect && endpoint.status === "incompatible"));
+    await Bun.sleep(20);
+    endpoint.pump(false);
     expect(endpoint.updateError).toBe("");
     expect(endpoint.status).toBe("incompatible");
+    expect([opens, updates]).toEqual([2 * connect, 1]);
+  } finally {
+    await endpoint.close();
+    await daemon.close();
+  }
+});
+
+test("a machine another window moved to this release meanwhile comes online", async () => {
+  const daemon = await flakyDaemon();
+  let moved = false;
+  // It ran a release this viewer can't talk to until the other window's move.
+  const path: machine_path.Factory = (fresh, race, start) => {
+    const real = machine_path.local(daemon.path)(fresh, race, start);
+    if (moved) return real;
+    return {
+      ...real,
+      async open(...args) {
+        const opened = await real.open(...args);
+        return { ...opened, hello: { ...opened.hello, protocol: opened.hello.protocol + 1 } };
+      },
+    };
+  };
+  const finished = Promise.withResolvers<machine_path.Factory | null>();
+  const endpoint = new Endpoint(
+    "work",
+    true,
+    ["work"],
+    path,
+    new Probe(),
+    new Host(),
+    () => finished.promise,
+    () => true,
+  );
+  try {
+    endpoint.pump(false);
+    await until(() => endpoint.status === "incompatible");
+    // Its link held keys through the reload that took the machine away.
+    enqueue(endpoint, Uint8Array.of(97));
+    Reflect.get(endpoint, "holdHandoffInput").call(endpoint);
+    moved = true;
+    // This window's update waited out the other's and found nothing to do.
+    finished.resolve(null);
+    await until(() => (endpoint.pump(false), endpoint.status === "online"));
+    expect(endpoint.updateError).toBe("");
+    // The keys go on once, as typed.
+    expect(Reflect.get(endpoint, "handoff")).toBeNull();
+    expect(queued(endpoint)).toEqual([97]);
+  } finally {
+    await endpoint.close();
+    await daemon.close();
+  }
+});
+
+test("a failed update looks again at an incompatible machine", async () => {
+  const daemon = await flakyDaemon();
+  let moved = false;
+  const path: machine_path.Factory = (fresh, race, start) => {
+    const real = machine_path.local(daemon.path)(fresh, race, start);
+    if (moved) return real;
+    return {
+      ...real,
+      async open(...args) {
+        const opened = await real.open(...args);
+        return { ...opened, hello: { ...opened.hello, protocol: opened.hello.protocol + 1 } };
+      },
+    };
+  };
+  const finished = Promise.withResolvers<machine_path.Factory | null>();
+  const endpoint = new Endpoint(
+    "work",
+    true,
+    ["work"],
+    path,
+    new Probe(),
+    new Host(),
+    () => finished.promise,
+    () => true,
+  );
+  try {
+    endpoint.pump(false);
+    await until(() => endpoint.status === "incompatible");
+    enqueue(endpoint, Uint8Array.of(97));
+    Reflect.get(endpoint, "holdHandoffInput").call(endpoint);
+    // Another viewer of this release moved it first, and this one's install lost.
+    moved = true;
+    finished.reject(new machine_update.Failure("InstallationChanged"));
+    await until(() => (endpoint.pump(false), endpoint.status === "online"));
+    expect(endpoint.updateError).toBe("");
+    expect(Reflect.get(endpoint, "handoff")).toBeNull();
+    expect(queued(endpoint)).toEqual([97]);
   } finally {
     await endpoint.close();
     await daemon.close();
@@ -418,7 +510,7 @@ test("a machine another viewer moved away says whose release it runs, and Ctrl+R
       },
     };
   };
-  const jobs: { finish: (factory: machine_path.Factory | null) => void }[] = [];
+  const jobs: { finish: (factory: machine_path.Factory | null) => void; fail: (error: Error) => void }[] = [];
   const endpoint = new Endpoint(
     "work",
     true,
@@ -426,7 +518,7 @@ test("a machine another viewer moved away says whose release it runs, and Ctrl+R
     path,
     new Probe(),
     new Host(),
-    () => new Promise(finish => jobs.push({ finish })),
+    () => new Promise((finish, fail) => jobs.push({ finish, fail })),
     () => false,
   );
   try {
@@ -435,17 +527,27 @@ test("a machine another viewer moved away says whose release it runs, and Ctrl+R
     // This viewer's own start found nothing to do; the other viewer moved it since.
     jobs[0].finish(null);
     await until(() => !endpoint.updateMessage);
+    await until(() => (endpoint.pump(false), endpoint.status === "incompatible"));
     expect(endpoint.description()).toBe("Moved to Corgi 1.4.0 by desk · Ctrl+R takes it back");
+    // A move of this viewer's that lost to the other one's says the same.
     endpoint.retry();
     endpoint.pump(false);
     await until(() => jobs.length === 2);
+    jobs[1].fail(new machine_update.Failure("InstallationChanged"));
+    await until(() => !!endpoint.updateError);
+    await until(() => (endpoint.pump(false), endpoint.status === "incompatible"));
+    expect(endpoint.description()).toBe("Moved to Corgi 1.4.0 by desk · Ctrl+R takes it back");
+    expect(endpoint.updateLog).toBe("InstallationChanged");
+    endpoint.retry();
+    endpoint.pump(false);
+    await until(() => jobs.length === 3);
     moved = false;
-    jobs[1].finish(path);
+    jobs[2].finish(path);
     await until(() => endpoint.status === "connecting");
     endpoint.pump(false);
     await until(() => endpoint.status === "online");
     expect(endpoint.movedBy).toBe("");
-    expect(jobs).toHaveLength(2);
+    expect(jobs).toHaveLength(3);
   } finally {
     await endpoint.close();
     await daemon.close();
@@ -567,30 +669,6 @@ test("a command whose reply a dropped connection lost is sent again with its num
     const commands = daemon.seen.filter(r => r.op === "session.command");
     expect(commands.map(r => r.seq)).toEqual([1, 1]);
     expect(daemon.seen.map(r => r.op)).toContain("link.resume");
-  } finally {
-    await daemon.close();
-  }
-});
-
-test("a retry after a pause opens a fresh link, so the numbers it dropped leave no gap", async () => {
-  const daemon = await flakyDaemon();
-  const command = { command: { "pane.close": { target: 1 } } } as const;
-  try {
-    await daemon.connect();
-    const dropped = daemon.endpoint.machine.connection.request("session.command", command).then(
-      () => "answered",
-      (error: Error) => error.message,
-    );
-    // Its number is taken, it's never answered, and pausing drops it.
-    await until(() => daemon.seen.some(r => r.op === "session.command"));
-    daemon.endpoint.pause();
-    expect(await dropped).toBe("ReplyLost");
-    daemon.endpoint.retry();
-    await daemon.connect();
-    expect(await daemon.endpoint.machine.connection.request("session.command", command)).toMatchObject({ ok: true });
-    const after = daemon.seen.slice(daemon.seen.findIndex(r => r.op === "session.command") + 1);
-    expect(after.map(r => r.op)).not.toContain("link.resume");
-    expect(after.filter(r => r.op === "session.command").map(r => r.seq)).toEqual([1]);
   } finally {
     await daemon.close();
   }
@@ -798,12 +876,6 @@ test("retry replaces a hung step and its late completion cannot clear the replac
     completions[0](true);
     await abandoned;
     expect(Reflect.get(endpoint, "task")).toBe(replacement);
-    endpoint.pause();
-    completions[1](true);
-    await replacement;
-    expect(endpoint.status).toBe("paused");
-    endpoint.pump(true);
-    expect(step).toHaveBeenCalledTimes(2);
   } finally {
     for (const done of completions) done(false);
     await endpoint.close();
@@ -899,8 +971,6 @@ test("cached identity does not describe the first connection as a reconnect", as
     expect(endpoint.headerStatus(5000)).toEqual({ label: "retry in", seconds: 3, color: "hot" });
     expect(endpoint.headerStatus(6000)?.seconds).toBe(2);
     expect(endpoint.headerStatus(9000)?.seconds).toBe(0);
-    endpoint.status = "paused";
-    expect(endpoint.headerStatus(5000)).toEqual({ label: "paused", seconds: null, color: "muted" });
     endpoint.status = "online";
     expect(endpoint.headerStatus(5000)).toBeNull();
   } finally {
@@ -970,7 +1040,7 @@ function hungReconnect() {
   };
 }
 
-test("a primary timeout preserves the spare handshake, while pause cancels it", async () => {
+test("a primary timeout preserves the spare handshake, while a retry cancels it", async () => {
   const endpoint = sshEndpoint(recoveryProfile, new Probe(), new Host());
   const close = { calls: 0 };
   const probe = { close: () => close.calls++ };
@@ -984,7 +1054,7 @@ test("a primary timeout preserves the spare handshake, while pause cancels it", 
     expect(close.calls).toBe(0);
     expect(Reflect.get(endpoint, "probe_path")).toBe(probe);
     expect(Reflect.get(endpoint, "racing")).toBe(true);
-    endpoint.pause();
+    endpoint.retry();
     expect(close.calls).toBe(1);
     expect(Reflect.get(endpoint, "racing")).toBe(false);
   } finally {
@@ -1358,19 +1428,17 @@ test("queue overflow closes a paste whose start already reached the child", asyn
   }
 });
 
-test("keys held through a reload still go after a retry or a pause", async () => {
-  for (const action of ["retry", "pause"] as const) {
-    const endpoint = localEndpoint("/tmp/corgi-handoff-input/control.sock", new Probe(), new Host());
-    try {
-      enqueue(endpoint, Uint8Array.of(97));
-      Reflect.get(endpoint, "holdHandoffInput").call(endpoint);
-      enqueue(endpoint, Uint8Array.of(98));
-      endpoint[action]();
-      expect(Reflect.get(endpoint, "handoff")).toBeNull();
-      expect(queued(endpoint)).toEqual([97, 98]);
-    } finally {
-      await endpoint.close();
-    }
+test("keys held through a reload still go after a retry", async () => {
+  const endpoint = localEndpoint("/tmp/corgi-handoff-input/control.sock", new Probe(), new Host());
+  try {
+    enqueue(endpoint, Uint8Array.of(97));
+    Reflect.get(endpoint, "holdHandoffInput").call(endpoint);
+    enqueue(endpoint, Uint8Array.of(98));
+    endpoint.retry();
+    expect(Reflect.get(endpoint, "handoff")).toBeNull();
+    expect(queued(endpoint)).toEqual([97, 98]);
+  } finally {
+    await endpoint.close();
   }
 });
 

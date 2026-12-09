@@ -5,11 +5,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { Browser, Dialog, Reader, here, label, remote, size, type Place } from "./new_workspace";
 import type { Found, Op } from "./folders";
 import { Machine } from "./machine";
+import * as machineAdd from "./machine_add";
 import type { Transport } from "./mirror";
 import { printable, View as NameView } from "./name_dialog";
 import { Writer, displayWidth } from "./text";
 import * as i18n from "./i18n";
 import { Terminal } from "./pane/terminal";
+import * as hostImages from "./host_images";
 import { bgRgb, colors, fgRgb, mix } from "./palette";
 
 const c = (s: string) => s.charCodeAt(0);
@@ -17,6 +19,7 @@ const tree: Record<string, string[]> = {
   "/": ["home", "tmp"],
   "/home": ["me"],
   "/home/me": [".config", "code", "Documents", "docs"],
+  "/home/me/.config": ["git"],
   "/home/me/code": ["corgi", "other"],
   "/home/me/code/corgi": [],
 };
@@ -127,7 +130,7 @@ test("moving through the list writes each folder into the field, and back to wha
   expect(b.field.raw()).toBe("~/d");
 });
 
-test("right opens the highlighted folder and left goes up, each picking the first folder there", async () => {
+test("right opens the highlighted folder with nothing picked, and left goes up to the folder it left", async () => {
   const b = await browse();
   const press = async (seq: string) => {
     b.sequence(seq);
@@ -139,12 +142,12 @@ test("right opens the highlighted folder and left goes up, each picking the firs
   expect(b.highlight).toBe(0);
   expect(b.field.raw()).toBe("/home/me");
   await press("\x1b[C");
-  expect(b.field.raw()).toBe("~/code");
+  expect([b.highlight, b.field.raw()]).toEqual([null, "~/"]);
+  for (let i = 0; i < 3; i++) await press("\x1b[B");
   await press("\x1b[C");
-  expect(b.entries).toEqual(["corgi", "other"]);
-  expect(b.field.raw()).toBe("~/code/corgi");
+  expect([b.highlight, b.field.raw()]).toEqual([null, "~/docs/"]);
   await press("\x1b[D");
-  expect(b.field.raw()).toBe("~/code");
+  expect([b.highlight, b.field.raw()]).toEqual([2, "~/docs"]);
   await press("\x1b[D");
   await press("\x1b[D");
   expect(b.field.raw()).toBe("/home");
@@ -154,15 +157,33 @@ test("right opens the highlighted folder and left goes up, each picking the firs
   // Right at the end of a name opens the first folder it starts.
   b.key(c("h"));
   await press("\x1b[C");
-  expect(b.field.raw()).toBe("/home/me");
+  expect(b.field.raw()).toBe("/home/");
   // Inside the text, left and right move the cursor.
   b.key(127);
   await press("\x1b[D");
   await press("\x1b[D");
-  expect(b.field.raw()).toBe("/home/m");
-  expect(b.field.cursor).toBe(5);
+  expect(b.field.raw()).toBe("/home");
+  expect(b.field.cursor).toBe(3);
   await press("\x1b[C");
-  expect(b.field.cursor).toBe(6);
+  expect(b.field.cursor).toBe(4);
+});
+
+test("← from a dot folder picks it among the folders above, and → goes back in", async () => {
+  const b = await browse("/home/me/.config");
+  const press = async (seq: string) => {
+    b.sequence(seq);
+    await settle();
+  };
+  await press("\x1b[D");
+  expect(b.entries).toEqual([".config", "code", "Documents", "docs"]);
+  expect([b.highlight, b.field.raw()]).toEqual([0, "~/.config"]);
+  await press("\x1b[C");
+  expect([b.entries, b.field.raw()]).toEqual([["git"], "~/.config/"]);
+  // Elsewhere, dot folders hide again until a dot is typed.
+  await press("\x1b[D");
+  await press("\x1b[D");
+  await press("\x1b[C");
+  expect(b.entries).not.toContain(".config");
 });
 
 test("opening a folder writes it plainly", async () => {
@@ -172,7 +193,7 @@ test("opening a folder writes it plainly", async () => {
   expect(b.field.raw()).toBe("~/code/../code");
   b.open();
   await settle();
-  expect(b.field.raw()).toBe("~/code/corgi");
+  expect(b.field.raw()).toBe("~/code/");
 });
 
 test("the field resolves home, relative names and dot-dots", async () => {
@@ -206,7 +227,6 @@ test("clicking an entry highlights it, and clicking it again opens it", async ()
   b.click({ tag: "entry", index: 0 }, 0);
   expect(b.focused).toBe(true);
   expect(b.field.raw()).toBe("~/code/corgi");
-  // An empty folder has nothing to pick.
   b.click({ tag: "entry", index: 0 }, 0);
   await settle();
   expect(b.field.raw()).toBe("~/code/corgi/");
@@ -535,19 +555,16 @@ test("~/.. typed before a remote machine's home is known still goes above it", a
   expect(asked).toContain("folder.open ~/../shared");
 });
 
-test("→ pressed before a remote folder is read goes on into its first folder, as on this disk", async () => {
-  const { flush, reader } = remoteMachine({ home: "/home/me" });
-  const b = Browser.init("/home/me", reader());
-  const local = await browse("/home/me");
-  await flush();
-  for (const each of [b, local]) {
-    each.move(1);
-    each.sequence("\x1b[C");
-    each.sequence("\x1b[C");
+test("← before the folder above is read picks the one it left once it is, and → meanwhile goes back in", async () => {
+  for (const back of [false, true]) {
+    const { flush, reader } = remoteMachine({ home: "/home/me" });
+    const b = Browser.init("/home/me/code/other", reader());
+    b.sequence("\x1b[D");
+    expect(b.reading).toBe(true);
+    if (back) b.sequence("\x1b[C");
+    await flush();
+    expect([b.highlight, b.field.raw()]).toEqual(back ? [null, "~/code/other/"] : [1, "~/code/other"]);
   }
-  await flush();
-  expect(b.field.raw()).toBe("~/code/corgi/");
-  expect(local.field.raw()).toBe("~/code/corgi/");
 });
 
 test("a remote machine's dialog can start at its home before knowing where that is", async () => {
@@ -707,4 +724,462 @@ test("something else where the field names a folder is shown, with its size and 
 
 test("sizes read in bytes, then KB or MB", () => {
   expect([0, 980, 1229, 34 * 1048576].map(size)).toEqual(["0 B", "980 B", "1.2 KB", "34 MB"]);
+});
+
+/** This computer and two remote machines, `devbox` online and `gpu-box`
+ * connecting, whose folders `places` reads. */
+function machines() {
+  const transport = { request: async () => ({}) } as unknown as Transport;
+  const presence =
+    (online: boolean, quality: 0 | 1 | 2 | 3 | 4 | null = null) =>
+    () => ({
+      online,
+      link_quality: quality,
+      connecting: !online,
+      stopped: false,
+      connection_status: online ? null : { label: "connecting", seconds: 3, color: "warm" as const },
+      description: "",
+      cached: [],
+      seen: true,
+      stale: false,
+    });
+  const local = new Machine(transport, "studio"),
+    devbox = new Machine(transport, "devbox", true),
+    gpu = new Machine(transport, "gpu-box", true);
+  devbox.presence = presence(true, 4);
+  gpu.presence = presence(false);
+  const devboxTree: Record<string, string[]> = { "/home/me": ["code"], "/home/me/code": ["infra", "llm-evals"] };
+  const link = { up: false };
+  /** gpu-box's daemon answers once `link` is up. */
+  const places = (machine: Machine): Place => {
+    if (machine === local) return computer();
+    const tree = machine === devbox ? devboxTree : { "/home/me": ["code"], "/home/me/code": ["training"] };
+    return {
+      home: "/home/me",
+      ask: async (op, path) => {
+        if (machine === gpu && !link.up) throw Error("StaleConnection");
+        return op === "folder.list"
+          ? { folders: tree[path] ?? null, home: "/home/me" }
+          : { deepest: { path, found: folder } };
+      },
+      lost: () => true,
+    };
+  };
+  /** Each machine first browses its code folder. */
+  const start = () => "/home/me/code";
+  const dialog = async (moving: { workspace: number; name: string } | null = null, all = [local, devbox, gpu]) => {
+    const d = new Dialog(await browse("/home/me/code"), moving, { machine: local, machines: all, start });
+    d.places = places;
+    d.fit(100, 30);
+    return d;
+  };
+  return { local, devbox, gpu, link, places, dialog };
+}
+/** The dialog's rows as text, as a 100×30 terminal shows them. */
+function screen(d: Dialog): string {
+  const terminal = new Terminal(100, 30);
+  try {
+    terminal.feed(draw(d));
+    return terminal.text();
+  } finally {
+    terminal.destroy();
+  }
+}
+const labels = (d: Dialog) =>
+  d
+    .view(100, 30)!
+    .buttons()
+    .map(b => b.label);
+
+test("with other machines, the title names the one the workspace goes on, and ^O lists them", async () => {
+  const { local, devbox, dialog } = machines();
+  const d = await dialog();
+  expect(screen(d)).toContain("New workspace on studio ▾");
+  expect(labels(d)).toEqual(["create", "out / in", "machine", "cancel"]);
+  d.key(15);
+  expect([d.choosing, d.highlight]).toEqual([true, 0]);
+  expect(labels(d)).toEqual(["choose", "machine", "close"]);
+  const open = screen(d);
+  for (const text of [/✓ studio +this machine/, /devbox +▂▄▆█/, /gpu-box +connecting 3s/]) expect(open).toMatch(text);
+  // On a host that shows pictures, the bars are the sidebar's, by the list's right edge.
+  d.pictures = new hostImages.Store().frame({ width: 10, height: 20 });
+  const shown = screen(d).split("\n"),
+    row = shown.findIndex(line => line.includes("devbox"));
+  expect(shown[row]).not.toContain("▂▄▆█");
+  expect(d.pictures.placements()).toMatchObject([
+    { row, col: shown[row].indexOf("│", shown[row].indexOf("devbox")) - 4 },
+  ]);
+  d.pictures = null;
+  // The list has the keys, and the cursor sits in its field: typing searches it, not the name.
+  expect(draw(d)).toEndWith("\x1b[7;26H\x1b[?25h");
+  d.key(c("x"));
+  expect([d.name(), d.list.query, d.highlight]).toEqual(["code", "x", 0]);
+  // Leaving the search keeps the machine it found.
+  d.key(27);
+  expect([d.choosing, d.highlight]).toEqual([true, 1]);
+  expect(d.key(13)).toBe("none");
+  expect([d.choosing, d.machine]).toEqual([false, devbox]);
+  // Its own folders are browsed there, and the name follows them.
+  await settle();
+  expect([d.browser.field.raw(), d.browser.entries, d.name()]).toEqual(["~/code/", ["infra", "llm-evals"], "code"]);
+  expect(screen(d)).toContain("New workspace on devbox ▾");
+  expect(d.key(13)).toBe("save");
+  // Esc closes the list, not the dialog.
+  d.key(15);
+  expect(d.key(27)).toBe("none");
+  expect([d.choosing, d.machine]).toEqual([false, devbox]);
+  d.key(15);
+  d.sequence("\x1b[A");
+  d.key(13);
+  expect(d.machine).toBe(local);
+});
+
+test("a machine still connecting is chosen, and its folders show and ↵ creates once it's online", async () => {
+  const { gpu, link, dialog } = machines();
+  const d = await dialog();
+  d.key(15);
+  d.sequence("\x1b[B");
+  d.sequence("\x1b[B");
+  expect(d.highlight).toBe(2);
+  d.key(13);
+  await settle();
+  expect([d.machine, d.ready(), d.browser.reading]).toEqual([gpu, false, true]);
+  expect(draw(d)).toContain("Connecting to gpu-box…");
+  expect(d.key(13)).toBe("none");
+  const v = d.view(100, 30)!;
+  expect(d.press(v, v.buttons()[0].x, v.buttons_y, 0)).toBe("none");
+  // Looking again before it's online asks nothing new.
+  d.catchUp();
+  await settle();
+  expect(d.browser.reading).toBe(true);
+  link.up = true;
+  const connecting = gpu.presence();
+  gpu.presence = () => ({ ...connecting, online: true, connecting: false, connection_status: null });
+  d.catchUp();
+  await settle();
+  expect([d.browser.reading, d.browser.entries]).toEqual([false, ["training"]]);
+  expect(screen(d)).toContain("training");
+  expect(d.key(13)).toBe("save");
+});
+
+test("the machine's name opens its list on every click; a machine chooses it, and a press elsewhere closes it", async () => {
+  const { devbox, dialog } = machines();
+  const d = await dialog();
+  const v = d.view(100, 30)!;
+  const chip = v.chip!;
+  expect(v.at(chip.x, chip.y)).toEqual({ tag: "machine" });
+  expect(v.points(chip.x + chip.width - 1, chip.y)).toBe(true);
+  expect(d.hover(v, chip.x, chip.y)).toBe(true);
+  expect(d.hover(v, chip.x + 1, chip.y)).toBe(false);
+  expect(d.hovering).toBe(true);
+  expect(d.press(v, chip.x, chip.y, 0)).toBe("none");
+  expect(d.choosing).toBe(true);
+  // Again, it stays open.
+  d.press(v, chip.x, chip.y, 0);
+  expect(d.choosing).toBe(true);
+  // Under the field.
+  const list = v.machineList()!;
+  expect(d.hover(v, list.box.x + 2, list.box.y + 4)).toBe(true);
+  expect(d.highlight).toBe(2);
+  expect(v.points(list.box.x + 2, list.box.y + 3)).toBe(true);
+  expect(v.points(list.box.x + 2, list.box.y + 1)).toBe(false);
+  d.press(v, list.box.x + 2, list.box.y + 1, 0);
+  expect(d.choosing).toBe(true);
+  d.press(v, list.box.x + 2, list.box.y + 3, 0);
+  expect([d.choosing, d.machine]).toEqual([false, devbox]);
+  // Off the list, a press closes it, and doesn't cancel the dialog.
+  d.press(v, chip.x, chip.y, 0);
+  expect(d.press(v, v.x - 1, v.y, 0)).toBe("none");
+  expect([d.choosing, d.machine]).toEqual([false, devbox]);
+  // ^O's key opens it too, and so does its cap after the name.
+  d.press(v, v.buttons()[2].x, v.buttons_y, 0);
+  expect(d.choosing).toBe(true);
+  d.key(27);
+  expect(screen(d)).toMatch(/New workspace on devbox ▾ +\^O/);
+  const key = d.view(100, 30)!.chip!.key!;
+  expect(d.press(v, key + 1, chip.y, 0)).toBe("none");
+  expect(d.choosing).toBe(true);
+});
+
+test("each machine keeps its own folder field, as left, while the dialog is open", async () => {
+  const { local, dialog } = machines();
+  const d = await dialog();
+  const choose = (index: number) => {
+    d.openMachines();
+    d.highlight = index;
+    d.key(13);
+  };
+  const type = (text: string) => {
+    for (const ch of text) d.key(c(ch));
+  };
+  d.key(9);
+  type("corgi");
+  expect([d.browser.field.raw(), d.name()]).toEqual(["~/code/corgi", "corgi"]);
+  choose(1);
+  await settle();
+  // devbox starts at its own folder, not the one typed on studio.
+  expect([d.browser.field.raw(), d.browser.entries, d.name(), d.browser.focused]).toEqual([
+    "~/code/",
+    ["infra", "llm-evals"],
+    "code",
+    true,
+  ]);
+  type("infra");
+  choose(0);
+  expect([d.machine, d.browser.field.raw(), d.name()]).toEqual([local, "~/code/corgi", "corgi"]);
+  choose(1);
+  expect([d.browser.field.raw(), d.name()]).toEqual(["~/code/infra", "infra"]);
+});
+
+test("under a divider, the list offers the SSH config's other hosts; one added is chosen while the list is open", async () => {
+  const { local, devbox, gpu, places } = machines();
+  const all = [local, devbox, gpu];
+  const runs: { host: string; finish: () => void }[] = [];
+  const adds = new machineAdd.Adds({
+    hosts: () => ["devbox", "pi", "lab"],
+    saved: () => [],
+    add: async host => {
+      await new Promise<void>(resolve => runs.push({ host, finish: resolve }));
+      return { name: host, target: host, executable: "/corgi", socket: "/socket", home: "/home/me" };
+    },
+  });
+  const d = new Dialog(await browse("/home/me/code"), null, {
+    machine: local,
+    machines: all,
+    adds,
+    start: () => "/home/me",
+  });
+  d.places = places;
+  d.fit(100, 30);
+  d.key(15);
+  const open = screen(d);
+  expect(open).toMatch(/│ +Search or type a host +│/);
+  expect(open).toMatch(/gpu-box +connecting 3s/);
+  expect(open).toMatch(/├─+┤/);
+  expect(open).toMatch(/│ +pi +│/);
+  expect(open).toMatch(/│ +lab +│/);
+  expect(open).not.toMatch(/│ +devbox +│/);
+  // Down from the last machine steps over the divider.
+  d.highlight = 2;
+  d.sequence("\x1b[B");
+  expect(d.highlight).toBe(4);
+  expect(screen(d)).toMatch(/pi +add/);
+  d.sequence("\x1b[A");
+  expect(d.highlight).toBe(2);
+  // The divider is no row: hovering it keeps the highlight, and it doesn't point.
+  const v = d.view(100, 30)!,
+    list = v.machineList()!,
+    rule = list.box.y + 2 + 3;
+  expect(d.hover(v, list.box.x + 2, rule)).toBe(false);
+  expect(v.points(list.box.x + 2, rule)).toBe(false);
+  // ↵ on a host adds it, and the list stays open with its progress.
+  d.sequence("\x1b[B");
+  expect(d.key(13)).toBe("none");
+  expect([d.choosing, d.machine, runs.map(r => r.host)]).toEqual([true, local, ["pi"]]);
+  expect(screen(d)).toMatch(/pi +Checking…/);
+  // Once it's a machine, it's the one the workspace goes on.
+  const pi = new Machine(devbox.connection, "pi", true);
+  pi.presence = devbox.presence;
+  adds.added = () => all.push(pi);
+  runs[0].finish();
+  await settle();
+  d.catchUp();
+  await settle();
+  const hosts = () => d.list.rows().flatMap(row => (row.kind === "host" ? [row.target] : []));
+  expect([d.choosing, d.machine, hosts()]).toEqual([false, pi, ["lab"]]);
+  expect(screen(d)).toContain("New workspace on pi ▾");
+  // An add whose list was closed meanwhile leaves the choice alone.
+  d.key(15);
+  d.highlight = 5;
+  d.key(13);
+  d.key(27);
+  const lab = new Machine(devbox.connection, "lab", true);
+  all.push(lab);
+  d.catchUp();
+  expect(d.machine).toBe(pi);
+});
+
+test("typing in the list of machines searches it, offers a host nothing names, and esc leaves the search first", async () => {
+  const { local, devbox, gpu, places } = machines();
+  const adds = new machineAdd.Adds({
+    hosts: () => ["pi"],
+    saved: () => [],
+    add: () => new Promise(() => {}),
+  });
+  const d = new Dialog(await browse("/home/me/code"), null, {
+    machine: local,
+    machines: [local, devbox, gpu],
+    adds,
+    start: () => "/home/me",
+  });
+  d.places = places;
+  d.fit(100, 30);
+  d.key(15);
+  const box = () => d.view(100, 30)!.machineList()!.box;
+  const opened = box();
+  for (const ch of "dev") d.key(c(ch));
+  let shown = screen(d);
+  expect(shown).toMatch(/│  dev +│/);
+  expect(shown).toMatch(/devbox +▂▄▆█/);
+  expect(shown).toMatch(/\+ dev/);
+  expect(shown).not.toMatch(/this machine|gpu-box|│ +pi +│/);
+  expect(box()).toEqual(opened);
+  expect(labels(d)).toEqual(["choose", "machine", "back"]);
+  // A paste goes in the search too; ⌫ edits it.
+  for (const byte of Buffer.from("-2")) d.pasteByte(byte);
+  d.key(127);
+  expect(d.list.query).toBe("dev-");
+  expect(screen(d)).toMatch(/\+ dev-/);
+  // esc's label, clicked, leaves the search first, as esc does.
+  const v = d.view(100, 30)!,
+    esc = v.buttons().at(-1)!;
+  d.press(v, esc.x, v.buttons_y, 0);
+  expect([d.choosing, d.list.query, labels(d)]).toEqual([true, null, ["choose", "machine", "close"]]);
+  d.key(27);
+  expect([d.choosing, d.machine]).toEqual([false, local]);
+  // Reopened, nothing typed is kept.
+  d.key(15);
+  expect(screen(d)).toMatch(/Search or type a host/);
+});
+
+test("up from the name opens the list of machines, whose arrows move by key or click, and down past the last closes it", async () => {
+  const { local, dialog } = machines();
+  const d = await dialog();
+  d.sequence("\x1b[A");
+  expect([d.choosing, d.highlight]).toEqual([true, 0]);
+  const v = d.view(100, 30)!,
+    arrows = v.buttons()[1];
+  d.press(v, arrows.x + 4, v.buttons_y, 0);
+  expect(d.highlight).toBe(1);
+  d.press(v, arrows.x, v.buttons_y, 0);
+  expect(d.highlight).toBe(0);
+  d.sequence("\x1b[B");
+  d.sequence("\x1b[B");
+  expect([d.choosing, d.highlight]).toEqual([true, 2]);
+  d.sequence("\x1b[B");
+  expect([d.choosing, d.machine, d.browser.focused]).toEqual([false, local, false]);
+  // Down from the name still goes to the folder.
+  d.sequence("\x1b[B");
+  expect([d.choosing, d.browser.focused]).toEqual([false, true]);
+});
+
+test("a long list of machines scrolls only to keep the highlight in view", async () => {
+  const { local, devbox, gpu, places } = machines();
+  const transport = { request: async () => ({}) } as unknown as Transport;
+  const all = [local, devbox, gpu, ...Array.from({ length: 20 }, (_, i) => new Machine(transport, `m${i}`, true))];
+  const d = new Dialog(await browse("/home/me/code"), null, { machine: local, machines: all, start: () => "/home/me" });
+  d.places = places;
+  d.fit(100, 20);
+  d.key(15);
+  for (let i = 0; i < 20; i++) d.sequence("\x1b[B");
+  const v = d.view(100, 20)!,
+    list = v.machineList()!;
+  expect(list.choices.length).toBeLessThan(all.length);
+  expect(list.first + list.choices.length - 1).toBe(20);
+  // The pointer on the top row, under the field, highlights it, and the rows stay put under it.
+  d.hover(v, list.box.x + 2, list.box.y + 2);
+  expect(d.highlight).toBe(list.first);
+  expect(v.machineList()!.first).toBe(list.first);
+  d.sequence("\x1b[A");
+  expect(v.machineList()!.first).toBe(list.first - 1);
+});
+
+test("a machine that stopped trying says it isn't connected, and not that it will", async () => {
+  const { gpu, dialog } = machines();
+  const d = await dialog();
+  const waiting = gpu.presence();
+  gpu.presence = () => ({ ...waiting, stopped: true, connection_status: null });
+  d.choose(2);
+  await settle();
+  const text = screen(d);
+  expect(text).toContain("gpu-box isn't connected");
+  expect(text).not.toContain("once it connects");
+});
+
+test("choosing a machine puts out the light on its name, whose width changed", async () => {
+  const { dialog } = machines();
+  const d = await dialog();
+  const chip = d.view(100, 30)!.chip!;
+  d.hover(d.view(100, 30)!, chip.x, chip.y);
+  expect(d.hovering).toBe(true);
+  d.choose(1);
+  expect(d.hovering).toBe(false);
+});
+
+test("a workspace being created stays on its machine", async () => {
+  const { local, dialog } = machines();
+  const d = await dialog();
+  const v = d.view(100, 30)!;
+  d.saving = true;
+  d.key(15);
+  d.sequence("\x1b[A");
+  d.press(v, v.chip!.x, v.chip!.y, 0);
+  expect([d.choosing, d.machine]).toEqual([false, local]);
+});
+
+test("in a narrow card, the machine's name stays inside it, the title giving way", async () => {
+  const { dialog } = machines();
+  const original = i18n.language();
+  try {
+    for (const locale of i18n.locales) {
+      i18n.setLanguage(locale);
+      const d = await dialog();
+      d.fit(32, 30);
+      const v = d.view(32, 30)!,
+        chip = v.chip!,
+        w = new Writer(),
+        terminal = new Terminal(32, 30);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(v.x + v.width - 2);
+      expect(chip.key).toBeNull();
+      try {
+        v.draw(d, w, 1);
+        terminal.feed(w.s);
+        const row = terminal.text().split("\n")[chip.y].trimEnd();
+        expect(row).toContain(" studio ▾");
+        expect(row.endsWith("│")).toBe(true);
+        expect(displayWidth(row)).toBe(v.x + v.width);
+      } finally {
+        terminal.destroy();
+      }
+    }
+  } finally {
+    i18n.setLanguage(original);
+  }
+});
+
+test("with one machine, or moving a workspace, the title names none and ^O does nothing", async () => {
+  const { local, dialog } = machines();
+  for (const d of [await dialog(null, [local]), await dialog({ workspace: 1, name: "code" })]) {
+    expect(draw(d)).not.toContain("▾");
+    expect(d.view(100, 30)!.chip).toBeNull();
+    expect(labels(d)).not.toContain("machine");
+    d.key(15);
+    expect(d.choosing).toBe(false);
+  }
+  // Too small for the card, the plain dialog has no list to open.
+  const d = await dialog();
+  d.fit(100, 12);
+  d.key(15);
+  expect(d.choosing).toBe(false);
+});
+
+test("with this computer alone, the list opens once the SSH config names a host to add", async () => {
+  const { local } = machines();
+  const open = async (hosts: string[]) => {
+    const adds = new machineAdd.Adds({ hosts: () => hosts, saved: () => [], add: () => new Promise(() => {}) });
+    const d = new Dialog(await browse("/home/me/code"), null, {
+      machine: local,
+      machines: [local],
+      adds,
+      start: () => "~",
+    });
+    d.fit(100, 30);
+    return d;
+  };
+  expect((await open([])).offers()).toBe(false);
+  const d = await open(["devbox"]);
+  expect(d.offers()).toBe(true);
+  d.key(15);
+  expect(d.choosing).toBe(true);
+  expect(d.list.rows().map(row => row.kind)).toEqual(["machine", "divider", "host"]);
 });

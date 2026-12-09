@@ -103,9 +103,10 @@ export class Drag {
     this.preview = null;
     this.grouping = null;
     if (!this.valid(view, current) || !this.dragging) return;
-    const edge = view.agentDragEdge(x, y);
+    const edge = view.agentDragEdge(x, y),
+      agents = view.agents();
     let drop = view.agentDrop(x, y);
-    if (x >= 8 && edge === 0 && !isSubgroup(this.target)) {
+    if (x - view.agentsX() >= 8 && edge === 0 && !isSubgroup(this.target)) {
       const hit = view.hit(x, y);
       if (hit.tag === "entry" && hit.entry !== this.source) {
         const entry = view.entries[hit.entry],
@@ -126,7 +127,7 @@ export class Drag {
       this.scroll_direction = edge;
       this.scroll_at = now + scroll_delay_ms;
     }
-    if (edge !== 0) y = Math.max(view.middle() + 2, Math.min(y, view.listEnd() - 1));
+    if (edge !== 0) y = Math.max(agents.middle() + 2, Math.min(y, agents.listEnd() - 1));
     drop = view.agentDrop(x, y);
     if (!drop || this.sort === "recent") return;
     if (isSubgroup(this.target) && view.entries[drop.index]?.subgroup !== undefined) {
@@ -151,6 +152,7 @@ export class Drag {
     return this.dragging && this.scroll_direction !== 0;
   }
   private rowY(view: View, index: number): number | null {
+    view = view.agents();
     for (let y = view.middle() + 2; y < view.listEnd(); y++) {
       const hit = view.hit(5, y);
       if (hit.tag === "entry" && hit.entry === index) return y;
@@ -164,7 +166,7 @@ export class Drag {
     this.update(view, current, this.pointer.x, this.pointer.y, now);
     if (this.scroll_direction === 0 || now < this.scroll_at) return null;
     this.scroll_at = now + scroll_step_ms;
-    const offset = Math.max(0, Math.min(view.offset + this.scroll_direction, view.maxOffset()));
+    const offset = Math.max(0, Math.min(view.offset + this.scroll_direction, view.agents().maxOffset()));
     return offset === view.offset ? null : offset;
   }
   /** Recompute the drop after the viewport moves beneath the pointer. */

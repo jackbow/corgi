@@ -1,3 +1,4 @@
+import { getLogger } from "../../log";
 import * as effort from "../effort";
 import path from "node:path";
 import type { Adapter } from "../adapter";
@@ -5,7 +6,7 @@ import { Hooks, field, str, type Hook, type Outcome } from "../common";
 import { ScreenWatcher } from "../watcher";
 import * as commandLine from "../command_line";
 import { Pi, summaryArgs } from "./headless";
-import { directory, extension, source } from "./integration";
+import { directory, extension } from "./integration";
 import { transcript } from "./transcript";
 import * as socket from "./socket";
 import { info } from "./info";
@@ -191,8 +192,7 @@ export const adapter: Adapter = {
     startup: async (account, _handoff, cwd) => {
       if (!(await import("../../discovery")).installed("pi", cwd)) return;
       const r = extension("install", account);
-      if (r.outcome === "failed") console.error("hook setup:", r.error);
+      if (r.outcome === "failed") getLogger("pi.setup").warn("hook setup failed", { err: r.error });
     },
-    snippet: () => source,
   },
 };

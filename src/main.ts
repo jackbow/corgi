@@ -27,6 +27,7 @@ import * as localeHost from "./locale_host";
 import * as i18n from "./i18n";
 import * as preferences from "./preferences";
 import { Provider, adapter } from "./providers";
+import type { Report } from "./machine_progress";
 export const executable = build_id.executablePath(
   import.meta.filename,
   process.execPath,
@@ -43,7 +44,7 @@ export const actionNames = (() => {
   return lines.join("\n");
 })();
 const help = helpText.replace("\n\n\n\n", `\n\n${actionNames}\n\n`);
-export const buildId = (): string => build_id.of(executable);
+
 const provider = (value: string) => {
   const parsed = Provider.parse(value);
   if (!parsed) throw Error("Usage");
@@ -105,7 +106,7 @@ export async function ensureServer(
     try {
       unlinkSync(path);
     } catch {}
-    const log = dirname(path) + "/server.log",
+    const log = os.serverLogPath(path),
       fd = openSync(log, "a", 0o600);
     let child: ReturnType<typeof spawn>;
     try {
@@ -210,29 +211,26 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
     await remote.manage(args.slice(1));
     return;
   }
-  if (args[0] === "__machine-sync") {
-    if (args.length !== 5) throw Error("Usage");
+  if (args[0] === "__machine-sync" || args[0] === "__machine-add") {
+    const adding = args[0] === "__machine-add";
+    if (args.length !== (adding ? 4 : 5)) throw Error("Usage");
     const cancellation = new AbortController();
     const abort = () => cancellation.abort(Error("MachineUpdateCancelled"));
     process.on("SIGTERM", abort);
     process.on("SIGINT", abort);
     try {
-      (await import("./machine_build")).requireRevision(args[4]);
-      const changed = await (
-        await import("./machine_cli")
-      ).synchronize(
-        args[1],
-        args[2],
-        args[3],
-        (message, extra) => {
-          if (!cancellation.signal.aborted)
-            process.stdout.write(JSON.stringify({ type: "progress", message, ...extra }) + "\n");
-        },
-        cancellation.signal,
-      );
+      (await import("./machine_build")).requireRevision(args.at(-1)!);
+      const cli = await import("./machine_cli");
+      const progress: Report = (message, extra) => {
+        if (!cancellation.signal.aborted)
+          process.stdout.write(JSON.stringify({ type: "progress", message, ...extra }) + "\n");
+      };
+      let changed = true;
+      if (adding) await cli.add(args[1], args[2], "corgi", progress, cancellation.signal);
+      else changed = await cli.synchronize(args[1], args[2], args[3], progress, cancellation.signal);
       process.stdout.write(JSON.stringify({ type: changed ? "ready" : "current" }) + "\n");
     } catch (error) {
-      const message = errors.name(error) || "Machine update failed";
+      const message = errors.name(error) || (adding ? "Machine add failed" : "Machine update failed");
       process.stdout.write(JSON.stringify({ type: "error", message: message.slice(0, 1024) }) + "\n");
       throw error;
     } finally {
@@ -246,21 +244,19 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
     const [, destination, basis, hash, revision, manifest = ""] = args;
     if ((args.length !== 5 && args.length !== 6) || !/^[a-f0-9]{64}$/.test(hash)) throw Error("Usage");
     (await import("./machine_build")).requireRevision(revision);
-    // The viewers this move leaves behind learn whose it was.
-    if (process.env.CORGI_MOVED_BY)
-      (await import("./machine_moved")).record(daemon.socket, process.env.CORGI_MOVED_BY, hash);
     const installer = await import("./machine_install");
-    const target = await installer.install(executable, destination, basis, manifest);
+    // The viewers this move leaves behind learn whose it was.
+    const target = await installer.install(executable, destination, basis, manifest, process.env.CORGI_MOVED_BY);
     process.stdout.write("verifying\n");
-    if (build_id.of(target) !== hash) throw Error("RemoteUpgradeVerificationFailed");
+    if (build_id.checksum(target) !== hash) throw Error("RemoteUpgradeVerificationFailed");
     await ensureServer(daemon, target);
-    await installer.activate(daemon, target, hash);
+    await installer.activate(daemon, target, build_id.current());
     const info = (await import("./machine_cli")).remoteInfo(target);
-    process.stdout.write(json.stringify({ build_id: hash, info }) + "\n");
+    process.stdout.write(json.stringify({ build_id: hash, runtime_id: build_id.current(), info }) + "\n");
     return;
   }
   if (args[0] === "__remote-info") {
-    const activate = args.length === 3 && args[1] === "--activate" && /^[a-f0-9]{64}$/.test(args[2]);
+    const activate = args.length === 3 && args[1] === "--activate" && args[2].length > 0;
     if (args.length !== 1 && !activate) throw Error("Usage");
     const remote = await import("./machine_cli");
     await ensureServer(daemon);
@@ -488,7 +484,7 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
     case "serve": {
       await updates.hold(executable);
       const { Server } = await import("./server");
-      const server = new Server(path, executable, buildId());
+      const server = new Server(path, executable, build_id.current());
       (await import("./pane_browser")).install(current_release.path(executable), executable, path);
       // XXX: Remove for next protocol bump.
       server.older_updater = args[1] === "--activating";
@@ -670,11 +666,6 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
       process.exitCode = await account.command(args.slice(1), agent);
       return;
     }
-    case "hooks": {
-      if (args.length !== 2) throw Error("Usage");
-      process.stdout.write(adapter(provider(args[1])).integration.snippet(current_release.path(executable)) + "\n");
-      return;
-    }
     case "agent": {
       if (args.length < 2) throw Error("Usage");
       const integration = await import("./integration");
@@ -712,7 +703,7 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
       await ensureServer(daemon);
       const hello = await daemon.call("hello");
       const sourceChanged = config.sourceHash && hello.source_hash && config.sourceHash !== hello.source_hash;
-      if (sourceChanged || hello.build_id !== buildId()) await daemon.reload(executable);
+      if (sourceChanged || hello.build_id !== build_id.current()) await daemon.reload(executable);
       if (process.env.CORGI_PANE !== undefined)
         await print("action", { name: "relaunch", value: executable, pane: paneId(process.env.CORGI_PANE) });
       else {

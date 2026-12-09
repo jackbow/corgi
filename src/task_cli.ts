@@ -1,4 +1,4 @@
-import { Args, messaged } from "./cli";
+import { Args, conversationTarget, messaged } from "./cli";
 import * as cli_session from "./cli_session";
 import * as agentOrder from "./agent_order";
 import * as rpc from "./rpc";
@@ -26,7 +26,8 @@ export function handles(words: string[]): boolean {
     args.options.has("busy") ||
     args.options.has("wait") ||
     args.options.has("workspace") ||
-    !/^(current|[1-9][0-9]*|(?:pane|headless):[1-9][0-9]*)$/.test(args.positional[0] ?? "")
+    (!conversationTarget(args.positional[0] ?? "") &&
+      !/^(current|[1-9][0-9]*|(?:pane|headless):[1-9][0-9]*)$/.test(args.positional[0] ?? ""))
   );
 }
 function number(value: string | null, fallback = 0): number {

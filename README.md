@@ -42,8 +42,8 @@ feature list and behavior changes.
   `run --hidden` creates helpers outside the desktop and phone views, with
   the same CLI controls and parent completion notifications. Codex helper tasks
   track the first turn across session-title discovery.
-- **Compact viewer:** conversations fill the top row without a tab bar. Switch
-  conversations through the sidebar or existing keyboard shortcuts.
+- **Compact viewer:** conversations start directly beside or below the sidebar
+  without a tab bar. Switch through the sidebar or existing keyboard shortcuts.
 - **Resume search:** agent-launched helpers are hidden by default. In the
   expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
@@ -98,20 +98,17 @@ Change the language in **Corgi setup → Language**.
 
 ## Agents
 
-Run `claude`, `codex`, `pi`, `opencode` or `omp` in any pane. Corgi detects
-them automatically and installs hooks for Claude Code and Codex, or an
-extension for Pi and Oh My Pi. OpenCode needs no setup. Codex asks you to
-trust the hooks once, in `/hooks`.
+Run `agy`, `claude`, `codex`, `pi`, `opencode` or `omp` in any pane. Corgi detects them automatically. It installs reporting hooks for Google Antigravity, Claude Code and Codex, and an extension for Pi and Oh My Pi. OpenCode needs no setup. Codex asks you to trust the hooks once, in `/hooks`.
 
-|                                      | Claude Code | Codex | Pi  | OpenCode | Oh My Pi |
-| ------------------------------------ | :---------: | :---: | :-: | :------: | :------: |
-| Status: ▶ working ● needs you ● done |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |
-| Activity summaries                   |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |
-| Subagents                            |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |
-| Context, tokens and rate limits      |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |
-| Rename and fork                      |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |
-| Resume after a crash or reboot       |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |
-| Multiple accounts                    |      ✓      |   ✓   |  ✓  | Built-in | Built-in |
+|                                      | Claude Code | Codex | Pi  | OpenCode | Oh My Pi | Google Antigravity |
+| ------------------------------------ | :---------: | :---: | :-: | :------: | :------: | :----------------: |
+| Status: ▶ working ● needs you ● done |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |         ✓          |
+| Activity summaries                   |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |         ✓          |
+| Subagents                            |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |  Direct children   |
+| Context, tokens and rate limits      |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |    Tokens only     |
+| Rename and fork                      |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |         ✓          |
+| Resume after a crash or reboot       |      ✓      |   ✓   |  ✓  |    ✓     |    ✓     |         ✓          |
+| Multiple accounts                    |      ✓      |   ✓   |  ✓  | Built-in | Built-in |         —          |
 
 ## Scripting
 

@@ -18,14 +18,15 @@ import { Worker as SummaryWorker } from "../activity/worker";
 import { Worker as UsageWorker } from "../usage/worker";
 import * as build_id from "../build_id";
 import * as setup from "../inference/setup";
-import * as breadcrumbs from "../breadcrumbs";
 import * as notificationTarget from "../notification_target";
+import { getLogger } from "../log";
 import * as observers from "../observer_service";
 import * as link from "../link";
 import * as start_lock from "../start_lock";
 import * as transferState from "./transfer";
 import * as formats from "./formats";
 import * as state_formats from "./state_formats";
+const log = getLogger("handoff");
 
 export const terminal_abi = 0xa826bd22ebcdbe60n;
 export const update_abi = `1-${terminal_abi.toString(16)}`;
@@ -164,7 +165,7 @@ export async function replace(
   }
   // Connections stay open and hold their requests until the candidate commits or fails.
   server.pause();
-  breadcrumbs.record("reloading");
+  log.event({ kind: "daemon.reloading", message: "started live handoff" });
   const fds = new Int32Array(2);
   let stateFD = -1,
     controlFD = -1,
@@ -271,7 +272,7 @@ export async function replace(
         ["MissingStateVersion", "InvalidStateVersion", "UnsupportedStateVersion", "InvalidCheckpoint"].includes(ready)
       )
         throw Error(ready);
-      console.error("reload candidate:", ready);
+      log.error("reload candidate failed", { ready });
       throw Error("ReloadCandidateFailed");
     }
     await control.write(Buffer.from("commit\n"));
@@ -292,7 +293,7 @@ export async function replace(
         ]),
       );
     } catch (error) {
-      console.error("reload reply:", error);
+      log.error("reload reply failed", { err: error });
     }
     await handOver(server, requester, answer, legacy);
     // Destructors would kill processes the candidate now runs.
@@ -341,7 +342,7 @@ async function prepare(server: Server, preservesInput: boolean): Promise<void> {
       for (const p of server.runtime.panes) {
         const bytes = p.terminal.pendingBytes;
         if (!bytes) continue;
-        console.error(`reload: dropped ${bytes} unread input bytes for pane ${p.id}`);
+        log.warn("dropped unread input during reload", { bytes, pane: p.id });
         p.terminal.dropPending();
       }
       break;
@@ -439,7 +440,7 @@ export async function importAndRun(
         BigInt(m.terminal_abi) !== terminal_abi)
     )
       throw Error("IncompatibleCheckpoint");
-    server = new Server(socket, executable, build_id.of(executable));
+    server = new Server(socket, executable, build_id.current());
     server.imported = true;
     restoreMetadata(server, m);
     for (const fd of m.transferred_handles ?? []) fdNative.fd_cloexec(fd);

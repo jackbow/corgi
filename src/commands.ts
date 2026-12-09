@@ -1,5 +1,5 @@
 //! The resize menu, and the context menus on tabs, workspaces, panes,
-//! agents and worktree groups. Mirrors commands.zig.
+//! agents, worktree groups and machines. Mirrors commands.zig.
 import * as i18n from "./i18n";
 import * as dropdown from "./dropdown";
 import * as palette from "./palette";
@@ -53,7 +53,8 @@ export type Item =
   | "unarchive"
   | "archive-chat"
   | "restore-chat"
-  | "ungroup";
+  | "ungroup"
+  | "remove";
 /** A `rule` sets the row apart below a line, and the highlight never starts on it. */
 export interface Row {
   item: Item;
@@ -137,6 +138,8 @@ export class TabMenu {
   /** An agent row's menu; `tab` is the agent's pane. */
   agent = false;
   headless = false;
+  /** A machine header's menu; `tab` is the machine's id, and `folded` whether its group is. */
+  machine = false;
   /** Whether the agent is starred. */
   starred = false;
   archived = false;
@@ -197,6 +200,11 @@ export class TabMenu {
         row("ungroup", "u", "Ungroup"),
       ];
     const title = this.title;
+    if (this.machine)
+      return [
+        row("fold", "f", this.folded ? i18n.t`Unfold` : i18n.t`Fold`),
+        row("remove", "x", i18n.t`Remove machine`, { rule: true }),
+      ];
     if (this.chat && !this.agent && !this.headless) return [row("restore-chat", "a", i18n.t`Restore chat`)];
     if (this.agent || this.headless)
       return agent_actions()

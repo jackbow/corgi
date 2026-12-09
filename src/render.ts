@@ -252,6 +252,7 @@ export interface Ui {
   /** The sidebar row being renamed in place. */
   inline_rename: RenameState | null;
   sidebar_open: boolean;
+  sidebar_band: number;
   /** The folded sidebar's list that shows as a drawer over the panes. */
   sidebar_drawer: Section | null;
   corgi_badge: corgiBadge.Mode;
@@ -295,8 +296,8 @@ export interface Ui {
   review_keys: boolean;
   /** Draws the review panel over its columns. */
   review_draw: ((w: Writer) => void) | null;
-  /** A review shown dimmed at the right edge, over the panel or the panes. */
-  review_ghost: { width: number; draw: (w: Writer) => void } | null;
+  /** A review shown dimmed in `rect` at the right edge, over the panel or the panes. */
+  review_ghost: { rect: Rect; draw: (w: Writer) => void } | null;
   /** Draws an account's sign-in over the whole screen, its cursor included. */
   signin_draw: ((w: Writer, pointer: Pointer | null) => linkTooltip.Link | null) | null;
   /** With every workspace closed, the button that creates one. */
@@ -359,6 +360,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     archive_dialog: null,
     inline_rename: null,
     sidebar_open: true,
+    sidebar_band: 0,
     sidebar_drawer: null,
     corgi_badge: "none",
     supports_kitty_graphics: false,
@@ -653,7 +655,15 @@ export function drawPrefixBar(w: Writer, area: Rect, preset: bindings.Source, pr
 /** The sidebar a frame of `u` draws, so hit tests find what it shows. */
 export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   const entries = u.agents;
-  let side = SidebarView.init(width, height, u.sidebar_open, u.sidebar_offset, entries.length, u.prefs.sidebar_split)
+  let side = SidebarView.init(
+    width,
+    height,
+    u.sidebar_open,
+    u.sidebar_offset,
+    entries.length,
+    u.prefs.sidebar_split,
+    u.sidebar_band,
+  )
     .withSearch(u.agent_search)
     .withWidth(u.prefs.sidebar_width)
     .withPanel(u.review_width)
@@ -742,7 +752,7 @@ export function frame(
     (none !== null && u.pointer !== null && noPopup(u) && side.hit(u.pointer.x, u.pointer.y).tag === "workspace_new");
   const create_lit = none !== null && (none.focused || on_create);
   if (u.workspace_loading && model.count === 0) {
-    w.write(`\x1b[2;${side.area().x + 2}H` + palette.fg("muted"));
+    w.write(`\x1b[${side.area().y + 2};${side.area().x + 2}H` + palette.fg("muted"));
     writeEllipsis(w, i18n.t`Loading tabs…`, Math.max(0, side.area().w - 2));
     w.write("\x1b[0m");
   }
@@ -764,7 +774,7 @@ export function frame(
     const newAgent = hint({ name: "new" }, i18n.t`agent picker`),
       shortcuts = hint({ name: "help" }, i18n.t`shortcuts`);
     const empty = i18n.t` No panes. ${newAgent} | ${shortcuts}`;
-    w.write(`\x1b[2;${side.area().x + 1}H`);
+    w.write(`\x1b[${side.area().y + 1};${side.area().x + 1}H`);
     writeEllipsis(w, empty, side.area().w);
   }
   const area = side.area();
@@ -777,7 +787,7 @@ export function frame(
   const cover = (box: Rect | null) => {
     if (box) covered.push(box);
   };
-  const link_rect = u.link_card ? linkTooltip.geometry(width, height, u.link_card.link, u.link_card.thumbnail) : null;
+  const link_rect = u.link_card ? linkTooltip.cardGeometry(width, height, u.link_card) : null;
   const on_link_card = u.pointer !== null && link_rect !== null && link_rect.contains(u.pointer.x, u.pointer.y);
   const on_peek = u.pointer !== null && u.file_peek !== null && u.file_peek.rect.contains(u.pointer.x, u.pointer.y);
   const pinned = u.resource_card?.pinned ?? false;
@@ -804,10 +814,12 @@ export function frame(
     side.hit(u.pointer.x, u.pointer.y).tag !== "workspace";
   // The machine card hides the links beneath it too.
   const on_machine_card = u.pointer !== null && !!u.connection_card?.rect.contains(u.pointer.x, u.pointer.y);
+  const link_button =
+    on_link_card && u.link_card ? linkTooltip.buttonAt(link_rect!, u.link_card, u.pointer!.x, u.pointer!.y) : null;
   if (u.pointer) {
     const pointer = u.pointer;
     if (on_link_card) {
-      link_pointer = linkTooltip.copyAt(link_rect!, pointer.x, pointer.y);
+      link_pointer = link_button !== null;
     } else if (on_git) {
       link_pointer = gitTooltip.rowAt(git_rect!, git_ws!, height, pointer.x, pointer.y) !== null;
     } else if (on_card) {
@@ -871,12 +883,12 @@ export function frame(
           port_url = sidebar.portLink(side, u.workspaces, pointer.x, pointer.y);
         hovered_uri = port && port_url ? sidebar.linkStatus(port, port_url) : null;
         // The sidebar's last column drags its width, ahead of any control there.
-        if (side.width > 0 && pointer.x === side.width - 1) resize_hover = "horizontal";
+        const grip = side.grip(pointer.x, pointer.y);
+        if (grip) resize_hover = grip === "width" ? "horizontal" : "vertical";
         else if (side.left_panel > 0 && pointer.x === side.area().x - 1) resize_hover = "horizontal";
         else if (u.review_width > 0 && pointer.x === width - u.review_width) resize_hover = "horizontal";
         else if (u.review_width > 0 && pointer.x > width - u.review_width && pointer.y === u.review_split)
           resize_hover = "vertical";
-        else if (side.splitHandle(pointer.x, pointer.y)) resize_hover = "vertical";
         else {
           const hit = view.dividerAt(area, pointer.x, pointer.y);
           if (hit) resize_hover = hit.axis;
@@ -902,11 +914,7 @@ export function frame(
     } else if (u.archive_dialog) {
       link_pointer = u.archive_dialog.view(width, height, area).hit(pointer.x, pointer.y) !== null;
     } else if (u.dialog) {
-      const dialog_view = NameView.init(width, height, u.dialog);
-      // Clicks outside the dialog also cancel; only the buttons point.
-      const inside = pointer.x >= dialog_view.x && pointer.x < dialog_view.x + dialog_view.width;
-      link_pointer =
-        inside && pointer.y === dialog_view.buttons_y && dialog_view.hit(pointer.x, pointer.y).tag !== "none";
+      link_pointer = NameView.init(width, height, u.dialog).points(pointer.x, pointer.y);
     }
   }
   if (u.agent_launcher !== null && u.pointer) {
@@ -1004,7 +1012,8 @@ export function frame(
     cover(sync_at);
   }
   // Under the sidebar, which covers what a drawer hides.
-  if (u.ghost) cover(drawGhost(w, u.ghost, side.drawer !== null ? side.width : u.ghost.area.x));
+  if (u.ghost)
+    cover(drawGhost(w, u.ghost, side.drawer !== null ? side.width : u.ghost.area.x, side.band ? "top" : "bottom"));
   if (u.workspace_ghost) cover(drawWorkspaceGhost(w, u.workspace_ghost, panes, side, width, u.prefs.preset));
   const grips =
     u.pointer && noPopup(u) && !u.copy_mode && !u.sidebar_focus
@@ -1124,9 +1133,11 @@ export function frame(
   }
   if (u.worktree_card) {
     const id = u.worktree_card.workspace,
-      ws = id === null ? undefined : u.workspaces.find(ws => ws.id === id);
+      index = id === null ? -1 : workspaces.findIndex(ws => ws.id === id),
+      ws = index >= 0 ? workspaces[index] : undefined;
     if (ws) {
-      const badge = sidebar.worktreeBadge(side, u.workspaces, ws.id),
+      const badge = sidebar.worktreeBadge(side, workspaces, ws.id),
+        tinted = ws.active || side.dragged_workspace === index,
         now = milliTimestamp(),
         shown = worktreeTooltip.listing(ws.worktrees, u.worktree_card, now);
       const rect = worktreeTooltip.geometry(
@@ -1139,7 +1150,7 @@ export function frame(
         u.worktree_card.lines(),
       );
       if (rect) {
-        worktreeTooltip.draw(w, rect, ws.name, ws.cwd, ws.worktrees, u.worktree_card, badge, now);
+        worktreeTooltip.draw(w, rect, ws.name, ws.cwd, ws.worktrees, u.worktree_card, badge, now, tinted);
         cover(rect);
         if (u.pointer && worktreeTooltip.sortAt(rect, u.pointer.x, u.pointer.y) !== null) link_pointer = true;
       } else cover(writeChip(w, i18n.t`Worktrees: enlarge terminal · Esc to close`, width, height, u.pointer));
@@ -1192,7 +1203,7 @@ export function frame(
   // Over the push card it previews, so the card's rows stay where they were.
   if (u.review_ghost) {
     u.review_ghost.draw(w);
-    cover(new Rect(width - u.review_ghost.width, 0, u.review_ghost.width, height));
+    cover(u.review_ghost.rect);
   }
   if (u.copy_feedback && width >= 27 && height >= 5) {
     cover(new Rect(width - 27, 1, 27, 3));
@@ -1244,6 +1255,7 @@ export function frame(
       const i = model.tabs.slice(0, model.count).findIndex(tab => tab.id === target);
       if (i >= 0) number = i + 1;
     }
+    dialog.pictures = u.pictures;
     const box = NameView.init(width, height, dialog);
     box.draw(dialog, w, number);
     cover(new Rect(box.x, box.y, box.width, box.height));
@@ -1297,7 +1309,7 @@ export function frame(
   // A sign-in takes the whole screen, its cursor included.
   if (u.signin_draw) {
     hovered_uri = u.signin_draw(w, on_link_card ? null : u.pointer)?.uri ?? null;
-    link_pointer = on_link_card && linkTooltip.copyAt(link_rect!, u.pointer!.x, u.pointer!.y);
+    link_pointer = link_button !== null;
     resize_hover = null;
   } else {
     side.searchCursor(w);
@@ -1307,7 +1319,7 @@ export function frame(
   if (u.link_card && link_rect && u.pointer) {
     w.write("\x1b[?25l");
     pane_cursor = null;
-    linkTooltip.draw(w, link_rect, u.link_card, linkTooltip.copyAt(link_rect, u.pointer.x, u.pointer.y));
+    linkTooltip.draw(w, link_rect, u.link_card, u.link_card.selected ?? link_button);
     if (u.pictures && u.link_card.thumbnail) linkThumbnail.place(u.pictures, link_rect, u.link_card.thumbnail);
     cover(link_rect);
   }
@@ -1558,17 +1570,29 @@ function dividerGlyph(up: boolean, down: boolean, left: boolean, right: boolean,
   if (down) return left ? "┐" : right ? "┌" : "│";
   return horizontal ? "│" : "─";
 }
-/** The bottom half of the pane area as entering `g`'s agent would show it,
- * dimmed under a dashed edge naming it from column `left`, past a drawer.
- * Every cell sits where entering leaves it, so entering only reveals the rest. */
-export function drawGhost(w: Writer, g: Ghost, left = g.area.x): Rect | null {
+/** Half the pane area as entering `g`'s agent would show it, dimmed beside a
+ * dashed edge naming it from column `left`, past a drawer: the bottom half,
+ * or the top under a sidebar on top, nearer its list. Every cell sits where
+ * entering leaves it, so entering only reveals the rest. */
+export function drawGhost(w: Writer, g: Ghost, left = g.area.x, half: "top" | "bottom" = "bottom"): Rect | null {
   const { pane, rect, area } = g;
   const cut = area.y + Math.floor(area.h / 2);
   if (cut === area.y || area.w === 0) return null;
+  const top = half === "top",
+    name = pane.label || pane.agent.name || providerName(pane.agent);
   w.write("\x1b[0m" + ghost_band);
-  for (let y = cut; y < area.y + area.h; y++) {
+  for (let y = top ? area.y : cut; y < (top ? cut : area.y + area.h); y++) {
     w.write(`\x1b[${y + 1};${area.x + 1}H`);
     w.splat(" ", area.w);
+  }
+  if (top) {
+    if (rect.y < cut) {
+      pane.terminal.updateRender();
+      w.write(pane.terminal.rows(pane.id, rect.x, rect.y, rect.w, Math.min(rect.h, cut - rect.y), true, null));
+    }
+    // The dashed edge sits on the row below the band.
+    drawEdge(w, cut, left, area.x + area.w - left, name, "↑");
+    return new Rect(area.x, area.y, area.w, cut - area.y + 1);
   }
   const from = Math.max(0, cut - rect.y);
   if (from < rect.h) {
@@ -1576,7 +1600,7 @@ export function drawGhost(w: Writer, g: Ghost, left = g.area.x): Rect | null {
     w.write(rowsFrom(pane.terminal.rows(pane.id, rect.x, rect.y, rect.w, rect.h, true, null), rect, from));
   }
   // The dashed edge sits on the row above the band.
-  drawEdge(w, cut - 1, left, area.x + area.w - left, pane.label || pane.agent.name || providerName(pane.agent), "↓");
+  drawEdge(w, cut - 1, left, area.x + area.w - left, name, "↓");
   return new Rect(area.x, cut - 1, area.w, area.y + area.h - cut + 1);
 }
 /** A ghost's dashed edge on row `y`, `room` columns from `left`, naming it
@@ -1618,7 +1642,7 @@ export function drawWorkspaceGhost(
   const left = side.drawer !== null ? side.width : area.x;
   // The dashed edge sits on the row below the band.
   drawEdge(w, cut, left, area.x + area.w - left, directoryLabel(g.name, null, 160), "↑");
-  return new Rect(area.x, 0, area.w, cut + 1);
+  return new Rect(area.x, area.y, area.w, cut + 1 - area.y);
 }
 /** `rows` from viewport row `from` on: each row opens with its own cursor move and style. */
 function rowsFrom(rows: string, rect: Rect, from: number): string {

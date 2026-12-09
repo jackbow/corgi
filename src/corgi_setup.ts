@@ -26,21 +26,23 @@ import * as onboarding from "./onboarding";
 import * as catalog from "./import/catalog";
 import * as importPicker from "./import/picker";
 import type { Template as Action } from "./action";
-import type { Preferences } from "./preferences";
+import { sidebar_positions, type Preferences, type SidebarPosition } from "./preferences";
 import * as ghosttyIntegration from "./ghostty_integration";
 import type { State as IntegrationState } from "./ghostty_integration";
 import type { State as ClipboardState } from "./host_clipboard";
 import * as framePacing from "./frame_pacing";
 import * as config from "./build_config";
 import * as releaseLabel from "./release_label";
+import * as eventLog from "./event_log";
+import * as eventLogView from "./event_log_view";
 import * as bugReport from "./bug_report";
 import * as rpc_http from "./rpc_http";
 import type { Snapshot as TerminalSnapshot } from "./terminal_info";
 import type { Source as LinkSource } from "./link_tooltip";
 import type { Link as DrawnLink } from "./pane/hyperlinks";
 import * as os from "./os";
-import { Writer, clamp, directoryLabel, displayWidth, writeEllipsis, sat, wrap } from "./text";
-import { Dialog } from "./name_dialog";
+import { Writer, clamp, directoryLabel, displayWidth, shortPath, writeEllipsis, sat, wrap } from "./text";
+import { Dialog, View as DialogView, writeField } from "./name_dialog";
 import * as keys from "./keys";
 import type { Key } from "./keyboard";
 import * as worktreeFolder from "./worktree_folder";
@@ -49,7 +51,7 @@ import * as scrollThumb from "./scroll_thumb";
 import * as settingRow from "./setting_row";
 import * as menuAim from "./menu_aim";
 import * as modelPicker from "./model_picker";
-import type { Marks } from "./provider_mark";
+import { writeMark, type Marks } from "./provider_mark";
 import * as modelSuggest from "./model_suggest";
 import { routeName } from "./model_series";
 import { milliTimestamp } from "./clock";
@@ -110,7 +112,7 @@ export const Summarizer = {
 };
 
 export type Item =
-  | "flourishes"
+  | "ui_style"
   | "readings"
   | "clever_corgi"
   | "code_colors"
@@ -135,18 +137,18 @@ const import_sources: Record<ImportItem, catalog.Source> = {
 type ListRow = Item | { heading: string } | null;
 /** The list, top to bottom. */
 const list = (): ListRow[] => [
-  "clever_corgi",
-  "flourishes",
-  "readings",
-  null,
+  "ui_style",
   "theme",
   "code_colors",
   "language",
-  "shell",
   "keyboard",
-  "source_control",
   null,
+  "clever_corgi",
   "agents",
+  null,
+  "shell",
+  "source_control",
+  "readings",
   null,
   "terminal",
   null,
@@ -161,7 +163,7 @@ const list = (): ListRow[] => [
 ];
 export const items = list().filter((row): row is Item => typeof row === "string");
 const labels = (): Record<Item, string> => ({
-  flourishes: i18n.t`Visual flourishes`,
+  ui_style: i18n.t`UI Style`,
   readings: i18n.t`Resources`,
   clever_corgi: i18n.t`Clever Corgi`,
   theme: i18n.t`Theme`,
@@ -204,6 +206,7 @@ export type Apply =
   | { kind: "readings" | "smart_links" | "auto_retry" | "ghostty"; on: boolean }
   | { kind: "corgi_intensity"; value: number }
   | ({ kind: "code_colors" } & codePalette.Choice)
+  | { kind: "sidebar_position"; position: SidebarPosition }
   | { kind: "theme"; theme: palette.Theme }
   | { kind: "language"; language: i18n.Locale | undefined }
   | { kind: "shell"; entry: shellPicker.Entry }
@@ -223,10 +226,10 @@ export type Apply =
   /** A link the user clicked. */
   | { kind: "open"; url: string }
   /** Text for the clipboard: a link where Corgi can't open it, as over
-   * SSH, or the report's details. */
+   * SSH, the report's details or the server log path. */
   | { kind: "copy"; text: string; copied: Copied };
 /** What Report a bug last put on the clipboard. */
-export type Copied = "link" | "details";
+export type Copied = "link" | "details" | "log_path";
 /** How long a copy option says it copied. */
 const copied_ms = 1500;
 /** A list row, an option, the open model picker (at the cell under the
@@ -267,6 +270,8 @@ interface Option {
   /** A text field, in a box, that takes typing while it has the cursor. */
   edit?: boolean;
   code_control?: "toggle" | "save" | "cancel";
+  /** Opens or closes the event log inside Report a bug. */
+  log?: boolean;
   slider?: number;
   art?: number;
 }
@@ -294,6 +299,8 @@ type Line =
   | { tag: "title" | "lead" | "note" | "warn"; text: string }
   /** One line under a setting in a group, aligned with its name. */
   | { tag: "brief"; text: string; tone?: "muted" | "warm" }
+  /** A section's name, or a faint label, in the column where options keep their marks. */
+  | { tag: "section" | "caption"; text: string }
   /** The top or bottom of the box around an `edit` option. */
   | { tag: "box"; edge: "top" | "bottom" }
   /** What a field makes, after an arrow; a long one keeps its end. */
@@ -514,7 +521,7 @@ function layout(cols: number, rows: number, grown: number, expanded = 0): Layout
 }
 
 export class Menu implements LinkSource {
-  item: Item = "clever_corgi";
+  item: Item = "ui_style";
   /** The same model and manager the new-tab picker uses. */
   agents: LauncherMenu | null = null;
   managing(): boolean {
@@ -553,6 +560,15 @@ export class Menu implements LinkSource {
   /** The full report, where the report wrote one. */
   full_path: string | null = null;
   private gathering = false;
+  private log: eventLogView.View | null = null;
+  private log_preview = new eventLogView.View();
+  private get logPath(): string {
+    return this.log?.path || this.log_preview.path;
+  }
+  private log_card: { bounds: Rect; index: number } | null = null;
+  inputField(): Dialog | null {
+    return (this.log?.typing ? this.log.search : null) ?? this.modelSearch() ?? this.editing;
+  }
   /** Asks for a redraw when something arrives without input, as the report does. */
   changed: () => void = () => {};
   /** What Report a bug put on the clipboard, and until when its option says so. */
@@ -569,7 +585,7 @@ export class Menu implements LinkSource {
   private list_first = 0;
   /** Whether the prefix key came last; setup runs only detach after it. */
   after_prefix = false;
-  /** Places brand marks in the model picker where the host shows images. */
+  /** Places provider marks where the host shows images. */
   marks: Marks | null = null;
   /** The model picker Clever Corgi's Model opens, the prompt's own. */
   private model_picker: modelPicker.Picker | null = null;
@@ -639,12 +655,16 @@ export class Menu implements LinkSource {
   private expand = new Growth();
   /** Pointer targets follow the frame actually drawn during expansion. */
   private rendered: { cols: number; rows: number; layout: Layout } | null = null;
-  static open(): Menu {
-    return new Menu();
+  static open(localSocket?: string): Menu {
+    const menu = new Menu();
+    if (localSocket) menu.log_preview.path = os.serverLogPath(localSocket);
+    return menu;
   }
   private code_draft: codePalette.Choice | null = null;
   close(): void {
     this.code_draft = null;
+    this.log = null;
+    this.log_card = null;
     this.clearAim();
     this.intensity_drag = null;
     this.import_picker.close();
@@ -655,8 +675,12 @@ export class Menu implements LinkSource {
   draggingIntensity(): boolean {
     return this.intensity_drag !== null;
   }
-  intensityKey(key: keys.Key | null, prefs: Preferences): Apply | null {
-    if (this.item !== "flourishes" || this.focus !== "options") return null;
+  /** Whether the options' cursor is on the intensity slider, which takes ← and →. */
+  private onSlider(s: Status, prefs: Preferences): boolean {
+    return this.focus === "options" && this.options(s, prefs)[this.cursor]?.slider !== undefined;
+  }
+  intensityKey(key: keys.Key | null, s: Status, prefs: Preferences): Apply | null {
+    if (!this.onSlider(s, prefs)) return null;
     const current = this.previewIntensity(prefs);
     let value: number;
     switch (key) {
@@ -688,7 +712,8 @@ export class Menu implements LinkSource {
     return value === null ? null : { kind: "corgi_intensity", value };
   }
   private intensityAt(l: Layout, x: number): number {
-    return clamp(Math.round(((x - l.options.x - 2) * 20) / Math.max(1, l.options.w - 4)) * 5, 0, 100);
+    const t = settingRow.track(l.options.x, l.options.w);
+    return clamp(Math.round(((x - t.start) * 20) / Math.max(1, t.end - t.start)) * 5, 0, 100);
   }
   /** The import picker while the list's cursor is on an import source,
    * switched to that source. A copy keeps the source it started from. */
@@ -725,6 +750,14 @@ export class Menu implements LinkSource {
       visible = this.item === "clever_corgi" && l !== null && !(l.single && this.focus === "list");
     if (visible && !this.models_visible) void conn.call("inference.configure", {}).catch(() => {});
     this.models_visible = visible;
+    if (this.item === "report_bug" && this.log_card && l && !(l.single && this.focus === "list")) {
+      const view = this.log ?? this.log_preview,
+        { limit } = logRows(this.log_card.bounds, this.log);
+      void view.poll(conn, limit, now).then(changed => {
+        if (changed && this.item === "report_bug" && this.log_card && (this.log ?? this.log_preview) === view)
+          this.changed();
+      });
+    }
     const picker = this.importing();
     return (picker !== null && (await picker.poll(conn))) || hovered;
   }
@@ -744,6 +777,13 @@ export class Menu implements LinkSource {
    * they have focus; false for the rest. Enter and Esc go on to save or
    * cancel the field. */
   key(byte: number): boolean {
+    if (byte === 9 && this.tabLog()) return true;
+    if (byte === 47 && this.item === "report_bug" && this.log_card && !this.log?.typing) {
+      this.focus = "options";
+      this.cursor = this.log_card.index;
+      this.log ??= new eventLogView.View();
+    }
+    if (this.cursor === this.log_card?.index && this.log?.key(byte)) return true;
     const models = this.model_picker;
     if (models) {
       // Enter, Esc and Tab, and Space outside a search, go on to pick, close or move.
@@ -772,6 +812,8 @@ export class Menu implements LinkSource {
    * focus: the picker's arrows, or the field's caret movement and Delete.
    * Arrows up and down stay with the field rather than move. */
   sequence(text: string): boolean {
+    if (this.log && keys.parse(text) === "shift_tab" && this.tabLog()) return true;
+    if (this.cursor === this.log_card?.index && this.log?.sequence(text)) return true;
     const models = this.model_picker;
     if (models) {
       // Left goes back, unless there's a search to keep.
@@ -785,6 +827,8 @@ export class Menu implements LinkSource {
     return true;
   }
   paste(byte: number): void {
+    if (this.log?.typing && this.log.search)
+      return this.log.search.pasteByte(byte === 9 || byte === 10 || byte === 13 ? 32 : byte);
     if (this.model_picker) {
       // A pasted line searches; its breaks are spaces.
       const typed = byte === 9 || byte === 10 || byte === 13 ? 32 : byte;
@@ -806,10 +850,23 @@ export class Menu implements LinkSource {
     this.editing = Object.assign(Dialog.init({ agent_command: 0 }, done.template), { selected: false });
     this.editing.position(done.cursor);
   }
+  /** Tab between the expanded feed and the path directly above it. */
+  private tabLog(): boolean {
+    if (!this.log || !this.logPath || !this.log_card) return false;
+    this.log.typing = false;
+    const feed = this.log_card.index;
+    this.cursor = this.cursor === feed ? feed - 1 : feed;
+    return true;
+  }
   /** Moves the cursor within the focused column, past either end to the
    * other when `wrap`. */
   move(next: boolean, s: Status, prefs: Preferences, wrap = true): void {
     this.clearAim();
+    if (this.log && this.log_card) {
+      if (this.cursor === this.log_card.index) this.log.move(next ? 1 : -1);
+      else this.cursor = this.log_card.index;
+      return;
+    }
     if (this.editing) return;
     const models = this.models(s);
     if (models) {
@@ -844,7 +901,7 @@ export class Menu implements LinkSource {
   /** Gives the options focus, on the one in use. False when none can be chosen. */
   openOptions(s: Status, prefs: Preferences): boolean {
     this.clearAim();
-    if (this.importing() || (this.item === "agents" && this.agents)) {
+    if (this.log || this.importing() || (this.item === "agents" && this.agents)) {
       this.focus = "options";
       return true;
     }
@@ -860,12 +917,13 @@ export class Menu implements LinkSource {
     return true;
   }
   /** Esc closes setup, except while adjusting a slider or copying sessions. */
-  escape(): boolean {
+  escape(s: Status, prefs: Preferences): boolean {
     if (this.focus !== "options") return false;
     if (
+      this.log ||
       this.model_picker?.searching ||
       this.model_picker?.editing ||
-      this.item === "flourishes" ||
+      this.onSlider(s, prefs) ||
       this.importing()?.stage === "copying"
     )
       return this.back();
@@ -874,6 +932,11 @@ export class Menu implements LinkSource {
   /** Returns focus to the list. False when it already has it. */
   back(): boolean {
     this.clearAim();
+    if (this.log) {
+      if (this.log.leaveSearch()) return true;
+      this.log = null;
+      return true;
+    }
     if (this.intensity_drag !== null) {
       this.intensity_drag = null;
       return true;
@@ -932,6 +995,10 @@ export class Menu implements LinkSource {
         return { kind: "code_colors", ...choice };
       }
       const option = this.options(s, prefs)[this.cursor];
+      if (option?.log) {
+        this.log = this.log ? null : new eventLogView.View();
+        return null;
+      }
       if (option?.choice !== undefined) {
         this.openModels(s);
         return null;
@@ -964,7 +1031,7 @@ export class Menu implements LinkSource {
     if ("manager" in hit) return null;
     if ("intensity" in hit) {
       this.focus = "options";
-      this.cursor = 0;
+      this.cursor = this.options(s, prefs).findIndex(o => o.slider !== undefined);
       this.intensity_drag = hit.intensity;
       return null;
     }
@@ -993,15 +1060,18 @@ export class Menu implements LinkSource {
       if (this.copying()) return null;
       if (hit.item === this.item && this.focus === "list") return this.enter(s, prefs);
       this.leaveImport();
+      this.log = null;
       this.item = hit.item;
       this.focus = "list";
       return null;
     }
     const option = this.options(s, prefs)[hit.option];
     if (!option || option.disabled) return null;
+    if (this.log && option.apply?.kind === "copy" && option.apply.copied === "log_path") return option.apply;
     this.focus = "options";
     this.cursor = hit.option;
-    if (this.item === "code_colors" || option.choice !== undefined) return this.enter(s, prefs);
+    if (!option.log) this.log = null;
+    if (this.item === "code_colors" || option.log || option.choice !== undefined) return this.enter(s, prefs);
     if (option.edit) {
       if (!this.editing) this.edit(prefs);
       return null;
@@ -1052,7 +1122,12 @@ export class Menu implements LinkSource {
     else if (this.model_picker) return;
     else if ("item" in hit) {
       if (this.focus === "list") this.item = hit.item;
-    } else if ("option" in hit && this.focus === "options" && !this.options(s, prefs)[hit.option]?.disabled)
+    } else if (
+      "option" in hit &&
+      !this.log &&
+      this.focus === "options" &&
+      !this.options(s, prefs)[hit.option]?.disabled
+    )
       this.cursor = hit.option;
   }
   /** Whether (x, y) is on the way from the row's exit point to the options a
@@ -1088,7 +1163,7 @@ export class Menu implements LinkSource {
   private rest(cols: number, rows: number): Layout | null {
     if ((this.expand.from > 0 || this.expand.to > 0) && this.rendered?.cols === cols && this.rendered.rows === rows)
       return this.rendered.layout;
-    return layout(cols, rows, this.growing(cols, rows) ? 1 : 0, this.managing() ? 1 : 0);
+    return layout(cols, rows, this.growing(cols, rows) ? 1 : 0, this.managing() || this.log ? 1 : 0);
   }
   contains(cols: number, rows: number, x: number, y: number): boolean {
     return this.rest(cols, rows)?.b.contains(x, y) ?? false;
@@ -1120,6 +1195,9 @@ export class Menu implements LinkSource {
     }
     if (l.single && this.focus === "list") return null;
     if (x < l.options.x || x >= l.options.x + l.options.w) return null;
+    const card = this.log_card;
+    if (this.item === "report_bug" && card?.bounds.contains(x, y))
+      return !this.log || y === card.bounds.y ? { option: card.index } : null;
     const lines = this.lines(s, prefs, l),
       at_picker = lines.findIndex(line => line.tag === "picker");
     if (at_picker >= 0 && row >= at_picker) {
@@ -1146,8 +1224,9 @@ export class Menu implements LinkSource {
   }
   drawAt(w: Writer, s: Status, prefs: Preferences, cols: number, rows: number, now_ms: number): Rect | null {
     this.drawn_links = [];
+    this.log_card = null;
     const grown = this.grow.toward(this.growing(cols, rows) ? 1 : 0, now_ms),
-      expanded = this.expand.toward(this.managing() ? 1 : 0, now_ms),
+      expanded = this.expand.toward(this.managing() || this.log ? 1 : 0, now_ms),
       l = layout(cols, rows, grown, expanded);
     if (!l) {
       this.rendered = null;
@@ -1287,7 +1366,10 @@ export class Menu implements LinkSource {
       label_w = Math.max(
         0,
         ...lines.map(line =>
-          line.tag === "option" && line.option.toggle === undefined && line.option.choice === undefined
+          line.tag === "option" &&
+          line.option.toggle === undefined &&
+          line.option.choice === undefined &&
+          line.option.slider === undefined
             ? displayWidth(line.option.label)
             : 0,
         ),
@@ -1301,16 +1383,23 @@ export class Menu implements LinkSource {
           w.write(at(x0, y) + border + "─".repeat(sat(right, x0)));
           return;
         case "intensity": {
-          const thumb = Math.round((this.previewIntensity(prefs) * Math.max(0, right - x0 - 1)) / 100);
-          w.write(at(x0, y) + graph + "━".repeat(thumb));
-          w.write((this.focus === "options" ? bright : graph) + "●" + border + "─".repeat(sat(right - x0 - 1, thumb)));
+          const t = settingRow.track(x, width),
+            span = sat(t.end, t.start),
+            thumb = Math.round((this.previewIntensity(prefs) * span) / 100);
+          w.write(at(t.start, y) + graph + "━".repeat(thumb));
+          w.write((this.onSlider(s, prefs) ? bright : graph) + "●" + border + "─".repeat(sat(span, thumb)));
           return;
         }
-        case "intensity_ends":
-          w.write(at(x0, y) + panel + i18n.t`0 Off` + at(right - 10, y) + i18n.t`100 Bright`);
+        case "intensity_ends": {
+          const t = settingRow.track(x, width),
+            bright_end = i18n.t`100 Bright`;
+          w.write(at(t.start, y) + panel + i18n.t`0 Off` + at(t.end + 1 - displayWidth(bright_end), y) + bright_end);
           return;
-        case "corgi_preview":
-          return this.drawCorgiPreview(w, x0, y, Math.min(28, right - x0), line.row, prefs, now_ms);
+        }
+        case "corgi_preview": {
+          const t = settingRow.track(x, width);
+          return this.drawCorgiPreview(w, t.start, y, Math.min(28, right - t.start), line.row, prefs, now_ms);
+        }
         case "art":
           return this.drawArt(w, line.option, line.index, line.row, x, width, y);
         case "binding": {
@@ -1330,6 +1419,10 @@ export class Menu implements LinkSource {
         case "warn":
           w.write(at(x0, y) + (line.tag === "warn" ? warm : panel));
           return writeEllipsis(w, line.text, right - x0);
+        case "section":
+        case "caption":
+          w.write(at(x0 + 2, y) + (line.tag === "section" ? bright : panel));
+          return writeEllipsis(w, line.text, right - x0 - 2);
         case "brief":
           w.write(
             at(x0 + 4, y) + (line.tone === "muted" ? settingRow.normal.muted : line.tone === "warm" ? warm : panel),
@@ -1420,6 +1513,11 @@ export class Menu implements LinkSource {
           return;
         }
         case "option":
+          if (line.option.log) {
+            const bounds = new Rect(x + 1, y, width - 2, l.body - i - 1);
+            this.log_card = { bounds, index: line.index };
+            return this.drawLogCard(w, bounds, this.focus === "options" && this.cursor === line.index);
+          }
           return this.drawOption(w, line, x, width, y, label_w, prefs, now_ms);
         case "picker":
           return this.import_picker.draw(w, pickerArea(l, i), this.focus === "options");
@@ -1464,6 +1562,85 @@ export class Menu implements LinkSource {
       at_char = end;
     }
     w.write(style + palette.fgRgb(fg) + line.slice(at_char) + "\x1b[0m");
+  }
+  private drawLogCard(w: Writer, b: Rect, focused: boolean) {
+    const log = this.log ?? this.log_preview,
+      page = log.page,
+      x = b.x + 2,
+      right = b.x + b.w - 2,
+      { limit, split } = logRows(b, this.log),
+      entries = page?.entries.slice(-limit) ?? [],
+      count = (page?.found ?? 0) - entries.length;
+    frame(w, b, [], focused ? graph : border);
+    w.write(at(x, b.y) + (focused ? graph : bright) + " " + (this.log ? "▾ " : "▸ ") + i18n.t`Event log` + " ");
+    if (!this.log && !log.unavailable && count > 0)
+      w.write((focused ? graph : hint_key) + i18n.t`…${count} more` + " ");
+    let y = b.y + 1;
+    if (log.search) {
+      const found = page?.found ?? 0,
+        total = page ? page.next - page.oldest : 0,
+        count = page ? i18n.t`${found} of ${total}` : "",
+        room = Math.max(1, right - x - displayWidth(count) - 3);
+      w.write(at(x, y) + graph + "/ " + text);
+      writeField(w, log.search, DialogView.scroll(log.search, room), room, text, { caret: log.typing });
+      w.write(at(right - displayWidth(count), y++) + hint_key + count);
+    }
+    if (log.unavailable || !entries.length) {
+      const message = log.unavailable
+        ? i18n.t`Event log unavailable`
+        : !page
+          ? i18n.t`Loading events…`
+          : log.search?.name()
+            ? i18n.t`No matches.`
+            : i18n.t`No events yet`;
+      w.write(at(x, y) + (log.unavailable ? warm : hint_key));
+      writeEllipsis(w, message, right - x);
+    } else {
+      const detailed = !!this.log && b.w >= 92,
+        timeWidth = detailed
+          ? "YYYY-MM-DD HH:MM:SS.sssZ  ".length
+          : split
+            ? "HH:MM:SS.sssZ ".length
+            : "HH:MM:SS ".length,
+        eventX = x + timeWidth,
+        sourceWidth = detailed ? "transcript  ".length : 0,
+        markWidth = 3,
+        room = right - eventX - sourceWidth - markWidth - 1,
+        eventWidth = Math.min(
+          detailed ? Math.max(23, ...entries.map(e => displayWidth(e.message))) : 23,
+          Math.floor((room * 2) / 3),
+        ),
+        sourceX = eventX + eventWidth + 1,
+        subjectX = sourceX + sourceWidth;
+      for (const entry of entries) {
+        const stamp = eventLog.timestamp(entry),
+          subject = entry.subject;
+        w.write(at(x, y) + hint_key + (detailed ? stamp : split ? stamp.slice(11) : stamp.slice(11, 19)));
+        w.write(at(eventX, y) + (entry.level === "warn" || entry.level === "error" ? warm : bright));
+        writeEllipsis(w, entry.message, eventWidth);
+        if (split)
+          w.write(
+            at(x, y + 1) +
+              hint_key +
+              stamp.slice(0, 10) +
+              at(eventX, y + 1) +
+              (entry.kind === "diagnostic" ? entry.level : entry.source),
+          );
+        else if (detailed)
+          w.write(at(sourceX, y) + hint_key + (entry.kind === "diagnostic" ? entry.level : entry.source));
+        let col = subjectX;
+        if (subject?.provider) {
+          writeMark(w, subject.provider, col, y, this.marks);
+          col += markWidth;
+        }
+        if (subject || entry.kind === "diagnostic") {
+          const name = subject ? subject.name || (!subject.provider ? eventLog.reference(subject) : "") : entry.scope;
+          w.write(at(col, y) + text);
+          writeEllipsis(w, name, right - col);
+        }
+        y += split ? 2 : 1;
+      }
+    }
   }
   /** The worktree folder's row of its box, from `x` to `right`: the template,
    * as saved or as typed, its variables green and bad `$`s amber, scrolled to
@@ -1600,15 +1777,11 @@ export class Menu implements LinkSource {
     now_ms: number,
   ) {
     const o = line.option,
-      here = this.focus === "options" && line.index === this.cursor,
+      here = this.focus === "options" && line.index === this.cursor && !this.log?.typing,
       x0 = x + 2,
       right = x + width - 1;
     if (o.art) return this.drawArt(w, o, line.index, 0, x, width, y);
-    if (o.slider !== undefined) {
-      const value = o.slider === 0 ? i18n.t`Off` : `${o.slider}%`;
-      w.write(at(x0, y) + (here ? bright : text) + o.label + at(right - displayWidth(value), y) + bright + value);
-      return;
-    }
+    if (o.slider !== undefined) return settingRow.drawLevel(w, x, y, width, o.label, o.slider, here);
     if (o.toggle !== undefined)
       return settingRow.drawToggle(w, x, y, width, {
         label: o.label,
@@ -1626,6 +1799,7 @@ export class Menu implements LinkSource {
     const copied = o.apply?.kind === "copy" && this.copied?.what === o.apply.copied && now_ms < this.copied.until,
       label = copied ? i18n.t`✓ Copied` : o.label;
     w.write(at(x0 + 4, y) + (o.disabled ? p.quiet : copied ? p.accent : p.label));
+    if (o.apply?.kind === "copy" && o.apply.copied === "log_path") return w.write(shortPath(label, sat(right, x0 + 4)));
     const link = o.link ?? (o.apply?.kind === "open" ? o.apply.url : null),
       label_room = Math.min(label_w, sat(right, x0 + 4));
     if (link !== null) {
@@ -1703,14 +1877,29 @@ export class Menu implements LinkSource {
         art,
       );
     }
-    if (this.item === "report_bug") return out.slice(0, l.body);
+    if (this.item === "report_bug") {
+      // Make space for the card and keep the dog on the last body row.
+      const minimum = this.log?.search ? 4 : 3;
+      if (out.length + minimum > l.body) out = out.filter(line => line.tag !== "blank");
+      let excess = out.length + minimum - l.body;
+      for (let i = out.length - 1; i >= 0 && excess > 0; --i)
+        if (out[i].tag === "note") {
+          out.splice(i, 1);
+          excess--;
+        }
+      if (excess > 0 && out[0]?.tag === "title") out.shift();
+      while (out.length < l.body - 1) out.push({ tag: "blank" });
+      out.push({ tag: "fleas" });
+      return out;
+    }
+    // A short frame cuts the preview from the bottom.
+    if (this.item === "ui_style" && out.length > l.body)
+      return out.filter(line => line.tag !== "blank").slice(0, l.body);
     if (this.item === "code_colors" && out.length > l.body) {
       const cursor = out.findIndex(line => line.tag === "option" && line.index === this.cursor);
       const start = Math.max(0, Math.min(cursor - 1, out.length - l.body));
       return out.slice(start, start + l.body);
     }
-    if (this.item === "flourishes" && out.length > l.body)
-      return out.filter(line => line.tag !== "blank" && line.tag !== "lead").slice(0, l.body);
     // A short frame draws the answer-time chart as one row.
     if (out.length > l.body && out.some(line => line.tag === "chart"))
       out = this.wrapped(s, prefs, l, { ...fit, chart: false });
@@ -1778,7 +1967,8 @@ export class Menu implements LinkSource {
         for (const part of wrap(line.text, sat(room, 2))) out.push({ tag: "problem", text: part });
       else if (line.tag === "option") {
         const at = index++;
-        out.push({ ...line, index: at });
+        if (this.item === "report_bug" && line.option.disabled) out.push({ tag: "glimmer", text: line.option.label });
+        else out.push({ ...line, index: at });
         if (line.option.art)
           for (let row = 1; row < line.option.art; row++) out.push({ tag: "art", option: line.option, index: at, row });
       } else out.push(line);
@@ -1832,12 +2022,12 @@ export class Menu implements LinkSource {
             art: spaceship_rows,
           }),
         ];
-      case "flourishes":
+      case "ui_style":
         return [
-          title(i18n.t`Visual flourishes`),
+          { tag: "section", text: i18n.t`Sidebar` },
+          ...sidebarOptions(prefs.sidebar_position).map(option),
           blank,
-          lead(i18n.t`Sidebar corgi brightness.`),
-          blank,
+          { tag: "section", text: i18n.t`Visual flourishes` },
           option({
             label: i18n.t`Intensity`,
             detail: "",
@@ -1849,7 +2039,7 @@ export class Menu implements LinkSource {
           { tag: "intensity" },
           { tag: "intensity_ends" },
           blank,
-          { tag: "note", text: i18n.t`Preview` },
+          { tag: "caption", text: i18n.t`Preview` },
           ...Array.from({ length: 8 }, (_, row): Line => ({ tag: "corgi_preview", row })),
         ];
       case "readings":
@@ -2132,17 +2322,31 @@ export class Menu implements LinkSource {
               ]
             : []),
           blank,
-          report === null
-            ? { tag: "glimmer", text: i18n.t`Gathering bug report info…` }
-            : option({
-                label: i18n.t`Copy details for a bug report`,
-                detail: "",
-                mark: "none",
-                apply: { kind: "copy", text: bugReport.text(report, settings, true), copied: "details" },
-                action: i18n.t`copy details`,
-              }),
+          option({
+            label: report ? i18n.t`Copy details for a bug report` : i18n.t`Gathering bug report info…`,
+            detail: "",
+            mark: "none",
+            disabled: !report,
+            apply: report ? { kind: "copy", text: bugReport.text(report, settings, true), copied: "details" } : null,
+            action: i18n.t`copy details`,
+          }),
           blank,
-          { tag: "fleas" },
+          option({
+            label: this.logPath ? directoryLabel(this.logPath) : "server.log",
+            detail: "",
+            mark: "none",
+            disabled: !this.logPath,
+            apply: this.logPath ? { kind: "copy", text: this.logPath, copied: "log_path" } : null,
+            action: i18n.t`Copy path`,
+          }),
+          option({
+            label: i18n.t`Event log`,
+            detail: "",
+            mark: "none",
+            apply: null,
+            log: true,
+            action: i18n.t`expand`,
+          }),
         ];
       }
       case "detach":
@@ -2253,11 +2457,6 @@ export class Menu implements LinkSource {
     const flag = (enabled: boolean) =>
       enabled ? { text: i18n.t`On`, tone: "muted" as const } : { text: i18n.t`Off`, tone: "faint" as const };
     switch (item) {
-      case "flourishes":
-        return {
-          text: this.previewIntensity(prefs) === 0 ? i18n.t`Off` : `${this.previewIntensity(prefs)}%`,
-          tone: "muted",
-        };
       case "readings":
         return flag(prefs.resources.enabled);
       case "clever_corgi":
@@ -2277,6 +2476,7 @@ export class Menu implements LinkSource {
         return prefs.worktree_folder === worktreeFolder.default_template
           ? { text: "", tone: "faint" }
           : { text: i18n.t`custom`, tone: "muted" };
+      case "ui_style":
       case "terminal":
       case "about":
       case "report_bug":
@@ -2311,13 +2511,28 @@ export class Menu implements LinkSource {
               : [];
       return [["↑↓", i18n.t`move`], ...enter, ["esc", i18n.t`close`]];
     }
+    if (this.log && this.cursor !== this.log_card?.index)
+      return [
+        ["enter", i18n.t`Copy path`],
+        ["tab", i18n.t`Event log`],
+        ["esc", i18n.t`back`],
+      ];
+    if (this.log)
+      return [
+        ["↑↓", i18n.t`scroll`],
+        ["PgUp/PgDn", i18n.t`page`],
+        this.log.typing ? ["enter", i18n.t`scroll`] : ["/", i18n.t`search`],
+        ["esc", i18n.t`back`],
+        ...(!this.log.typing && this.logPath ? [["tab", i18n.t`Copy path`] as [string, string]] : []),
+      ];
     if (this.item === "agents") return [];
     if (picker) return importHints(picker);
-    if (this.item === "flourishes")
+    if (this.onSlider(s, prefs))
       return [
-        ["←→", i18n.t`adjust`],
         ["home", i18n.t`off`],
         ["end", i18n.t`bright`],
+        ["↑↓", i18n.t`move`],
+        ["←→", i18n.t`adjust`],
         ["esc", i18n.t`back`],
       ];
     if (this.model_picker)
@@ -2337,9 +2552,19 @@ export class Menu implements LinkSource {
           ];
     const option = this.options(s, prefs)[this.cursor];
     const enter: [string, string][] =
-      option && !option.disabled && (option.apply || option.choice !== undefined) ? [["enter", option.action]] : [];
+      option && !option.disabled && (option.apply || option.log || option.choice !== undefined)
+        ? [["enter", option.action]]
+        : [];
+    if (this.item === "report_bug")
+      return [["↑↓", i18n.t`move`], ...enter, ["/", i18n.t`search`], ["esc", i18n.t`close`]];
     return [["↑↓", i18n.t`move`], ...enter, ["←", i18n.t`back`], ["esc", i18n.t`close`]];
   }
+}
+/** Narrow expanded cards put the UTC date and source on a second row. */
+function logRows(b: Rect, expanded: eventLogView.View | null) {
+  const rows = b.h - 2 - (expanded?.search ? 1 : 0),
+    split = !!expanded && b.w < 92 && rows >= 2;
+  return { limit: Math.max(1, Math.floor(rows / (split ? 2 : 1))), split };
 }
 /** The manager fills the options pane, leaving the outer frame intact. */
 function managerArea(l: Layout): Rect {
@@ -2394,6 +2619,38 @@ function pickerArea(l: Layout, line: number): Rect {
   const x0 = l.options.x + 2,
     right = l.options.x + l.options.w - 1;
   return new Rect(x0, l.b.y + 2 + line, right - x0, l.body - line);
+}
+function sidebarLabel(position: SidebarPosition): string {
+  switch (position) {
+    case "left":
+      return i18n.t`Left`;
+    case "top":
+      return i18n.t`Top`;
+    case "auto":
+      return i18n.t`Auto`;
+  }
+}
+function sidebarDetail(position: SidebarPosition): string {
+  switch (position) {
+    case "left":
+      return i18n.t`a column beside the panes`;
+    case "top":
+      return i18n.t`a band above the panes`;
+    case "auto":
+      return i18n.t`top on a portrait window`;
+  }
+}
+function sidebarOptions(current: SidebarPosition): Option[] {
+  return sidebar_positions.map(position => sidebarOption(position, current));
+}
+function sidebarOption(position: SidebarPosition, current: SidebarPosition): Option {
+  return {
+    label: sidebarLabel(position),
+    detail: sidebarDetail(position),
+    mark: position === current ? "on" : "off",
+    apply: position === current ? null : { kind: "sidebar_position", position },
+    action: i18n.t`use`,
+  };
 }
 function onOff(enabled: boolean, kind: "readings", details: [string, string]): Option[] {
   return [true, false].map((value, i) => ({
@@ -2456,11 +2713,11 @@ function keyLine(preset: km.Preset, prefix: km.Prefix): [string, string][] {
   ];
 }
 /** The rounded border, with a divider down each listed column. */
-function frame(w: Writer, b: Rect, dividers: number[]): void {
+function frame(w: Writer, b: Rect, dividers: number[], ink = border): void {
   for (let row = 0; row < b.h; row++) {
     const top = row === 0,
       bottom = row === b.h - 1;
-    w.write(at(b.x, b.y + row) + border + (top ? "╭" : bottom ? "╰" : "│"));
+    w.write(at(b.x, b.y + row) + ink + (top ? "╭" : bottom ? "╰" : "│"));
     if (top || bottom) w.write("─".repeat(b.w - 2));
     else w.splat(" ", b.w - 2);
     w.write(top ? "╮" : bottom ? "╯" : "│");

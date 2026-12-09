@@ -24,7 +24,7 @@ jobs:
       - name: Native layer key
         id: native-key
         shell: bash
-        run: echo "hash=$(git rev-parse HEAD:native HEAD:scripts/zig HEAD:build.ts HEAD:.github/workflows/platform.yml | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+        run: echo "hash=$(git rev-parse HEAD:native HEAD:scripts/zig HEAD:scripts/tools.sh HEAD:build.ts HEAD:.github/workflows/platform.yml | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
       - id: native
         uses: actions/cache@v6
         with:
@@ -68,8 +68,9 @@ jobs:
       - name: Typecheck
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: bun typecheck.ts --ci
+      # tools/benchmarks need Linux and run by hand.
       - name: Unit tests
-        run: bun test src
+        run: bun test src ./tools/*.test.ts
       # Suites that never start corgi-test; the integration shards leave them out.
       - name: Standalone suites
         run: bun integration.ts --standalone

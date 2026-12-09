@@ -83,6 +83,13 @@ test("sidebar geometry preserves compact, search, width, panel and drawer bounda
           }
 });
 
+test("top sidebar leaves the first pane row and the PR panel below the sidebar", () => {
+  const view = View.init(100, 40, true, 0, 0, null, 12).withLeftPanel(24).withPanel(30);
+  view.archive_count = 2;
+  expect(view.area()).toEqual(new Rect(24, 12, 46, 28));
+  expect(view.hit(view.agentsX() + 10, view.agents().middle() + 1)).toEqual({ tag: "agent_view", archived: true });
+});
+
 test("controller pane geometry agrees with its complete sidebar without constructing it", () => {
   const view = new Controller(
     transport(async () => {

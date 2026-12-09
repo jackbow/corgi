@@ -8,6 +8,8 @@ export class Notice {
   private offset = 0;
   private height = 0;
   private length = 0;
+  /** Where the card was last drawn. */
+  box: Rect | null = null;
   get open(): boolean {
     return this.message !== null;
   }
@@ -29,7 +31,9 @@ export class Notice {
       this.message = [
         `${endpoint.name} · ${endpoint.description()}`,
         "",
-        "Another viewer moved this machine to a release this one can't talk to.",
+        endpoint.movedBy
+          ? `A viewer on ${endpoint.movedBy} moved this machine to a release this one can't talk to.`
+          : "This machine now runs a release this viewer can't talk to.",
         "Ctrl+R moves it back to this viewer's release; its shells and agents keep running.",
         ...(endpoint.updateError ? ["", "Update failed", ...this.updateLines(endpoint)] : []),
       ];
@@ -67,6 +71,7 @@ export class Notice {
     else if (value === "\x1b[6~") this.scroll(this.height);
   }
   draw(cols: number, rows: number): string {
+    this.box = null;
     if (!this.message || cols < 6 || rows < 5) return "";
     const width = Math.min(76, cols);
     const lines = this.message.flatMap(line => (line ? text.wrap(line, width - 4) : [""]));
@@ -79,6 +84,7 @@ export class Notice {
       width,
       this.height + 4,
     );
+    this.box = rect;
     const writer = new text.Writer();
     card.draw(writer, {
       rect,

@@ -55,6 +55,7 @@ import {
   providerName,
   statsAny,
   type Agent,
+  type FileView,
   type Transport,
   type Pane,
   type Terminal,
@@ -171,14 +172,21 @@ import * as modelPicker from "./model_picker";
 import type { Marks } from "./provider_mark";
 import * as modelSuggest from "./model_suggest";
 import * as promptModels from "./prompt_models";
-import { shellWords } from "./os";
+import { shellWords, socketPath } from "./os";
 import * as tasks from "./tasks";
 import { Opening } from "./opening";
 import { Machine, type Focus, type Stopped } from "./machine";
+import type * as machineAdd from "./machine_add";
 
 /** `machine` names the SSH machine whose pane had the link, which may point
- * at that machine's own loopback; a link from this computer has none. */
-export type Effect = { write_terminal: string } | { open_url: string; machine?: number };
+ * at that machine's own loopback, or whose image or binary file it is; a link
+ * from this computer has none. */
+export type Effect =
+  | { write_terminal: string }
+  | { open_url: string; machine?: number }
+  | { open_image: string; machine?: number }
+  | { open_file: string; machine: number }
+  | { download_file: string; machine: number };
 type HoverMenu = "launcher" | "scope";
 /** A paste goes to the text field that owned the keyboard when it began, or
  * to the focused pane when none did. */
@@ -200,6 +208,11 @@ type Keyboard = "pane" | "review" | { sidebar: sidebarFocus.State };
  * edge goes on to the next. */
 type Region = "sidebar" | "panes" | "review";
 const regions: Region[] = ["sidebar", "panes", "review"];
+const lateral: Record<Direction, Direction | null> = { left: "up", right: "down", up: null, down: null };
+function portrait(cols: number, rows: number, cell: { width: number; height: number } | null): boolean {
+  const { width, height } = cell ?? { width: 1, height: 2 };
+  return rows * height > cols * width;
+}
 interface PasteCard {
   pane: number;
   notice: hostClipboard.Notice;
@@ -244,11 +257,13 @@ function tabWheel(button: number): boolean | null {
       return null;
   }
 }
-/** A file a link names, which a click opens in `corgi __view`. */
+/** A file a link opens in a pane or in this computer's desktop viewer. */
 interface OpenFile {
   path: string;
   line: number | null;
+  end_line: number | null;
   column: number | null;
+  desktop?: "image" | "file";
 }
 /** The file a link in a pane names on its machine, where it was found. */
 interface LinkedFile {
@@ -256,6 +271,8 @@ interface LinkedFile {
   ref: fileRef.Ref;
   /** It's an image, which the link's card shows. */
   image: boolean;
+  /** It's a binary file, which a remote pane downloads and opens rather than peeks. */
+  binary: boolean;
 }
 /** A pressed link or port row, tracked until release confirms it wasn't a drag. */
 interface PortClick {
@@ -373,6 +390,8 @@ class InputState {
   /** The pane whose app took the held mouse button; its drag and release
    * follow it outside the pane. */
   pane_press: number | null = null;
+  /** The link under a hover card dismissed by the current key or prefix. */
+  key_link: linkTooltip.Link | null = null;
   /** Where the bracketed paste in progress goes; null outside a paste. */
   paste: Paste | null = null;
   tab_drag: TabDrag | null = null;
@@ -521,6 +540,10 @@ export class Controller {
   }
   /** Opens the machine dropdown, in a viewer that shows several machines. */
   onMachines: (() => void) | null = null;
+  /** The SSH config's hosts that lists of machines offer to add, in a viewer that can add them. */
+  machine_adds: machineAdd.Adds | null = null;
+  /** Removes a machine from this viewer and the saved ones, in a viewer that shows several. */
+  onRemoveMachine: ((machine: Machine) => void) | null = null;
   onConnectivity: (() => void) | null = null;
   paste_target: Paste | null = null;
   paste_progress: pasteProgress.State | null = null;
@@ -569,11 +592,16 @@ export class Controller {
     this.host.iterm2_pointer = value;
   }
   link_tooltip = new linkTooltip.State();
-  link_copy_press: linkTooltip.Link | null = null;
+  link_press: {
+    link: linkTooltip.Link;
+    button: linkTooltip.Button | null;
+    open?: linkTooltip.OpenTarget;
+    download?: string;
+  } | null = null;
   /** Each machine's files, read here or through its daemon, and whether the
    * paths its panes show name them. */
   private file_places = new WeakMap<Machine, { files: fileAccess.Files; refs: fileRef.Resolver }>();
-  private filesOn(machine: Machine): { files: fileAccess.Files; refs: fileRef.Resolver } {
+  filesOn(machine: Machine): { files: fileAccess.Files; refs: fileRef.Resolver } {
     let place = this.file_places.get(machine);
     if (!place) {
       const files = machine.remote
@@ -605,6 +633,8 @@ export class Controller {
     this.dirty = true;
     this.wake();
   });
+  /** Most recently used file viewer panes on each machine. */
+  private file_viewers = new WeakMap<Machine, number[]>();
   private prompt_preview: PromptPreview | null = null;
   /** The frame being drawn's pictures, on a host that shows Kitty images. */
   private pictures: hostImages.FrameImages | null = null;
@@ -640,7 +670,7 @@ export class Controller {
   hide_connection_signals = false;
   resource_aim: resourceTooltip.Aim | null = null;
   ui_mouse_down = false;
-  sidebar_drag: "width" | "split" | "prs" | null = null;
+  sidebar_drag: sidebar.Grip | "prs" | null = null;
   agent_drag: AgentDrag | null = null;
   private agent_recency = false;
   private dock_history = new Map<number, { revision: bigint; undo: number; redo: number }>();
@@ -942,6 +972,17 @@ export class Controller {
     machine.settled = () => {
       if (this.dirty) this.wake();
     };
+  }
+  /** Lets `machine` go, once another is shown: its rows leave the sidebar. */
+  forget(machine: Machine): void {
+    if (machine === this.machine || !this.machines.includes(machine)) return;
+    this.machines.splice(this.machines.indexOf(machine), 1);
+    this.machines_by_id.delete(machine.id);
+    this.reviewing.delete(machine);
+    if (this.machine_filter === machine) this.machine_filter = null;
+    this.cancelWorkspaceDrag();
+    this.workspace_offset = this.sidebarView([]).workspace_offset;
+    this.dirty = true;
   }
   /** Shows `machine`. What was open for the last one closes, since menus,
    * dialogs and selections name its ids. */
@@ -1360,8 +1401,7 @@ export class Controller {
   private async moveFocus(to: Direction): Promise<void> {
     this.closeWorktreeCard();
     if (this.moveWithin(to)) return;
-    const at = regions.indexOf(this.region());
-    switch (to === "left" ? regions[at - 1] : to === "right" ? regions[at + 1] : undefined) {
+    switch (this.regionToward(to)) {
       case "sidebar":
         return this.enterSidebar();
       case "panes":
@@ -1369,6 +1409,23 @@ export class Controller {
         return this.sidebar_focus ? this.openSidebarRow(true) : this.giveKeyboard("pane");
       case "review":
         return this.enterReview();
+    }
+  }
+  private regionToward(to: Direction): Region | undefined {
+    const region = this.region();
+    if (!this.sidebarView([]).band) {
+      const at = regions.indexOf(region);
+      return to === "left" ? regions[at - 1] : to === "right" ? regions[at + 1] : undefined;
+    }
+    switch (to) {
+      case "up":
+        return region === "sidebar" ? undefined : "sidebar";
+      case "down":
+        return region === "sidebar" ? "panes" : undefined;
+      case "left":
+        return region === "review" ? "panes" : undefined;
+      case "right":
+        return region === "panes" ? "review" : undefined;
     }
   }
   private region(): Region {
@@ -1379,9 +1436,10 @@ export class Controller {
   private moveWithin(to: Direction): boolean {
     const focus = this.sidebar_focus;
     if (focus) {
-      if (to !== "up" && to !== "down") return false;
+      const toward = this.sidebarView([]).band ? lateral[to] : to;
+      if (toward !== "up" && toward !== "down") return false;
       const entries = this.sidebarEntries();
-      if (!focus.cross(this.workspaceRef(this.current().id), entries, to === "up")) return false;
+      if (!focus.cross(this.workspaceRef(this.current().id), entries, toward === "up")) return false;
       this.revealCursor(entries);
       return true;
     }
@@ -1624,27 +1682,83 @@ export class Controller {
     this.rememberAgent();
     if (owner.id !== this.current().id) this.switchWorkspace(owner.id);
     this.navigation.focus(this.runtime.workspaces, id, remember);
+    if (this.pane(id)?.view) this.rememberFilePane(id);
     this.headless_notice = null;
     this.rememberAgent();
     this.followReview();
     this.observeFocus();
   }
   area(): Rect {
-    const width = sidebar.View.fitWidth(
-      this.width,
-      sidebar.View.widthFor(this.width, this.sidebar_open, this.height, this.agent_picker !== null),
-      this.prefs.sidebar_width,
-    );
-    return sidebar.View.paneArea(
+    return this.sidebarFrame().area();
+  }
+  private sidebarDragged(drag: sidebar.Grip | "prs"): Partial<Preferences> {
+    const { sidebar_width, sidebar_split, sidebar_height } = this.host.prefs;
+    switch (drag) {
+      case "width":
+        return { sidebar_width };
+      case "split":
+        return { sidebar_split };
+      case "height":
+        return { sidebar_height };
+      case "prs":
+        return { conversation_prs_width: this.prefs.conversation_prs_width };
+    }
+  }
+  private dragSidebar(drag: sidebar.Grip | "prs", x: number, y: number): void {
+    switch (drag) {
+      case "width":
+        this.host.prefs.sidebar_width = Math.min(Math.max(x + 1, 20), Math.max(20, sat(this.width, 20)));
+        return;
+      case "split":
+        this.host.prefs.sidebar_split = sidebar.View.splitFor(this.height, y + 1);
+        return;
+      case "prs": {
+        const side = this.sidebarFrame();
+        const start = side.area().x - side.left_panel;
+        this.prefs.conversation_prs_width = Math.max(24, x - start + 1);
+        this.prefs.conversation_prs_width = this.conversationPRWidth(side.beside());
+        return;
+      }
+      case "height": {
+        const band = sidebar.View.bandFor(this.width, this.height, true, y + 1);
+        if (band > 0) this.host.prefs.sidebar_height = band;
+        return;
+      }
+    }
+  }
+  private wantsTop(): boolean {
+    switch (this.prefs.sidebar_position) {
+      case "left":
+        return false;
+      case "top":
+        return true;
+      case "auto":
+        return portrait(this.width, this.height, this.cell_pixels);
+    }
+  }
+  sidebarBand(): number {
+    if (!this.wantsTop() || this.sidebar_focus?.drawer) return 0;
+    return sidebar.View.bandFor(this.width, this.height, this.sidebar_open, this.prefs.sidebar_height);
+  }
+  /** The sidebar's outer geometry (width, band, panel, tab bar) without building row lists. */
+  private sidebarFrame(): sidebar.View {
+    let view = sidebar.View.init(
       this.width,
       this.height,
-      width,
-      this.reviewWidth(width),
-      this.sidebar_focus?.drawer ?? null,
-      this.conversationPRWidth(width),
-    );
+      this.sidebar_open,
+      0,
+      0,
+      this.host.prefs.sidebar_split,
+      this.sidebarBand(),
+    )
+      .withSearch(this.agentSearch())
+      .withWidth(this.host.prefs.sidebar_width);
+    view = view.withPanel(this.reviewWidth(view.beside())).withLeftPanel(this.conversationPRWidth(view.beside()));
+    view.drawer = this.sidebar_focus?.drawer ?? null;
+    view.focus = this.sidebar_focus?.section() ?? null;
+    return view;
   }
-  sidebarView(entries: Entry[]): sidebar.View {
+  sidebarView(entries: Entry[], rows?: WorkspaceEntry[]): sidebar.View {
     const offset = this.agent_picker ? this.agent_picker.offset : this.agentOffset().get();
     let view = sidebar.View.init(
       this.width,
@@ -1653,10 +1767,11 @@ export class Controller {
       offset,
       entries.length,
       this.host.prefs.sidebar_split,
+      this.sidebarBand(),
     )
       .withSearch(this.agentSearch())
       .withWidth(this.host.prefs.sidebar_width);
-    view = view.withPanel(this.reviewWidth(view.width)).withLeftPanel(this.conversationPRWidth(view.width));
+    view = view.withPanel(this.reviewWidth(view.beside())).withLeftPanel(this.conversationPRWidth(view.beside()));
     // Workspace rows, and so paging, depend on whether readings are shown.
     view.resources = this.prefs.resources;
     view.gpus = resourceTooltip.gpuCount(this.runtime.resources) > 0;
@@ -1668,13 +1783,13 @@ export class Controller {
       this.archived_offset,
       this.sidebar_focus !== null && "archived" in this.sidebar_focus.cursor,
     );
-    const rows = this.workspaceRows();
+    const list = rows ?? this.workspaceRows();
     view = view
       .withWorkspaces(
-        rows.length,
+        list.length,
         this.workspace_offset,
-        rows.map(row => row.machine),
-        rows.map(row => row.collapsed),
+        list.map(row => row.machine),
+        list.map(row => row.collapsed),
       )
       .withEntries(entries)
       .withRename(this.inline_rename);
@@ -2217,26 +2332,32 @@ export class Controller {
         entry.link_forwards = machine.remote ? machine.forwards : null;
         for (const p of runtime.panes) {
           if (p.agent.provider === null || ws.model.tabForPane(p.id) === null) continue;
-          sidebar.tally(entry, p.agent.state, p.agent.attention);
-          if (unread(p.agent.observation)) entry.unread += 1;
+          sidebar.tally(entry, p.agent.state, p.agent.attention, p.agent.paused);
+          if (unread(p.agent.observation) && !p.agent.paused) entry.unread += 1;
         }
         for (const session of agentRows.sessions(runtime)) {
           if (session.workspace !== ws.id) continue;
-          sidebar.tally(entry, session.state, session.attention);
-          if (unread(session.observation)) entry.unread += 1;
+          const paused = session.agent?.paused ?? false;
+          sidebar.tally(entry, session.state, session.attention, paused);
+          if (unread(session.observation) && !paused) entry.unread += 1;
         }
         return entry;
       });
   }
   /** The agent list; `unfolded` keeps the agents of folded sections. */
   /** One machine's agents, with its own IDs and saved ordering. */
-  private machineAgents(workspace: number, machine = this.machine): agentRows.Row[] {
+  private machineAgents(
+    workspace: number,
+    machine = this.machine,
+    conversations?: subagentTooltip.ConversationIndex,
+  ): agentRows.Row[] {
     const runtime = machine.runtime,
       ws = runtime.workspaces.items.find(ws => ws.id === workspace);
     if (!ws) return [];
     const shown = machine === this.machine,
       focus = this.model().count > 0 ? this.nav().tab().focus : 0;
-    const rows = agentRows.rows(runtime, ws, milliTimestamp());
+    const index = conversations ?? subagentTooltip.indexConversations(runtime.conversations);
+    const rows = agentRows.rows(runtime, ws, milliTimestamp(), false, index);
     for (const { entry } of rows) {
       const target = entry.target,
         chat = "headless" in target ? runtime.corgi_sessions.find(s => s.id === target.headless) : null,
@@ -2246,7 +2367,7 @@ export class Controller {
         (pane != null
           ? this.headless_notice === null && focus === pane
           : "headless" in target && this.headless_notice === target.headless);
-      const conversation = runtime.conversations.find(c => c.id === entry.conversation);
+      const conversation = index.by_id.get(entry.conversation);
       if (conversation) entry.context = contextView(conversation.context);
       if (shown && "pane" in target) entry.notes = this.review.noteCount(target.pane);
     }
@@ -2343,7 +2464,8 @@ export class Controller {
     for (const machine of machines) {
       if (machine !== this.machine && !machine.presence().online) continue;
       const shown = machine === this.machine,
-        totals = grouped ? this.workspaceEntries(machine) : [];
+        totals = grouped ? this.workspaceEntries(machine) : [],
+        conversations = subagentTooltip.indexConversations(machine.runtime.conversations);
       for (const ws of machine.runtime.workspaces.items) {
         if (ws.archived && (!shown || ws.id !== this.current().id)) continue;
         if (this.prefs.agents !== "all" && !this.inScope(ws.id)) continue;
@@ -2370,7 +2492,7 @@ export class Controller {
           );
           if (folded) continue;
         }
-        const rows = this.machineAgents(ws.id, machine);
+        const rows = this.machineAgents(ws.id, machine, conversations);
         if (this.agent_recency) {
           for (const { entry, start } of rows) {
             const checkout = worktreeAgents.listedWorktree(ws.worktrees, entry.target, entry.cwd);
@@ -2519,10 +2641,16 @@ export class Controller {
     if (!ws) return null;
     for (let tab_index = 0; tab_index < ws.model.count; tab_index++)
       for (const p of runtime.panes)
-        if (p.agent.provider !== null && ws.model.tabForPane(p.id) === tab_index && unread(p.agent.observation))
+        if (
+          p.agent.provider !== null &&
+          ws.model.tabForPane(p.id) === tab_index &&
+          unread(p.agent.observation) &&
+          !p.agent.paused
+        )
           return viewerRef.pane(machine.id, p.id);
     for (const session of agentRows.sessions(runtime))
-      if (session.workspace === ws.id && unread(session.observation)) return viewerRef.headless(machine.id, session.id);
+      if (session.workspace === ws.id && unread(session.observation) && !session.agent?.paused)
+        return viewerRef.headless(machine.id, session.id);
     return null;
   }
   /** The headless sessions the sidebar lists: the agents', and the prompt's
@@ -2818,8 +2946,9 @@ export class Controller {
       .findIndex(tab => tab.id === id);
     return i < 0 ? null : i;
   }
-  /** Whether a tab menu's target (pane, workspace, or tab) has disappeared. */
+  /** Whether a tab menu's target (pane, workspace, tab or machine) has disappeared. */
   private tabMenuStale(context: TabMenu): boolean {
+    if (context.machine) return !this.machines_by_id.has(context.tab);
     if (context.subgroup !== null)
       return !this.runtime.workspaces.items
         .find(ws => ws.id === context.tab)
@@ -2948,6 +3077,23 @@ export class Controller {
     this.dirty = true;
     return this.tab_menu;
   }
+  /** Opens a remote machine's header menu: fold its group, or remove it. */
+  openMachineMenu(machine: Machine, x: number, y: number): void {
+    if (!machine.remote || !this.onRemoveMachine || !this.machines.includes(machine)) return;
+    this.closeMenu();
+    this.search_mode = false;
+    this.cancelDividers();
+    this.selection = null;
+    this.tab_menu = new TabMenu({
+      tab: machine.id,
+      machine: true,
+      folded: machine.collapsed,
+      anchor_x: x,
+      anchor_y: y,
+    });
+    this.tab_menu.highlightFirst();
+    this.dirty = true;
+  }
   /** Opens the current workspace's menu one line into its sidebar row and
    * centered across it, or centered near the top with the sidebar closed. */
   private openCurrentWorkspaceMenu(): void {
@@ -3072,6 +3218,12 @@ export class Controller {
       return;
     }
     this.closeMenu();
+    if (context.machine) {
+      const machine = this.machines_by_id.get(context.tab);
+      if (machine && item === "fold") this.toggleMachine(machine);
+      else if (machine && item === "remove") this.onRemoveMachine?.(machine);
+      return;
+    }
     if (item === "archive-chat" || item === "restore-chat") {
       const chat = context.chat;
       if (!chat) return;
@@ -3463,9 +3615,10 @@ export class Controller {
       if (index === null) return;
       initial = this.runtime.workspaces.items[index].name;
     }
-    // Without a workspace, a remote machine's dialog starts at its home, not the viewer's folder.
-    const start = this.machine.remote && !this.current().id ? "~" : this.currentCwd();
-    this.name_dialog = id === null ? this.folderDialog(start, null) : Dialog.init({ workspace_name: id }, initial);
+    this.name_dialog =
+      id === null
+        ? this.folderDialog(this.workspaceStart(this.machine), null)
+        : Dialog.init({ workspace_name: id }, initial);
     this.prepareName();
   }
   /** Opens the folder browser on workspace `id`'s folder, to move it. */
@@ -3477,17 +3630,31 @@ export class Controller {
     this.prepareName();
     this.fitNameDialog();
   }
-  /** The folder browser at `cwd`, on the shown machine's folders. */
+  /** The folder browser at `cwd`, on the shown machine's folders. A new
+   * workspace may go on another machine instead. */
   private folderDialog(cwd: string, moving: newWorkspace.Moving | null): newWorkspace.Dialog {
-    const files = new newWorkspace.Reader(
-        this.machine.remote ? newWorkspace.remote(this.machine) : newWorkspace.here(),
-      ),
-      dialog = new newWorkspace.Dialog(newWorkspace.Browser.init(cwd, files), moving);
+    const files = new newWorkspace.Reader(newWorkspace.place(this.machine)),
+      dialog = new newWorkspace.Dialog(newWorkspace.Browser.init(cwd, files), moving, {
+        machine: this.machine,
+        machines: moving === null ? this.machines : [],
+        adds: this.machine_adds,
+        start: machine => this.workspaceStart(machine),
+      });
     dialog.changed = () => {
       this.dirty = true;
       this.wake();
     };
     return dialog;
+  }
+  /** Where the New workspace dialog browses `machine` from: the folder the
+   * last workspace it made there went in, else that of the workspace shown
+   * there. Without one, a remote machine starts at its home, not the
+   * viewer's folder. */
+  private workspaceStart(machine: Machine): string {
+    if (machine.new_workspace_folder !== null) return machine.new_workspace_folder;
+    if (machine === this.machine) return machine.remote && !this.current().id ? "~" : this.currentCwd();
+    const ws = machine.navigation.current(machine.runtime.workspaces);
+    return ws.id ? ws.cwd : machine.remote ? "~" : this.start_folder;
   }
   /** Adds a workspace, and shows it unless the user has gone elsewhere. */
   private newWorkspace(name: string, cwd: string): void {
@@ -3526,6 +3693,8 @@ export class Controller {
     if (d instanceof newWorkspace.Dialog) d.fit(this.width, this.height);
   }
   dismissName(): void {
+    // A host typed in its list of machines isn't probed any longer.
+    if (this.name_dialog instanceof newWorkspace.Dialog && this.name_dialog.choosing) this.name_dialog.closeMachines();
     this.name_dialog = null;
   }
   /** How long the viewer waits between frames: a display frame while a
@@ -3564,6 +3733,8 @@ export class Controller {
     if (dialog.saving) return;
     const target = dialog.target,
       fresh = dialog instanceof newWorkspace.Dialog ? dialog : null,
+      // A new workspace goes on the machine its dialog chose.
+      machine = fresh?.machine ?? this.machine,
       name = dialog.name(),
       here = this.here();
     if ("workspace_name" in target && !name) {
@@ -3583,7 +3754,7 @@ export class Controller {
       }
     };
     dialog.saving = true;
-    this.later(async lane => {
+    machine.tasks.start(async lane => {
       let pane: number | null = null;
       try {
         // The folder is checked, and made, on the machine the workspace is on.
@@ -3600,8 +3771,13 @@ export class Controller {
         else if ("workspace_name" in target) {
           if (target.workspace_name === null) {
             const id = (await this.execute({ "workspace.create": { name, cwd } }, lane)).workspace;
+            // Only a workspace made is remembered; a cancel leaves no trace.
+            machine.new_workspace_folder = cwd;
             dialog.saving = false;
-            if (here()) this.switchWorkspace(id);
+            if (here()) {
+              if (machine === this.machine) this.switchWorkspace(id);
+              else this.onMachine(machine, { workspace: id });
+            }
             return close();
           }
           await this.edit(
@@ -4702,13 +4878,68 @@ export class Controller {
         this.copyText(String(act.value ?? ""));
         break;
       case "copy-link": {
-        const card = this.linkCard();
-        if (card) {
-          this.copyQuietly(linkTooltip.filePath(card.link.uri) ?? card.link.uri);
+        // A shown card confirms the copy itself; a shortcut has dismissed it.
+        const card = this.linkCard(),
+          link = card?.link ?? this.pointedLink();
+        if (!link) break;
+        const text = linkTooltip.filePath(link.uri) ?? link.uri;
+        if (!card) this.copyText(text);
+        else {
+          this.copyQuietly(text);
           this.link_tooltip.copied_until = milliTimestamp() + 1000;
         }
         break;
       }
+      case "open-image": {
+        const path = this.pointedImage();
+        if (path)
+          this.queueEffect(this.machine.remote ? { open_image: path, machine: this.machine.id } : { open_image: path });
+        break;
+      }
+      case "open-file": {
+        const open = this.pointedOpen();
+        if (open?.kind === "image")
+          this.queueEffect(
+            this.machine.remote ? { open_image: open.path, machine: this.machine.id } : { open_image: open.path },
+          );
+        else if (open?.kind === "file") this.queueEffect({ open_file: open.path, machine: this.machine.id });
+        break;
+      }
+      case "download-file": {
+        const path = this.pointedDownload();
+        if (path) this.queueEffect({ download_file: path, machine: this.machine.id });
+        break;
+      }
+      case "link-next":
+      case "link-prev": {
+        // The first arrow comes in from the card's edge, down at the top and up
+        // at the bottom, or moves from the row the pointer is on.
+        const card = this.linkCard(),
+          rect = card && this.linkCardRect(card),
+          pointer = this.pointer;
+        if (!card || !rect || !pointer) break;
+        const rows = linkTooltip.rows(card),
+          down = act.name === "link-next",
+          current = card.selected ?? linkTooltip.buttonAt(rect, card, pointer.x, pointer.y),
+          from = current ? rows.indexOf(current) : down ? -1 : rows.length,
+          at = Math.max(0, Math.min(rows.length - 1, from + (down ? 1 : -1)));
+        this.link_tooltip.chosen = { button: rows[at], x: pointer.x, y: pointer.y };
+        this.dirty = true;
+        break;
+      }
+      case "link-go": {
+        const card = this.linkCard(),
+          selected = card?.selected;
+        if (selected === "copy") await this.perform({ name: "copy-link" });
+        else if (selected === "open")
+          await this.perform({ name: card?.open?.kind === "file" ? "open-file" : "open-image" });
+        else if (selected === "download") await this.perform({ name: "download-file" });
+        break;
+      }
+      case "link-close":
+        this.link_tooltip.cancel();
+        this.dirty = true;
+        break;
       case "paste":
         if (this.clipboard !== null) {
           // A pane still opening takes no pastes.
@@ -4998,6 +5229,7 @@ export class Controller {
       // A paste is no keys.
       if (term.pasting()) return;
       const asked = file.hosted.key(bytes, file.rows);
+      if (asked !== filePane.quit_request) this.rememberFilePane(term.id);
       if (asked) term.send(asked);
       this.dirty = true;
       return;
@@ -5025,6 +5257,7 @@ export class Controller {
     if (held ? this.press_dropped : this.dropping_input) return;
     const file = this.filePane(term.id);
     if (file) {
+      if (!isHover(button)) this.rememberFilePane(term.id);
       const copied = file.hosted.mouse(button, x - rect.x, y - rect.y, release, rect.h);
       if (copied) this.copyText(copied);
       this.dirty = true;
@@ -5221,10 +5454,12 @@ export class Controller {
     if (!webLinks.openable(url)) throw Error("InvalidURL");
     this.openLink(url, machine);
   }
-  /** A clicked link: a file's name opens in a pane, anything else in the
-   * browser, through `machine` when it's another computer's. */
+  /** Opens a pane file, a remote desktop file, or a URL on its machine. */
   private openLink(url: string, machine = this.machine, file: OpenFile | null = null): void {
-    if (file) void this.openFile(file.path, file.line, file.column);
+    if (file?.desktop === "image")
+      this.queueEffect(machine.remote ? { open_image: file.path, machine: machine.id } : { open_image: file.path });
+    else if (file?.desktop === "file") this.queueEffect({ open_file: file.path, machine: machine.id });
+    else if (file) void this.openFile(file.path, file.line, file.column, file.end_line);
     else this.queueEffect(machine.remote ? { open_url: url, machine: machine.id } : { open_url: url });
   }
   /** Whether a pending open's pane still has focus, on the machine shown. */
@@ -5365,6 +5600,10 @@ export class Controller {
   private readProfiles(again: boolean): void {
     const machine = this.machine,
       profiles = machine.profiles;
+    if (!profiles.reading && this.launch_previews.completed) {
+      this.launch_previews.completed = false;
+      if (this.usesLearnedModelNames()) profiles.read = false;
+    }
     if (!profiles.due(again, milliTimestamp())) return;
     const launch = this.launcherModel(),
       generation = profiles.generation,
@@ -5825,7 +6064,7 @@ export class Controller {
           this.signin = null;
           this.signin_drag = null;
           this.link_tooltip.cancel();
-          this.link_copy_press = null;
+          this.link_press = null;
           this.agent_launcher = launcher;
           this.corgi_setup = setup;
           if (launch) launch.preview = this.launch_previews.current(launch.cwd, this.runtime.accounts);
@@ -6644,6 +6883,16 @@ export class Controller {
       this.openLauncher(false);
     }
   }
+  private usesLearnedModelNames(): boolean {
+    const { list, data } = this.machine.profiles;
+    return (
+      list.some(p => p.options.model && adapter(p.provider).modelName) ||
+      data.accounts.some(account => {
+        const launch = Row.launch(account.row);
+        return account.options.model && launch && adapter(launch.provider).modelName;
+      })
+    );
+  }
   updateLaunchPreview(): void {
     const cwd = this.launcherModel()?.cwd ?? this.launcherCwd();
     if (!this.launch_previews.poll(this.current().id, cwd)) return;
@@ -7357,7 +7606,7 @@ export class Controller {
   }
   private openSetup(): void {
     this.closeMenu();
-    const setup = SetupMenu.open();
+    const setup = SetupMenu.open(this.machine.remote ? undefined : socketPath());
     setup.agents = this.makeLauncher(true);
     setup.agents.managing = true;
     setup.agents.manager.back = "settings";
@@ -7464,6 +7713,15 @@ export class Controller {
       case "prefix":
         this.openHelp();
         this.help.editPrefix();
+        return;
+      case "sidebar_position":
+        this.host.prefs.sidebar_position = apply.position;
+        this.dirty = true;
+        try {
+          preferences.update({ sidebar_position: apply.position });
+        } catch (error) {
+          this.notice((error as Error).message);
+        }
         return;
       case "readings":
         this.host.prefs.resources.enabled = apply.on;
@@ -7700,6 +7958,8 @@ export class Controller {
     this.onboarding = null;
     if (mode === "keyboard") this.keysNotice(reload);
     else if (target !== null && target !== undefined) this.showImported(target);
+    // Command keys need a Ghostty reload, which a skipped import step never got to say.
+    else if (wizard.preset === "cmux") this.keysNotice(reload);
     this.dirty = true;
   }
   /** Saves the shortcut preset and prefix; true when Ghostty needs a reload. */
@@ -7856,7 +8116,7 @@ export class Controller {
       }
       switch (byte) {
         case 27:
-          if (!setup.escape()) this.closeMenu();
+          if (!setup.escape(s, this.host.prefs)) this.closeMenu();
           break;
         case 113:
           if (!setup.back()) this.closeMenu();
@@ -8258,7 +8518,7 @@ export class Controller {
         ? "launcher"
         : "discard";
     if (this.corgi_setup?.managing()) return this.corgi_setup.agents!.manager.typing() ? "setup" : "discard";
-    if (this.corgi_setup?.editing || this.corgi_setup?.modelSearch()) return "setup";
+    if (this.corgi_setup?.inputField()) return "setup";
     if (this.agent_picker) return "picker";
     if (this.editingName()) return "name";
     if (this.conversation_prs.open && this.conversation_prs.focused) return "discard";
@@ -8288,11 +8548,7 @@ export class Controller {
     }
     if (this.corgi_setup) {
       const manager = this.corgi_setup.managing() ? this.corgi_setup.agents!.manager : null;
-      return manager
-        ? manager.typing()
-          ? manager.input().area
-          : null
-        : (this.corgi_setup.modelSearch()?.area ?? this.corgi_setup.editing?.area ?? null);
+      return manager ? (manager.typing() ? manager.input().area : null) : (this.corgi_setup.inputField()?.area ?? null);
     }
     if (this.agent_picker) return this.agent_picker.query.area;
     if (this.inline_rename) return this.inline_rename.field.area;
@@ -8662,6 +8918,41 @@ export class Controller {
       this.dropping_input = false;
     }
   }
+  /** Whether a mouse batch can coalesce consecutive hovers or wheel ticks
+   * directly into the sidebar/pane fast path without skipping overlay logic. */
+  private canCoalesceMouse(): boolean {
+    const cl = this.input_state;
+    return (
+      !this.hasMenu() &&
+      !this.name_dialog &&
+      !this.corgi_setup &&
+      !this.signin &&
+      !this.moonlander &&
+      !this.onboarding &&
+      !this.inline_rename &&
+      !this.prompt.open &&
+      !this.review.open &&
+      !this.gesture &&
+      !this.agent_drag &&
+      !this.workspace_drag &&
+      !this.sidebar_drag &&
+      !this.review_drag &&
+      !cl.tab_drag &&
+      !cl.divider &&
+      !cl.port_click &&
+      !this.link_press &&
+      this.file_press === null &&
+      this.worktreeDetail() === null &&
+      this.resourceDetail() === null &&
+      this.gitWorkspace() === null &&
+      this.git_hover === null &&
+      this.menu_hover === null &&
+      !this.link_tooltip.target?.file &&
+      !this.linkCard() &&
+      !this.fileCard() &&
+      this.runtime.startup_waits.length === 0
+    );
+  }
   private async route(data: readonly Input[], current: () => boolean): Promise<void> {
     if (!current()) return;
     const cl = this.input_state,
@@ -8670,9 +8961,47 @@ export class Controller {
     if (data.length) cl.active = true;
     for (let i = 0; i < data.length; i++) {
       if (!active()) return;
+      let input = data[i],
+        steps = 1;
+      if (input.kind === "mouse" && !input.mouse.release && i + 1 < data.length && this.canCoalesceMouse()) {
+        const { button, x, y } = input.mouse;
+        if (button === 35 && !this.clicks.pending(milliTimestamp())) {
+          let moved_away = false;
+          while (i + 1 < data.length) {
+            const next = data[i + 1];
+            if (next.kind !== "mouse" || next.mouse.release || next.mouse.button !== 35) break;
+            if (input.mouse.x !== next.mouse.x || input.mouse.y !== next.mouse.y) moved_away = true;
+            input = next;
+            i += 1;
+          }
+          // Leaving and returning to the same cell in one batch still moved
+          // the pointer, so re-arm hover instead of treating it as stationary.
+          if (moved_away && this.pointer && this.pointer.x === input.mouse.x && this.pointer.y === input.mouse.y)
+            this.pointer = null;
+        } else if (button === 64 || button === 65) {
+          while (i + 1 < data.length) {
+            const next = data[i + 1];
+            if (
+              next.kind !== "mouse" ||
+              next.mouse.release ||
+              next.mouse.button !== button ||
+              next.mouse.x !== x ||
+              next.mouse.y !== y
+            )
+              break;
+            steps += 1;
+            i += 1;
+          }
+        }
+      }
+      cl.key_link =
+        input.kind === "key" || input.kind === "text"
+          ? (this.pointedLinkCard() ?? (this.prefix ? cl.key_link : null))
+          : null;
       try {
-        await this.inputEvent(data[i], active);
+        await this.inputEvent(input, active, steps);
       } catch (error) {
+        cl.key_link = null;
         if (cl !== this.input_state) throw error;
         const pasting = cl.paste !== null;
         this.cancelPaste();
@@ -8684,12 +9013,16 @@ export class Controller {
           await this.route(data.slice(end + 1), current);
         }
         throw error;
+      } finally {
+        if (!this.prefix) cl.key_link = null;
       }
     }
   }
   private async textInput(buf: number[], current: () => boolean): Promise<void> {
     let used = 0;
     while (used < buf.length && current()) {
+      // A text input can contain several keys. Only the first and its prefix share the card.
+      if (used > 0 && !this.prefix) this.input_state.key_link = null;
       const byte = buf[used];
       if (byte >= 128) {
         const decoded = keyboard.textKey(buf.slice(used, used + 4));
@@ -8727,6 +9060,12 @@ export class Controller {
         used += decoded.length;
         continue;
       }
+      const card_action = this.linkCardKey({ codepoint: byte, mods: {} });
+      if (card_action) {
+        await this.perform(card_action);
+        used += 1;
+        continue;
+      }
       this.closePasteCard();
       this.pinWorktreeInput(String.fromCharCode(byte));
       const opened = this.pinResourceInput(String.fromCharCode(byte)) || this.pinGitInput(String.fromCharCode(byte));
@@ -8740,7 +9079,7 @@ export class Controller {
       used += 1;
     }
   }
-  private async inputEvent(input: Input, current: () => boolean): Promise<void> {
+  private async inputEvent(input: Input, current: () => boolean, steps = 1): Promise<void> {
     const cl = this.input_state;
     if (input.kind === "paste") {
       if (cl.paste !== null && cl.paste !== "discard") {
@@ -8783,6 +9122,8 @@ export class Controller {
     }
     if (input.kind === "text") return this.textInput(Array.from(input.bytes), current);
     if (input.bytes.length === 1 && input.bytes[0] === 27) {
+      const close = this.linkCardKey({ codepoint: 27, mods: {} });
+      if (close) return this.perform(close);
       this.pinWorktreeInput("\x1b");
       this.link_tooltip.cancel();
       this.dirty = true;
@@ -8816,6 +9157,8 @@ export class Controller {
         return;
       }
     }
+    const card_action = input.kind === "key" ? this.linkCardKey(input.key) : null;
+    if (card_action) return this.perform(card_action);
     if (input.kind !== "mouse") {
       this.endSigninExit();
       this.pinWorktreeInput(latin1(seq));
@@ -8949,7 +9292,7 @@ export class Controller {
       if (this.agent_drag) this.agent_drag.cancelled = true;
       this.pointer = null;
       this.dirty = true;
-    } else if (input.kind === "mouse") await this.mouse(input.mouse);
+    } else if (input.kind === "mouse") await this.mouse(input.mouse, steps);
     else if (cl.tab_drag) {
       this.cancelDock();
     } else if (this.archive_dialog) {
@@ -9006,7 +9349,7 @@ export class Controller {
     } else if (this.corgi_setup) {
       const setup = this.corgi_setup,
         s = this.runtime.inference,
-        intensity = setup.intensityKey(parsed_key, this.prefs);
+        intensity = setup.intensityKey(parsed_key, s, this.prefs);
       if (setup.managing()) {
         const launch = setup.agents!;
         await this.manageAction(launch.manager.sequence(text, launch.manageModel()));
@@ -9081,7 +9424,7 @@ export class Controller {
   /** Columns the tab bar's tabs may take, left of its "+" button. */
   private tabSpace(): number {
     const area = this.area();
-    return Math.max(0, area.x + area.w - this.sidebarView([]).tabX() - 3);
+    return Math.max(0, area.x + area.w - this.sidebarFrame().tabX() - 3);
   }
   private scrollTabs(forward: boolean): void {
     const view = this.layoutView();
@@ -9263,7 +9606,7 @@ export class Controller {
     }
     return false;
   }
-  private async mouse({ button, x, y, release }: Mouse): Promise<void> {
+  private async mouse({ button, x, y, release }: Mouse, steps = 1): Promise<void> {
     const cl = this.input_state;
     if (this.pr_search) {
       this.refreshPRSearch();
@@ -9329,7 +9672,7 @@ export class Controller {
           else {
             const click =
               "tab" in drag.source
-                ? y === 0 &&
+                ? y === drag.area.y - 1 &&
                   render.tabAt(this.layoutView(), this.tabSpace() + 3, x - drag.tabs_x) ===
                     this.model().tabIndex(drag.source.tab)
                 : docking
@@ -9540,9 +9883,9 @@ export class Controller {
     // Moving off the card, its badge and the triangle between closes it, pinned or not.
     if (moved && (button & 32) !== 0 && this.worktreeDetail() !== null && !this.worktreeHoverContains(x, y))
       await this.perform({ name: "worktree-close" });
-    const agent_entries = this.sidebarEntries(),
-      agent_side = this.sidebarView(agent_entries);
     if (this.worktreeDetail() !== null && this.worktreeAgentContains(x, y)) {
+      const agent_entries = this.sidebarEntries(),
+        agent_side = this.sidebarView(agent_entries);
       this.pointer = { x, y };
       if (!release && button === 0) {
         this.worktree_card.pinned = true;
@@ -9724,21 +10067,12 @@ export class Controller {
       if (release) {
         this.sidebar_drag = null;
         try {
-          if (drag === "width") preferences.update({ sidebar_width: this.host.prefs.sidebar_width });
-          else if (drag === "prs") preferences.update({ conversation_prs_width: this.prefs.conversation_prs_width });
-          else preferences.update({ sidebar_split: this.host.prefs.sidebar_split });
+          preferences.update(this.sidebarDragged(drag));
         } catch (error) {
           this.notice((error as Error).message);
         }
       } else if (button === 32) {
-        if (drag === "width")
-          this.host.prefs.sidebar_width = Math.min(Math.max(x + 1, 20), Math.max(20, sat(this.width, 20)));
-        else if (drag === "prs") {
-          const side = this.sidebarView([]),
-            start = side.area().x - side.left_panel;
-          this.prefs.conversation_prs_width = Math.max(24, x - start + 1);
-          this.prefs.conversation_prs_width = this.conversationPRWidth(side.width);
-        } else this.host.prefs.sidebar_split = sidebar.View.splitFor(this.height, y + 1);
+        this.dragSidebar(drag, x, y);
         this.dirty = true;
       }
       this.dirty = true;
@@ -9928,6 +10262,7 @@ export class Controller {
       this.corgi_setup?.hover(this.width, this.height, x, y, this.runtime.inference, this.prefs);
       return;
     }
+    const frame = this.sidebarFrame();
     const managerLaunch = this.launcherModel();
     if (managerLaunch?.managing && (!this.corgi_setup || this.corgi_setup.managing())) {
       this.pointer = { x, y };
@@ -10096,9 +10431,12 @@ export class Controller {
     }
     if (this.agent_picker) {
       const entries = this.pickerEntries();
-      const view = this.sidebarView(entries);
+      const view = this.sidebarView(entries),
+        list = view.agents(),
+        lx = x - view.agentsX(),
+        over = lx >= 0 && lx < list.width && y < list.rows;
       if (!release && (button === 64 || button === 65)) {
-        if (x < view.width && y >= view.middle()) this.moveAgentPicker(button === 65);
+        if (over && y >= list.middle()) this.moveAgentPicker(button === 65);
         return;
       }
       if (!release && button === 0) {
@@ -10108,11 +10446,11 @@ export class Controller {
           this.agent_picker.selected = entries[hit.entry].target;
           this.acceptAgentPicker();
           return;
-        } else if (x < view.width && y === view.middle() + 1) {
+        } else if (over && y === list.middle() + 1) {
           this.ui_mouse_down = true;
-          this.agent_picker.query.position(view.searchOffset() + sat(x, 3));
+          this.agent_picker.query.position(view.searchOffset() + sat(lx, 3));
           return;
-        } else if (x < view.width && y >= view.middle()) {
+        } else if (over && y >= list.middle()) {
           return;
         }
         // A click elsewhere leaves search and retains its usual action.
@@ -10162,6 +10500,8 @@ export class Controller {
     }
     if (this.name_dialog) {
       const dialog = this.name_dialog;
+      // As for keys: a list the screen shrank under is closed before the pointer lands.
+      this.fitNameDialog();
       if (!release && button === 0) {
         this.ui_mouse_down = true;
         switch (dialog.press(NameView.init(this.width, this.height, dialog), x, y, milliTimestamp())) {
@@ -10178,80 +10518,81 @@ export class Controller {
       } else if (!release && button === 32) {
         dialog.drag(NameView.init(this.width, this.height, dialog), x);
         this.dirty = true;
+      } else if (!release && button === 35) {
+        if (dialog.hover(NameView.init(this.width, this.height, dialog), x, y)) this.dirty = true;
       } else if (release) dialog.release();
       return;
     }
-    let entries = this.sidebarEntries();
-    const side = this.sidebarView(entries);
-    const worktree_hit = sidebar.worktreeAt(side, this.workspaceRows(), x, y);
-    if (!release && button === 0 && worktree_hit && !resource_workspace_press && !this.copy_mode) {
-      this.ui_mouse_down = true;
-      await this.perform({ name: "worktrees", value: worktree_hit.id });
-      return;
-    }
-    if (!release && button === 0 && side.width > 0 && x === side.width - 1) {
-      this.sidebar_drag = "width";
-      return;
-    }
-    if (!release && button === 0 && side.splitHandle(x, y)) {
-      this.sidebar_drag = "split";
-      return;
-    }
-    // Do not activate Git or URL controls hidden behind the resource card.
-    const git_hit = resource_workspace_press
-      ? null
-      : sidebar.gitActionWorkspace(side, this.workspaceRows(), this.git_hover, x, y);
-    this.git_hover = git_hit ? git_hit.id : null;
-    if (!release && button === 0 && git_hit !== null && !this.copy_mode) {
-      this.ui_mouse_down = true;
-      if (git_hit.git_push.phase === "pushing" || git_hit.git_push.phase === "succeeded") return;
-      // The push runs on the row's own machine, which needn't be the one shown.
-      const row = this.rowOf(git_hit.id);
-      const ws = row?.machine.runtime.workspaces.items.find(w => w.id === row.id);
-      if (!row || !ws) return;
-      const { machine } = row,
-        ref = ws.git_ref;
-      // The row shows how the push went, wherever the user is by then.
-      machine.tasks.start(async lane => {
-        try {
-          await lane.call("git.push", { workspace: row.id, ref });
-        } catch (error) {
-          if (lost(error)) throw error;
-          this.notice(gitPushMessage((error as Error).message));
-        }
-        await this.refresh(machine);
-        this.dirty = true;
-      });
-      return;
-    }
-    if (!release && button === 0 && !resource_workspace_press) {
-      const ws = sidebar.portWorkspace(side, this.workspaceRows(), x, y);
-      if (ws) {
-        const click = portClick({ x, y, machine: this.portMachine(ws) });
-        if (sidebar.urlCount(ws) > 1) click.menu = ws.id;
-        else if (click.machine) {
-          const url = sidebar.workspaceUrl(ws, 0);
-          if (url === null) return;
-          click.url = url;
-        } else return;
-        cl.port_click = click;
+    if (frame.contains(x, y)) {
+      const rows = this.workspaceRows();
+      const entries = this.sidebarEntries();
+      const side = this.sidebarView(entries, rows);
+      const worktree_hit = sidebar.worktreeAt(side, rows, x, y);
+      if (!release && button === 0 && worktree_hit && !resource_workspace_press && !this.copy_mode) {
+        this.ui_mouse_down = true;
+        await this.perform({ name: "worktrees", value: worktree_hit.id });
         return;
       }
-    }
-    if (side.width > 0 && x < side.width) {
+      const grip = !release && button === 0 ? side.grip(x, y) : null;
+      if (grip) {
+        this.sidebar_drag = grip;
+        return;
+      }
+      // Do not activate Git or URL controls hidden behind the resource card.
+      const git_hit = resource_workspace_press ? null : sidebar.gitActionWorkspace(side, rows, this.git_hover, x, y);
+      this.git_hover = git_hit ? git_hit.id : null;
+      if (!release && button === 0 && git_hit !== null && !this.copy_mode) {
+        this.ui_mouse_down = true;
+        if (git_hit.git_push.phase === "pushing" || git_hit.git_push.phase === "succeeded") return;
+        // The push runs on the row's own machine, which needn't be the one shown.
+        const row = this.rowOf(git_hit.id);
+        const ws = row?.machine.runtime.workspaces.items.find(w => w.id === row.id);
+        if (!row || !ws) return;
+        const { machine } = row,
+          ref = ws.git_ref;
+        // The row shows how the push went, wherever the user is by then.
+        machine.tasks.start(async lane => {
+          try {
+            await lane.call("git.push", { workspace: row.id, ref });
+          } catch (error) {
+            if (lost(error)) throw error;
+            this.notice(gitPushMessage((error as Error).message));
+          }
+          await this.refresh(machine);
+          this.dirty = true;
+        });
+        return;
+      }
+      if (!release && button === 0 && !resource_workspace_press) {
+        const ws = sidebar.portWorkspace(side, rows, x, y);
+        if (ws) {
+          const click = portClick({ x, y, machine: this.portMachine(ws) });
+          if (sidebar.urlCount(ws) > 1) click.menu = ws.id;
+          else if (click.machine) {
+            const url = sidebar.workspaceUrl(ws, 0);
+            if (url === null) return;
+            click.url = url;
+          } else return;
+          cl.port_click = click;
+          return;
+        }
+      }
       if (!release && (button === 64 || button === 65)) {
         const header = side.archivedHeader();
-        if (header !== null && this.archived_expanded && y >= header && y < side.middle() - 1)
+        if (side.sectionAt(x, y) === "agents")
+          this.agentOffset().set(
+            button === 64 ? sat(side.offset, steps) : Math.min(side.offset + steps, side.agents().maxOffset()),
+          );
+        else if (header !== null && this.archived_expanded && y >= header && y < side.middle() - 1)
           this.archived_offset =
             button === 64
-              ? sat(side.archived_offset, 1)
-              : Math.min(side.archived_offset + 1, sat(side.archived_count, side.archivedCapacity()));
-        else if (y < side.middle())
+              ? sat(side.archived_offset, steps)
+              : Math.min(side.archived_offset + steps, sat(side.archived_count, side.archivedCapacity()));
+        else
           this.workspace_offset =
             button === 64
-              ? sat(side.workspace_offset, 1)
-              : Math.min(side.workspace_offset + 1, side.workspaceMaxOffset());
-        else this.agentOffset().set(button === 64 ? sat(side.offset, 1) : Math.min(side.offset + 1, side.maxOffset()));
+              ? sat(side.workspace_offset, steps)
+              : Math.min(side.workspace_offset + steps, side.workspaceMaxOffset());
         this.dirty = true;
       } else if (!release && (button === 0 || button === 2)) {
         this.ui_mouse_down = true;
@@ -10459,6 +10800,7 @@ export class Controller {
       }
       return;
     }
+    this.git_hover = null;
     const pressed = !release && button === 0 && !this.current().id ? noWorkspace.hit(this.area(), x, y) : null;
     if (pressed !== null) {
       this.ui_mouse_down = true;
@@ -10521,17 +10863,25 @@ export class Controller {
       if (!release && (button === 8 || button === 16 || plain_link) && !this.copy_mode) {
         for (const link of term.hyperlinks()) {
           if (link.row !== y - p.rect.y || x - p.rect.x < link.start || x - p.rect.x >= link.end) continue;
-          // A file's name opens it in a pane of its own; an image shows in its card.
+          // A file's name opens it in a pane of its own; a remote binary file
+          // downloads and opens on this desktop; a local image shows in its card.
           const web = webLinks.openable(link.uri),
             named = web ? null : this.linkFile(link.uri, link.path === true, this.pane(p.id)),
-            found = named?.image ? null : named;
+            remote_binary = named !== null && this.machine.remote && (named.image || named.binary),
+            found = remote_binary ? (this.host.opens_desktop ? named : null) : named?.image ? null : named;
           if (!web && !found) continue;
           if (button === 8 && !pullRequest.parse(link.uri)) continue;
           cl.port_click = portClick({
             x,
             y,
             url: link.uri,
-            file: found && { path: found.path, line: found.ref.line, column: found.ref.column },
+            file: found && {
+              path: found.path,
+              line: found.ref.line,
+              end_line: found.ref.end_line,
+              column: found.ref.column,
+              desktop: remote_binary ? (found.image ? "image" : "file") : undefined,
+            },
             pane: p.id,
             px: x - p.rect.x,
             py: y - p.rect.y,
@@ -10543,7 +10893,7 @@ export class Controller {
       }
       if (app_mouse) {
         if (!release && isButton(button)) cl.pane_press = p.id;
-        this.sendMouse(term, p.rect, button, x, y, release);
+        for (let k = 0; k < steps; k++) this.sendMouse(term, p.rect, button, x, y, release);
         return;
       }
       if (release) {
@@ -10555,10 +10905,10 @@ export class Controller {
       if ((button & 64) !== 0) {
         switch (button & 0xc3) {
           case 64:
-            this.scroll(-3);
+            this.scroll(-3 * steps);
             break;
           case 65:
-            this.scroll(3);
+            this.scroll(3 * steps);
             break;
           default:
             break; // No horizontal viewport scrolling.
@@ -10790,6 +11140,7 @@ export class Controller {
       }
     }
     if (this.onboarding && (await this.onboarding.poll(this.rpc()))) this.dirty = true;
+    if (this.onboarding?.done) await this.finishOnboarding();
     if (!valid()) return;
     if (this.corgi_setup && (await this.corgi_setup.poll(this.rpc(), this.width, this.height))) this.dirty = true;
     if (!valid()) return;
@@ -11132,8 +11483,10 @@ export class Controller {
     return spot ? { ...spot, workspace: this.workspaceRef(spot.workspace) } : null;
   }
   private worktreeAgentContains(x: number, y: number): boolean {
-    const side = this.sidebarView([]);
-    return side.width > 0 && x >= 0 && x < side.width - 1 && y >= side.middle() + 2 && y < side.rows;
+    const side = this.sidebarView([]),
+      list = side.agents(),
+      lx = x - side.agentsX();
+    return list.width > 0 && lx >= 0 && lx < list.width - 1 && y >= list.middle() + 2 && y < list.rows;
   }
   /** Keeps a browsed worktree in the agent list. One with no agents gets its
    * newest conversations back as hibernated agents, or, with none, the agent
@@ -11520,7 +11873,7 @@ export class Controller {
       this.input_state.tab_drag === null
     );
   }
-  private linkAt(x: number, y: number): linkTooltip.Link | null {
+  private linkAt(x: number, y: number, side?: sidebar.View): linkTooltip.Link | null {
     if (this.signin) {
       const s = this.signin;
       if (!s.typing || s.working || this.width < 30 || this.height < 10) return null;
@@ -11530,7 +11883,8 @@ export class Controller {
       return linkTooltip.at(s.child!, new Rect(r.x + body.x, r.y + body.y, body.cols, body.rows), x, y);
     }
     if (this.corgi_setup) return linkTooltip.at(this.corgi_setup, new Rect(0, 0, this.width, this.height), x, y);
-    if (this.sidebarView([]).hit(x, y).tag !== "none") return null;
+    const frame = side ?? this.sidebarFrame();
+    if (frame.contains(x, y) && (side ?? this.sidebarView([])).hit(x, y).tag !== "none") return null;
     for (const place of this.layoutView().placements(this.area())) {
       if (!place.rect.contains(x, y)) continue;
       const pane = this.pane(place.id);
@@ -11547,13 +11901,16 @@ export class Controller {
   }
   /** The file a link in `pane` names on its machine, once checked: a path
    * from the folder its agent or shell works in, or a file:// link. An
-   * image shows its picture in the link's card rather than a peek. */
+   * image, or a binary file on another computer, shows in the link's card
+   * rather than a peek. */
   private linkFile(uri: string, path: boolean, pane: Pane | null): LinkedFile | null {
     if (pane === null) return null;
     const ref = fileRef.parse(uri, path, this.machine.remote ? null : undefined);
     if (!ref) return null;
     const status = this.file_refs.get(ref, pane.agent.cwd || pane.cwd);
-    return status.kind === "file" ? { path: status.path, ref, image: linkThumbnail.isImage(status.path) } : null;
+    return status.kind === "file"
+      ? { path: status.path, ref, image: linkThumbnail.isImage(status.path), binary: status.binary }
+      : null;
   }
   private hoveredFile(link: linkTooltip.Link): LinkedFile | null {
     return this.linkFile(
@@ -11569,40 +11926,120 @@ export class Controller {
     if (!target?.file || !link || !this.link_tooltip.shown || !this.linkHoverIdle() || this.paste_card) return null;
     if (this.ui_mouse_down && this.file_press === null) return null;
     if (!linkTooltip.sameLink(this.linkAt(link.x, link.y), link)) return null;
-    const peek = this.file_peeks.current,
-      rect = filePeek.geometry(this.width, this.height, link);
-    return peek && rect ? { peek, rect } : null;
+    const peek = this.file_peeks.current;
+    if (!peek) return null;
+    let rect = filePeek.geometry(this.width, this.height, link, peek.expansion);
+    if (!rect) return null;
+    // Hovering over the card animates it bigger without moving visible lines; hold steady during a click.
+    if (this.file_press === null) {
+      const hovered = this.pointer !== null && rect.contains(this.pointer.x, this.pointer.y),
+        now = milliTimestamp(),
+        base = filePeek.geometry(this.width, this.height, link),
+        base_rows = base ? filePeek.bodyRows(base) : filePeek.rows;
+      if (hovered && !peek.expanded) filePeek.expand(peek, this.width, this.height, link, now);
+      else if (!hovered && peek.expanded) filePeek.collapse(peek, base_rows, now);
+      if (filePeek.step(peek, now, base_rows))
+        this.next_frame = Math.min(this.next_frame, Date.now() + filePeek.frame_ms);
+      rect = filePeek.geometry(this.width, this.height, link, peek.expansion) ?? rect;
+    }
+    return { peek, rect };
   }
   /** Whether the pointer is still on the file name whose peek waits to open. */
   private waitsOnFile(x: number, y: number): boolean {
     const target = this.link_tooltip.target;
     return target?.file === true && !this.link_tooltip.shown && linkTooltip.sameLink(this.linkAt(x, y), target.link);
   }
-  /** Opens the peek's file in a pane: at the body row clicked, else at the line its text named. */
-  private openPeek(peek: filePeek.Peek, row: number | null): void {
+  /** Opens the peek's file in a pane: at the body row clicked, else at the line or range its text named. */
+  private openPeek(peek: filePeek.Peek, row: number | null, total_rows: number): void {
     // The row that asks whether to scan for a far line starts the scan; the peek stays.
-    if (row !== null && peek.hit(row)?.kind === "find") {
+    if (row !== null && peek.hit(row, total_rows)?.kind === "find") {
       peek.find();
       this.dirty = true;
       return;
     }
-    const line = row !== null ? peek.lineAt(row) : peek.ref.line;
+    const clicked = row !== null ? peek.lineAt(row, total_rows) : peek.ref.line,
+      in_range =
+        clicked === null ||
+        (peek.ref.line !== null &&
+          (clicked === peek.ref.line ||
+            (peek.ref.end_line !== null && clicked >= peek.ref.line && clicked <= peek.ref.end_line))),
+      line = in_range ? peek.ref.line : clicked,
+      end_line = in_range ? peek.ref.end_line : null,
+      column = in_range ? peek.ref.column : null;
     this.link_tooltip.cancel();
     this.file_peeks.clear();
-    void this.openFile(peek.path, line ?? peek.ref.line, line === peek.ref.line ? peek.ref.column : null);
+    void this.openFile(peek.path, line, column, end_line);
+  }
+  /** Records `id` as the most recently used file viewer pane on the current machine. */
+  private rememberFilePane(id: number): void {
+    const list = this.file_viewers.get(this.machine) ?? [];
+    const next = [id, ...list.filter(existing => existing !== id)];
+    if (next.length > 32) next.length = 32;
+    this.file_viewers.set(this.machine, next);
+  }
+  /** All pane IDs in the current tab, whether zoomed or not. */
+  private currentTabPanes(): number[] {
+    const model = this.model();
+    if (model.count === 0) return [];
+    const out: number[] = [];
+    const walk = (i: number) => {
+      const node = model.nodes[i];
+      if (!node) return;
+      if ("pane" in node) out.push(node.pane);
+      else {
+        walk(node.split.first);
+        walk(node.split.second);
+      }
+    };
+    walk(model.tabs[this.nav().active].root);
+    return out;
+  }
+  /** The most recently used switchable file viewer pane in the current tab, if one is active. */
+  private reusableFilePane(): Pane | null {
+    const viewers = new Map<number, Pane>();
+    for (const id of this.currentTabPanes()) {
+      const pane = this.pane(id);
+      if (pane?.view?.switchable) viewers.set(id, pane);
+    }
+    if (viewers.size === 0) return null;
+    for (const id of this.file_viewers.get(this.machine) ?? []) {
+      const pane = viewers.get(id);
+      if (pane) return pane;
+    }
+    return [...viewers.values()].at(-1) ?? null;
   }
   /** How a pane on `machine` runs Corgi: as this viewer runs, or on another
    * computer as its daemon does, which also puts itself first on a pane's PATH. */
   private corgiOn(machine: Machine): string[] {
     return machine.remote ? [machine.executable || "corgi"] : corgiCommand();
   }
-  /** Opens `path` in `corgi __view`, split beside the focused pane. */
-  private async openFile(path: string, line: number | null, column: number | null): Promise<void> {
+  /** Opens `path` in the last-used viewer pane of this tab, or splits a new `corgi __view` pane beside focus. */
+  private async openFile(
+    path: string,
+    line: number | null,
+    column: number | null,
+    end_line: number | null = null,
+  ): Promise<void> {
+    const end = line !== null && end_line !== null && end_line > line ? end_line : null;
+    const reuse = this.reusableFilePane();
+    if (reuse) {
+      const file: FileView = { path, line, end_line: end, column },
+        name = basename(path);
+      this.rememberFilePane(reuse.id);
+      this.file_panes.open(reuse.id, file, this.filesOn(this.machine).files, Date.now(), reason =>
+        this.notice(i18n.t` Couldn't open ${name}: ${reason}`),
+      );
+      reuse.terminal.send(filePane.openRequest(file));
+      this.showCreated(reuse.id);
+      return;
+    }
     const argv = [...this.corgiOn(this.machine), "__view", path];
     if (line !== null) argv.push("--line", String(line));
+    if (end !== null) argv.push("--end-line", String(end));
     if (column !== null) argv.push("--column", String(column));
     try {
-      await this.create("horizontal", dirname(path), "exec " + shellWords(argv), basename(path));
+      const id = await this.create("horizontal", dirname(path), "exec " + shellWords(argv), basename(path));
+      this.rememberFilePane(id);
     } catch (error) {
       const name = basename(path),
         reason = errors.name(error) ?? i18n.t`unknown error`;
@@ -11616,17 +12053,136 @@ export class Controller {
       return null;
     const source = this.linkAt(link.x, link.y);
     if (!linkTooltip.sameLink(source, link)) return null;
-    let thumbnail = this.linkThumbnail(link);
-    if (thumbnail) thumbnail = linkTooltip.fit(this.width, this.height, link, thumbnail);
-    return { link, copied: this.link_tooltip.copied_until > milliTimestamp(), thumbnail };
+    const file = this.hoveredFile(link);
+    const open = this.desktopOpen(file),
+      download = this.remoteDownload(file),
+      loaded = this.linkThumbnail(file),
+      fit = (o: linkTooltip.OpenTarget | undefined, d: boolean) =>
+        loaded && linkTooltip.fit(this.width, this.height, link, loaded, { open: o ? o.kind : false, download: d });
+    // The picture comes first: where action rows leave it no room, their shortcuts still act.
+    const thumbnail =
+      (open && download && fit(open, true)) ||
+      (open && fit(open, false)) ||
+      (download && fit(undefined, true)) ||
+      fit(undefined, false) ||
+      null;
+    let open_row = false,
+      download_row = false;
+    if (
+      open &&
+      download &&
+      linkTooltip.geometry(this.width, this.height, link, thumbnail, { open: open.kind, download: true })
+    ) {
+      open_row = true;
+      download_row = true;
+    } else if (open && linkTooltip.geometry(this.width, this.height, link, thumbnail, { open: open.kind })) {
+      open_row = true;
+    } else if (download && linkTooltip.geometry(this.width, this.height, link, thumbnail, { download: true })) {
+      download_row = true;
+    }
+    return {
+      link,
+      copied: this.link_tooltip.copied_until > milliTimestamp(),
+      thumbnail,
+      open,
+      open_row,
+      download,
+      download_row,
+      keyless: !!this.signin || !!this.corgi_setup || this.reviewKeys(),
+      selected: this.chosenLinkRow(open_row, download_row),
+    };
   }
-  /** The thumbnail of the image `link` names on its pane's machine, where
-   * the host shows Kitty images and reports its cell size; it starts
-   * loading on first ask. */
-  private linkThumbnail(link: linkTooltip.Link): linkTooltip.Thumbnail | null {
+  /** The row the arrow keys chose, while the pointer stays where it was then. */
+  private chosenLinkRow(open_row: boolean, download_row: boolean): linkTooltip.Button | undefined {
+    const chosen = this.link_tooltip.chosen,
+      pointer = this.pointer;
+    if (!chosen || pointer?.x !== chosen.x || pointer.y !== chosen.y) return undefined;
+    if (chosen.button === "copy") return "copy";
+    if (chosen.button === "open") return open_row ? "open" : undefined;
+    return download_row ? "download" : undefined;
+  }
+  private linkCardRect(card: linkTooltip.Card): Rect | null {
+    return linkTooltip.cardGeometry(this.width, this.height, card);
+  }
+  /** The action of a key a shown card takes: its rows' own keys, which act
+   * as clicking the row does, the arrows between rows, and Enter and Escape
+   * once an arrow has chosen one. Null for keys that dismiss it and reach
+   * the pane. */
+  private linkCardKey(key: keyboard.Key): Action | null {
+    const m = key.mods;
+    if (this.prefix || m.ctrl || m.alt || m.super || m.shift) return null;
+    const card = this.pointedLinkCard() && this.linkCard();
+    if (!card || card.keyless) return null;
+    switch (key.codepoint) {
+      case keyboard.arrow_down:
+        return { name: "link-next" };
+      case keyboard.arrow_up:
+        return { name: "link-prev" };
+      case 13:
+        return card.selected ? { name: "link-go" } : null;
+      case 27:
+        return card.selected ? { name: "link-close" } : null;
+    }
+    const button = linkTooltip.keyButton(key.codepoint);
+    if (!button) return null;
+    if (button === "copy") return { name: "copy-link" };
+    if (button === "open") return card.open ? { name: card.open.kind === "file" ? "open-file" : "open-image" } : null;
+    return card.download ? { name: "download-file" } : null;
+  }
+  /** The image or remote binary file a card opens in this computer's desktop viewer. */
+  private desktopOpen(file: LinkedFile | null): linkTooltip.OpenTarget | undefined {
+    if (!file || !this.host.opens_desktop) return undefined;
+    if (file.image) return { path: file.path, kind: "image" };
+    if (this.machine.remote && file.binary) return { path: file.path, kind: "file" };
+    return undefined;
+  }
+  /** The remote binary file a card downloads to this computer. */
+  private remoteDownload(file: LinkedFile | null): string | undefined {
+    return this.machine.remote && file && (file.image || file.binary) ? file.path : undefined;
+  }
+  private pointedLinkCard(): linkTooltip.Link | null {
+    const pointer = this.pointer,
+      link = this.link_tooltip.target?.link;
+    return pointer && link && this.linkHoverContains(pointer.x, pointer.y) ? link : null;
+  }
+  /** The link under the pointer when no card covers it. */
+  private uncoveredLink(): linkTooltip.Link | null {
+    const pointer = this.pointer;
+    if (!pointer || this.connection_card?.rect.contains(pointer.x, pointer.y)) return null;
+    const { x, y } = pointer;
+    if (
+      !this.signin &&
+      !this.corgi_setup &&
+      (this.worktreeHoverContains(x, y) || this.resourceHoverContains(x, y) || this.gitHoverContains(x, y))
+    )
+      return null;
+    return this.linkAt(x, y);
+  }
+  /** The link a card shortcut acts on: the card's even when the shortcut
+   * has dismissed it, or the one under the pointer that no card covers. */
+  private pointedLink(): linkTooltip.Link | null {
+    if (!this.pointer || !this.linkHoverIdle() || this.ui_mouse_down || this.paste_card) return null;
+    const pointed = this.input_state.key_link ?? this.pointedLinkCard() ?? this.uncoveredLink();
+    const link = pointed && this.linkAt(pointed.x, pointed.y);
+    return link && linkTooltip.sameLink(link, pointed) ? link : null;
+  }
+  private pointedOpen(): linkTooltip.OpenTarget | undefined {
+    const link = this.pointedLink();
+    return link ? this.desktopOpen(this.hoveredFile(link)) : undefined;
+  }
+  private pointedImage(): string | undefined {
+    const open = this.pointedOpen();
+    return open?.kind === "image" ? open.path : undefined;
+  }
+  private pointedDownload(): string | undefined {
+    const link = this.pointedLink();
+    return link ? this.remoteDownload(this.hoveredFile(link)) : undefined;
+  }
+  /** Loads the thumbnail on the pane's machine when the host shows Kitty
+   * images and reports its cell size. */
+  private linkThumbnail(file: LinkedFile | null): linkTooltip.Thumbnail | null {
     const cell = this.cell_pixels;
     if (!this.supports_kitty_graphics || !cell) return null;
-    const file = this.hoveredFile(link);
     return file?.image ? this.thumbnails.get(file.path, this.filesOn(this.machine).files, cell) : null;
   }
   private linkHoverContains(x: number, y: number): boolean {
@@ -11635,12 +12191,11 @@ export class Controller {
       return file.rect.contains(x, y) || linkTooltip.sameLink(this.linkAt(x, y), this.link_tooltip.target?.link);
     const card = this.linkCard();
     if (!card) return false;
-    const rect = linkTooltip.geometry(this.width, this.height, card.link, card.thumbnail);
-    if (rect?.contains(x, y)) return true;
+    if (this.linkCardRect(card)?.contains(x, y)) return true;
     const link = this.linkAt(x, y);
     return linkTooltip.sameLink(link, card.link);
   }
-  /** The same copy-button capture for every terminal showing a link card. */
+  /** The same button capture for every terminal showing a link card. */
   private async linkMouse(button: number, x: number, y: number, release: boolean): Promise<boolean> {
     // The file peek scrolls under the wheel and opens its file on a click.
     const file = this.fileCard();
@@ -11651,19 +12206,14 @@ export class Controller {
         const press = this.file_press;
         this.file_press = null;
         if (button === 0 && file?.rect.contains(x, y) && filePeek.bodyRow(file.rect, x, y) === press.row)
-          this.openPeek(file.peek, press.row);
+          this.openPeek(file.peek, press.row, filePeek.bodyRows(file.rect));
       }
       return true;
     }
-    // The wheel scrolls it from its name too, where the pointer rests as it
-    // opens. A sideways scroll does nothing rather than close it.
-    if (
-      file &&
-      !release &&
-      (button & 0xe0) === 64 &&
-      (file.rect.contains(x, y) || linkTooltip.sameLink(this.linkAt(x, y), this.link_tooltip.target?.link))
-    ) {
-      if ((button & 2) === 0) filePeek.wheel(file.peek, (button & 1) === 0);
+    // The wheel scrolls the peek only while the pointer is over the card;
+    // a sideways scroll does nothing rather than close it.
+    if (file && !release && (button & 0xe0) === 64 && file.rect.contains(x, y)) {
+      if ((button & 2) === 0) filePeek.wheel(file.peek, (button & 1) === 0, filePeek.bodyRows(file.rect));
       this.pointer = { x, y };
       this.dirty = true;
       return true;
@@ -11676,21 +12226,32 @@ export class Controller {
       return true;
     }
     const card = this.linkCard(),
-      rect = card ? linkTooltip.geometry(this.width, this.height, card.link, card.thumbnail) : null;
-    if (this.link_copy_press !== null) {
+      rect = card ? this.linkCardRect(card) : null,
+      hit = card && rect ? linkTooltip.buttonAt(rect, card, x, y) : null;
+    if (this.link_press !== null) {
       this.pointer = { x, y };
       this.dirty = true;
       if (release) {
-        const pressed = this.link_copy_press;
-        this.link_copy_press = null;
-        if (button === 0 && card?.link === pressed && rect && linkTooltip.copyAt(rect, x, y))
-          await this.perform({ name: "copy-link" });
+        const pressed = this.link_press;
+        this.link_press = null;
+        if (button === 0 && card?.link === pressed.link && hit === pressed.button) {
+          if (hit === "copy") await this.perform({ name: "copy-link" });
+          if (
+            hit === "open" &&
+            card.open &&
+            card.open.path === pressed.open?.path &&
+            card.open.kind === pressed.open?.kind
+          )
+            await this.perform({ name: card.open.kind === "file" ? "open-file" : "open-image" });
+          if (hit === "download" && card.download && card.download === pressed.download)
+            await this.perform({ name: "download-file" });
+        }
       }
       return true;
     }
     if (rect?.contains(x, y) && !release && (button === 35 || button === 0)) {
       this.pointer = { x, y };
-      if (button === 0) this.link_copy_press = card!.link;
+      if (button === 0) this.link_press = { link: card!.link, button: hit, open: card!.open, download: card!.download };
       this.dirty = true;
       return true;
     }
@@ -11709,8 +12270,9 @@ export class Controller {
         (this.signin ||
           (!this.resourceHoverContains(x, y) && !this.worktreeHoverContains(x, y) && !this.gitHoverContains(x, y)))
       ) {
-        const resource_hit = this.signin ? null : sidebar.resourceAt(this.sidebarView([]), this.workspaceRows(), x, y);
-        if (resource_hit === null || this.resourceDetail() !== resource_hit.id) this.link_tooltip.move();
+        const detail = this.signin ? null : this.resourceDetail();
+        if (detail === null || sidebar.resourceAt(this.sidebarView([]), this.workspaceRows(), x, y)?.id !== detail)
+          this.link_tooltip.move();
         this.launcher_hover_blocked = false;
       }
     } else {
@@ -11752,7 +12314,7 @@ export class Controller {
   private portMachine(ws: WorkspaceEntry): Machine | null {
     return ws.remote_links && !ws.link_forwards ? null : (this.rowOf(ws.id)?.machine ?? null);
   }
-  private linkTooltipReady(): boolean {
+  private linkTooltipReady(entries: Entry[], rows: WorkspaceEntry[], side: sidebar.View): boolean {
     let target: linkTooltip.Target | null = null;
     const pointer = this.pointer;
     if (pointer && this.linkHoverIdle() && !this.ui_mouse_down) {
@@ -11761,59 +12323,58 @@ export class Controller {
         if (this.worktreeHoverContains(pointer.x, pointer.y)) return true;
         if (this.resourceHoverContains(pointer.x, pointer.y)) return true;
         if (this.gitHoverContains(pointer.x, pointer.y)) return true;
-        const ws = sidebar.resourceAt(this.sidebarView([]), this.workspaceRows(), pointer.x, pointer.y);
-        if (ws && resourceTooltip.geometry(this.width, this.height, this.sidebarView([]).width, pointer.y) !== null) {
-          target = { resource: ws.id };
-          this.resource_card.anchor = pointer.y;
-        }
-        if (corgiBadge.hit(this.corgi_badge, this.sidebarView([]).width, pointer.x, pointer.y))
-          target = { usage: true };
-        const git = this.shownRow(
-          sidebar.gitActionWorkspace(this.sidebarView([]), this.workspaceRows(), this.git_hover, pointer.x, pointer.y),
-        );
-        if (git) {
-          target = { git: git.id };
-          if (git.git_push.phase === "failed") return true;
-          if (!this.git_card.pinned) {
-            if (this.git_card.workspace !== git.id) this.git_card.selected = null;
-            this.git_card.workspace = git.id;
-            this.git_card.anchor = { x: pointer.x, y: pointer.y };
+        if (side.contains(pointer.x, pointer.y)) {
+          const ws = sidebar.resourceAt(side, rows, pointer.x, pointer.y);
+          if (ws && resourceTooltip.geometry(this.width, this.height, side.width, pointer.y) !== null) {
+            target = { resource: ws.id };
+            this.resource_card.anchor = pointer.y;
+          }
+          if (corgiBadge.hit(this.corgi_badge, side.width, pointer.x, pointer.y)) target = { usage: true };
+          const git = this.shownRow(sidebar.gitActionWorkspace(side, rows, this.git_hover, pointer.x, pointer.y));
+          if (git) {
+            target = { git: git.id };
+            if (git.git_push.phase === "failed") return true;
+            if (!this.git_card.pinned) {
+              if (this.git_card.workspace !== git.id) this.git_card.selected = null;
+              this.git_card.workspace = git.id;
+              this.git_card.anchor = { x: pointer.x, y: pointer.y };
+            }
+          }
+          const worktree = sidebar.worktreeAt(side, rows, pointer.x, pointer.y);
+          if (
+            worktree &&
+            worktreeTooltip.geometry(
+              this.width,
+              this.height,
+              side.width,
+              pointer.y,
+              worktrees.linked(worktree.worktrees).length,
+            )
+          ) {
+            const owner = worktree.id;
+            target = { worktree: owner };
+            this.setWorktreeOwner(owner);
+            this.worktree_card.anchor = pointer.y;
+          }
+          // The host may leave its last mouse report at the window edge.
+          if (pointer.x > 0) {
+            const entry = sidebar.agentAt(side, entries, pointer.x, pointer.y);
+            if (entry && sidebar.isAgent(entry.target) && !this.away(entry.target))
+              target = { conversation: entry.conversation, agent: entry.target };
           }
         }
-        const worktree = sidebar.worktreeAt(this.sidebarView([]), this.workspaceRows(), pointer.x, pointer.y);
-        if (
-          worktree &&
-          worktreeTooltip.geometry(
-            this.width,
-            this.height,
-            this.sidebarView([]).width,
-            pointer.y,
-            worktrees.linked(worktree.worktrees).length,
-          )
-        ) {
-          const owner = worktree.id;
-          target = { worktree: owner };
-          this.setWorktreeOwner(owner);
-          this.worktree_card.anchor = pointer.y;
-        }
-        const entries = this.sidebarEntries();
-        // The host may leave its last mouse report at the window edge.
-        if (pointer.x > 0) {
-          const entry = sidebar.agentAt(this.sidebarView(entries), entries, pointer.x, pointer.y);
-          if (entry && sidebar.isAgent(entry.target) && !this.away(entry.target))
-            target = { conversation: entry.conversation, agent: entry.target };
-        }
       }
-      const link = !this.paste_card ? this.linkAt(pointer.x, pointer.y) : null;
+      const link = !this.paste_card ? this.linkAt(pointer.x, pointer.y, side) : null;
       const file = link ? this.hoveredFile(link) : null;
-      if (link && file && !file.image && filePeek.geometry(this.width, this.height, link)) {
+      const card_file = file !== null && (file.image || (this.machine.remote && file.binary));
+      if (link && file && !card_file && filePeek.geometry(this.width, this.height, link)) {
         target = { link, file: true };
         // Read while the peek waits to open.
         this.file_peeks.get(file.path, file.ref, this.filesOn(this.machine).files);
-      } else if (link && (!link.path || file?.image) && linkTooltip.geometry(this.width, this.height, link)) {
+      } else if (link && (!link.path || card_file) && linkTooltip.geometry(this.width, this.height, link)) {
         target = { link };
         // Loads while the card waits to open.
-        this.linkThumbnail(link);
+        this.linkThumbnail(file);
       }
     }
     if (!target?.file) this.file_peeks.clear();
@@ -11827,6 +12388,10 @@ export class Controller {
    * time; Infinity when it holds still. */
   nextFrame(): number {
     return this.next_frame;
+  }
+  /** The pictures of the frame last composed, on a host that shows them. */
+  framePictures(): hostImages.FrameImages | null {
+    return this.pictures;
   }
   compose(retain = true): composition.Output {
     this.next_frame = Infinity;
@@ -11875,16 +12440,13 @@ export class Controller {
         ? this.focusEntries()
         : this.sidebarEntries();
     if (!this.agent_picker) this.revealLaunched(entries);
-    this.readAhead(entries);
+    const rows = this.workspaceRows();
+    const side = this.sidebarView(entries, rows);
+    this.readAhead(entries, side);
     this.revealTab();
-    if (this.pointer) {
-      const hit = sidebar.gitActionWorkspace(
-        this.sidebarView(entries),
-        this.workspaceRows(),
-        this.git_hover,
-        this.pointer.x,
-        this.pointer.y,
-      );
+    if (this.name_dialog instanceof newWorkspace.Dialog) this.name_dialog.catchUp();
+    if (this.pointer && side.contains(this.pointer.x, this.pointer.y)) {
+      const hit = sidebar.gitActionWorkspace(side, rows, this.git_hover, this.pointer.x, this.pointer.y);
       this.git_hover = hit ? hit.id : null;
     } else this.git_hover = null;
     this.grip_hover = this.pointer
@@ -11892,16 +12454,19 @@ export class Controller {
           .hovered(docking.grips(this.layoutView(), this.area()), this.pointer.x, this.pointer.y, this.grip_hover)
           .map(g => g.pane)
       : [];
-    if (this.agent_drag) this.agent_drag.valid(this.sidebarView(entries), this.current().id);
-    if (this.workspace_drag) this.workspace_drag.valid(this.sidebarView(entries), this.workspaceIds());
+    if (this.agent_drag) this.agent_drag.valid(side, this.current().id);
+    if (this.workspace_drag)
+      this.workspace_drag.valid(
+        side,
+        rows.map(w => w.id),
+      );
     // The field goes with its row: off screen, out of the list, or under a menu or dialog.
     if (this.inline_rename) {
       const open = this.inline_rename,
         covered = this.name_dialog !== null || (this.hasMenu() && this.sidebar_focus === null);
-      if (covered || this.sidebarView(entries).fieldRect(open.target, this.workspaceRows()) === null)
-        this.closeInlineRename();
+      if (covered || side.fieldRect(open.target, rows) === null) this.closeInlineRename();
     }
-    const tooltip_ready = this.linkTooltipReady();
+    const tooltip_ready = this.linkTooltipReady(entries, rows, side);
     const link_card = tooltip_ready ? this.linkCard() : null;
     const file_card = tooltip_ready ? this.fileCard() : null;
     // The prompt's pasted image under the pointer shares the link card's picture.
@@ -11939,9 +12504,10 @@ export class Controller {
     const focused = this.focused();
     this.followConversationPRs();
     this.followReview();
-    const review_width = this.reviewFullscreen() ? this.width : this.sidebarView([]).panel,
+    const review_width = this.reviewFullscreen() ? this.width : side.panel,
       review_focused = this.keyboard === "review" && review_width > 0,
-      ghost_width = this.review.ghosted ? review_width || this.ghostWidth(git_ws) : 0;
+      ghost_width = this.review.ghosted ? review_width || this.ghostWidth(git_ws) : 0,
+      ghost_rect = ghost_width > 0 ? this.panelRect(ghost_width) : null;
     this.syncFilePanes();
     return render.frame(
       this.layoutView(),
@@ -12025,6 +12591,7 @@ export class Controller {
         archive_dialog: this.archive_dialog,
         inline_rename: this.inline_rename,
         sidebar_open: this.sidebar_open,
+        sidebar_band: this.sidebarBand(),
         sidebar_drawer: this.sidebar_focus?.drawer ?? null,
         corgi_badge: this.corgi_badge,
         supports_kitty_graphics: this.supports_kitty_graphics,
@@ -12068,7 +12635,7 @@ export class Controller {
           panes: this.runtime.panes,
           system: this.runtime.inference.provider,
         }),
-        workspaces: this.sidebar_focus ? this.sidebar_focus.markWorkspaces(this.workspaceRows()) : this.workspaceRows(),
+        workspaces: this.sidebar_focus ? this.sidebar_focus.markWorkspaces(rows) : rows,
         workspace_offset: this.workspace_offset,
         archived_workspaces: this.sidebar_focus
           ? this.sidebar_focus.markWorkspaces(this.archivedWorkspaceEntries())
@@ -12083,23 +12650,17 @@ export class Controller {
         review_keys: review_width > 0 && !this.pull_request.open && this.review.keysOpen,
         review_draw:
           review_width > 0
-            ? (w: Writer) =>
-                (this.pull_request.open ? this.pull_request : this.review).draw(
-                  w,
-                  this.width - review_width,
-                  0,
-                  review_width,
-                  this.height,
-                  review_focused,
-                )
-            : null,
-        review_ghost:
-          ghost_width > 0
-            ? {
-                width: ghost_width,
-                draw: (w: Writer) => this.review.drawGhost(w, this.width - ghost_width, 0, ghost_width, this.height),
+            ? (w: Writer) => {
+                const { x, y, w: width, h } = this.reviewRect()!;
+                (this.pull_request.open ? this.pull_request : this.review).draw(w, x, y, width, h, review_focused);
               }
             : null,
+        review_ghost: ghost_rect
+          ? {
+              rect: ghost_rect,
+              draw: (w: Writer) => this.review.drawGhost(w, ghost_rect.x, ghost_rect.y, ghost_rect.w, ghost_rect.h),
+            }
+          : null,
         signin_draw: this.signin ? (w: Writer, pointer: render.Pointer | null) => this.drawSignin(w, pointer) : null,
         workspace_loading: !this.runtime.workspaces.loaded,
         no_workspace:
@@ -12118,7 +12679,7 @@ export class Controller {
   /** A ghost's columns while the panel is closed: what is left right of the
    * push card, at least the panel's narrowest and at most its width. */
   private ghostWidth(ws: sidebar.WorkspaceEntry | null): number {
-    const most = panel.Panel.fit(this.prefs.review_width, this.width - this.sidebarView([]).width),
+    const most = panel.Panel.fit(this.prefs.review_width, this.width - this.sidebarFrame().beside()),
       rect = ws ? this.gitRect(ws) : null;
     return rect ? Math.min(most, Math.max(panel.min_width, this.width - rect.x - rect.w)) : most;
   }
@@ -12139,28 +12700,33 @@ export class Controller {
     return width >= 24 ? width : 0;
   }
   private conversationPRRect(): Rect | null {
-    const side = this.sidebarView([]);
-    return side.left_panel > 0 ? new Rect(side.area().x - side.left_panel, 0, side.left_panel, this.height) : null;
+    const side = this.sidebarFrame();
+    const area = side.area();
+    return side.left_panel > 0 ? new Rect(area.x - side.left_panel, area.y, side.left_panel, area.h) : null;
   }
   private reviewRect(): Rect | null {
     if (this.reviewFullscreen()) return new Rect(0, 0, this.width, this.height);
-    const width = this.sidebarView([]).panel;
-    return width > 0 ? new Rect(this.width - width, 0, width, this.height) : null;
+    const width = this.sidebarFrame().panel;
+    return width > 0 ? this.panelRect(width) : null;
+  }
+  private panelRect(width: number): Rect {
+    const top = this.sidebarFrame().area().y;
+    return new Rect(this.width - width, top, width, this.height - top);
   }
   /** Whether keys go to the review panel: it has the keyboard and room to show. */
   private reviewKeys(): boolean {
-    return this.keyboard === "review" && (this.reviewFullscreen() || this.sidebarView([]).panel > 0);
+    return this.keyboard === "review" && (this.reviewFullscreen() || this.sidebarFrame().panel > 0);
   }
   /** Gives the keyboard to the review panel, when it is open and has room to show. */
   private enterReview(): void {
-    if (this.reviewFullscreen() || this.sidebarView([]).panel > 0) this.giveKeyboard("review");
+    if (this.reviewFullscreen() || this.sidebarFrame().panel > 0) this.giveKeyboard("review");
   }
   /** A pane, the focused one unless named, as the review panel shows it. */
   /** Reads the menus' diff line ahead of them: for the focused agent, the
    * agents beside it in the sidebar, and the agent or worktree heading under
    * the pointer for a moment.
    * A turn starting or ending marks its checkout to be read again. */
-  private readAhead(entries: sidebar.Entry[]): void {
+  private readAhead(entries: sidebar.Entry[], side?: sidebar.View): void {
     const now = Date.now();
     let turned = false;
     for (const p of this.runtime.panes) {
@@ -12183,7 +12749,10 @@ export class Controller {
         if (viewerRef.isPane(target) && !this.away(target)) panes.add(viewerRef.parts(target).id);
       }
     const pointer = this.pointer;
-    const hover = pointer && pointer.x > 0 ? this.checkoutAt(entries, pointer.x, pointer.y) : null;
+    const hover =
+      pointer && pointer.x > 0 && (!side || side.contains(pointer.x, pointer.y))
+        ? this.checkoutAt(entries, pointer.x, pointer.y, side)
+        : null;
     if (hover !== (this.summary_hover?.cwd ?? null))
       this.summary_hover = hover === null ? null : { cwd: hover, since: now };
     const cwds = [...panes].flatMap(id => {
@@ -12199,8 +12768,8 @@ export class Controller {
   }
   /** The checkout a menu opened on the sidebar row at `x`, `y` would
    * review: an agent's, or a worktree heading's. */
-  private checkoutAt(entries: sidebar.Entry[], x: number, y: number): string | null {
-    const found = this.sidebarView(entries).hit(x, y),
+  private checkoutAt(entries: sidebar.Entry[], x: number, y: number, side?: sidebar.View): string | null {
+    const found = (side ?? this.sidebarView(entries)).hit(x, y),
       e = found.tag === "entry" ? entries[found.entry] : undefined;
     if (!e || e.exit !== null) return null;
     if (sidebar.isHeading(e.target) && "worktree" in e.target)
@@ -12425,6 +12994,10 @@ export function breadcrumbs(p: Pane): string {
 /** What a viewer says when renaming or forking `agent` fails with `err`. */
 export function agentMessage(err: string, fallback: string, agent: Agent | undefined): string {
   switch (err) {
+    case "ForkNotReady":
+      return i18n.t` Fork didn't start. Check the new tab.`;
+    case "ForkUnconfirmed":
+      return i18n.t` Fork was submitted. Check the new tab before trying again.`;
     case "AgentBusy": {
       const name = agent?.provider ? adapter(agent.provider).name : i18n.t`This agent`;
       return i18n.t` ${name} is busy: rename it once its input box is empty`;

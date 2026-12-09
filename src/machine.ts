@@ -35,7 +35,7 @@ export interface Presence {
   online: boolean;
   link_quality: WorkspaceEntry["link_quality"];
   connecting: boolean;
-  /** Retries have stopped: it's paused, failed or incompatible, and waits for you. */
+  /** Retries have stopped: it failed or is incompatible, and waits for you. */
   stopped: boolean;
   connection_status: WorkspaceEntry["connection_status"];
   /** Why it isn't online. */
@@ -107,6 +107,9 @@ export class Machine {
    * onto it, it takes input, or it leaves view. */
   marked_unread = new Map<number, boolean>();
   remembered_names = new Map<number, string>();
+  /** The folder the last workspace made from the New workspace dialog went
+   * in, where that dialog next browses this machine; null until one is. */
+  new_workspace_folder: string | null = null;
   /** Conversations panes run, and recent ones that stopped, with when. */
   running: launcherResume.Open[] = [];
   stopped: Stopped[] = [];

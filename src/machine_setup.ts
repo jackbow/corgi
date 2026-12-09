@@ -13,6 +13,7 @@ import * as progress from "./machine_progress";
 import * as dev from "./machine_deploy";
 import * as errors from "./errors";
 import * as setup_ssh from "./machine_setup_ssh";
+import * as moved from "./machine_moved";
 export { run, sendDelta } from "./machine_setup_ssh";
 
 const quote = os.shellQuote;
@@ -50,9 +51,23 @@ function snapshot(file: string) {
   const data = transferFile.input(file);
   return { data, stamp, hash: createHash("sha256").update(data).digest("hex") };
 }
-async function artifact(local: build.Build, target: build.Target, directory: string, options: Options = {}) {
+/** The build for `target`; `downloaded` hears how much of a release has come. */
+async function artifact(
+  local: build.Build,
+  target: build.Target,
+  directory: string,
+  options: Options = {},
+  downloaded?: (bytes: number, total: number) => void,
+) {
   if (build.released(local.version)) {
-    const file = await updates.artifact(updates.release(local.executable), local.version, platform(target), directory);
+    const file = await updates.artifact(
+      updates.release(local.executable),
+      local.version,
+      platform(target),
+      directory,
+      options.signal,
+      downloaded,
+    );
     const manifest = updates.parse(
       updates.release(local.executable),
       readFileSync(join(directory, "manifest.json"), "utf8"),
@@ -88,7 +103,7 @@ export interface Installation {
   unchanged?: boolean;
 }
 export interface Options {
-  verifiedBuild?: (hash: string) => boolean;
+  verifiedId?: () => string | undefined;
   /** A machine already running this build is left as it is, as automatic updates do. */
   automatic?: boolean;
   progress?: progress.Report;
@@ -116,13 +131,16 @@ export async function reconcile(
   options.progress?.("Checking…", { detail: "Reading the local build identity" });
   // Dev setup hashes the immutable snapshot for the target, which may be a
   // cross-build. A release is named by its version.
-  const local = build.describe(buildId.self(), { hash: !deployment && !build.released(build.viewer.version) });
+  const local = build.describe(buildId.self());
   if (deployment && build.released(local.version)) throw Error("DevelopmentBuildRequired");
   const status = new progress.Progress(options.progress);
   status.show("Checking", `Reading the installed executable on ${host}`);
   // The viewer or a foreground command can already have authenticated the control master.
   const reuseLogin = !!process.env.CORGI_MACHINE_SYNC;
   const launcherRoot = "s/^root='\\(.*\\)'$/\\1/p";
+  // A verified deployment only needs the checksum again when the installed build changes.
+  const verifiedId = options.verifiedId?.();
+  const probeArgs = !deployment ? " --identity" : verifiedId ? " --if-changed " + quote(verifiedId) : "";
   const output = await remote(
     host,
     `set -eu
@@ -148,7 +166,7 @@ if [ -n "$p" ] && [ "$(basename "$(dirname "$(dirname "$p")")")" = releases ]; t
   p="$root/releases/$v/corgi"
 fi
 printf '%s\\n' "$p"
-if [ -n "$p" ]; then ${deployment || options.automatic ? "CORGI_MACHINE_PROBE=1 " : ""}"$p" __update-info; fi`,
+if [ -n "$p" ]; then ${deployment || options.automatic ? "CORGI_MACHINE_PROBE=1 " : ""}"$p" __update-info${probeArgs}; fi`,
     undefined,
     !reuseLogin,
   );
@@ -178,12 +196,13 @@ if [ -n "$p" ]; then ${deployment || options.automatic ? "CORGI_MACHINE_PROBE=1 
   }
   // Older peers can confirm a previously verified build during setup.
   if (
-    installed?.build_id &&
+    installed?.runtime_id &&
     installed.target === target &&
     build.compare(local, installed) === "match" &&
-    options.verifiedBuild?.(installed.build_id)
+    verifiedId === installed.runtime_id &&
+    options.verifiedId?.() === verifiedId
   ) {
-    return matching(installed.build_id);
+    return matching(installed.runtime_id);
   }
   // Another runtime can have installed this build without the one on this socket running it yet.
   const running = !!probe && typeof probe === "object" && "machine" in probe;
@@ -193,9 +212,19 @@ if [ -n "$p" ]; then ${deployment || options.automatic ? "CORGI_MACHINE_PROBE=1 
   try {
     const prepared = deployment ? await artifact(local, target, directory, options) : null;
     if (installed && (prepared ? installed.build_id === prepared.hash : build.matches(local, installed))) {
-      if (prepared) deployment?.record({ hash: prepared.hash, target, stamp: prepared.stamp });
+      if (prepared) deployment?.record({ runtime_id: installed.runtime_id, target, stamp: prepared.stamp });
       process.stderr.write(`Corgi builds match on ${host}.\n`);
-      return matching(prepared?.hash ?? installed.build_id);
+      return matching(installed.runtime_id);
+    }
+    if (installed?.runtime_id && !installed.build_id) {
+      // Pin the transfer to the build probed above, even if another installer replaced its path.
+      const verified = build.parse(
+        lastJSON(await remote(host, ssh.command(executable, ["__update-info"]))),
+        target,
+        executable,
+      );
+      if (verified.runtime_id !== installed.runtime_id || !verified.build_id) throw Error("InstallationChanged");
+      installed.build_id = verified.build_id;
     }
     process.stderr.write(`${installed ? "Switching to" : "Installing"} Corgi ${local.version} on ${host}…\n`);
     if (!deployment && build.released(local.version)) {
@@ -217,12 +246,25 @@ if [ -n "$p" ]; then ${deployment || options.automatic ? "CORGI_MACHINE_PROBE=1 
         status.show("Downloading here", `${host} couldn't download Corgi ${local.version}`);
       }
     }
-    const { data, hash, stamp } = prepared ?? (await artifact(local, target, directory, options));
+    const { data, hash, stamp } =
+      prepared ??
+      (await artifact(local, target, directory, options, (bytes, total) =>
+        status.downloaded(bytes, total, host, true),
+      ));
     if (deployment) {
-      const info = await setup_ssh.installDev(host, executable, installed, socket, data, hash, status, options.signal);
-      deployment.record({ hash, target, stamp });
+      const { info, runtime_id } = await setup_ssh.installDev(
+        host,
+        executable,
+        installed,
+        socket,
+        data,
+        hash,
+        status,
+        options.signal,
+      );
+      deployment.record({ runtime_id, target, stamp });
       process.stderr.write(`Corgi is ready on ${host}: ${info.executable}.\n`);
-      return { executable: info.executable, build_id: hash, info };
+      return { executable: info.executable, build_id: runtime_id, info };
     }
     let expected = installed?.build_id ?? "";
     if (installed && !expected) {
@@ -287,7 +329,7 @@ if [ -n "$p" ]; then ${deployment || options.automatic ? "CORGI_MACHINE_PROBE=1 
           `set -eu
 if command -v sha256sum >/dev/null; then actual=$(sha256sum ${quote(staging + "/corgi")}); else actual=$(shasum -a 256 ${quote(staging + "/corgi")}); fi
 [ "\${actual%% *}" = ${quote(hash)} ] || exit 1
-${installed?.socket ? "CORGI_SOCKET=" + quote(installed.socket) + " " : ""}${ssh.command(staging + "/corgi", install)}`,
+CORGI_MOVED_BY=${quote(moved.host())} ${installed?.socket ? "CORGI_SOCKET=" + quote(installed.socket) + " " : ""}${ssh.command(staging + "/corgi", install)}`,
           undefined,
           false,
           { total: setup_ssh.install_ms },

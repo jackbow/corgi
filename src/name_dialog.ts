@@ -9,6 +9,7 @@ import { Style, keycap, selection } from "./palette";
 export { selection } from "./palette";
 import * as keys from "./keys";
 import * as forkHero from "./fork_hero";
+import type * as hostImages from "./host_images";
 import { identify, shell } from "./launch/command";
 import { adapter } from "./providers";
 import { Writer, writeEllipsis, codepointWidth, displayWidth, clipped, byteLength } from "./text";
@@ -144,6 +145,8 @@ export class Dialog {
   overflow = false;
   /** Whether the fork card's hero draws the host's branch glyphs. */
   branch_glyphs = false;
+  /** The frame's pictures, for marks drawn as images; null on a host that shows none. */
+  pictures: hostImages.FrameImages | null = null;
   /** A typed character's bytes until it is whole. */
   private partial: number[] = [];
   /** Empty, whether text filled in later starts selected, as a new dialog's does. */
@@ -350,6 +353,10 @@ export class Dialog {
   /** The mouse button let go. */
   release(): void {
     this.pressed_at = null;
+  }
+  /** The pointer moved to `x`, `y` with no button down; whether that changed what shows. */
+  hover(_v: View, _x: number, _y: number): boolean {
+    return false;
   }
 }
 
@@ -559,6 +566,12 @@ export class View {
     if (y === v.field_y && across) return { tag: "field", field: v.offset + column };
     if (y === v.buttons_y) for (const b of v.buttons()) if (x >= b.x && x < b.x + b.width) return b.hit;
     return { tag: "none" };
+  }
+  /** Whether the pointer shows a hand at `x`, `y`: over a button. A press
+   * outside the dialog cancels it too, but doesn't point. */
+  points(x: number, y: number): boolean {
+    const inside = x >= this.x && x < this.x + this.width;
+    return inside && y === this.buttons_y && this.hit(x, y).tag !== "none";
   }
   /** Drawn like the launcher and the menus: a rounded box on `surface`, a
    * gutter inside it, the field inset on `selected`, and keycap buttons. */

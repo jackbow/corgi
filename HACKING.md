@@ -2,7 +2,8 @@
 
 ## Get running
 
-Install Bun. `./scripts/zig` downloads the pinned Zig 0.17.0 on first use.
+Install Bun. The first build downloads the pinned Zig 0.17.0, and the
+ghostty-host that screenshots run in, into `.tools`.
 Start in an isolated environment:
 
 ```sh
@@ -40,7 +41,7 @@ scroll position and selection. CLI and viewer mutations use the same commands.
 | --- | --- |
 | Daemon and shared state | [server.ts](src/server.ts), [runtime.ts](src/runtime.ts), [session.ts](src/session.ts) |
 | Viewer and actions | [controller.ts](src/controller.ts), [action.ts](src/action.ts), [viewer_protocol.ts](src/viewer_protocol.ts) |
-| Provider observations | [agents guide](docs/agents.md), [conversations.ts](src/conversations.ts) |
+| Provider observations | [harness overview](docs/agents_overview.md), [conversations.ts](src/conversations.ts) |
 | Native terminal, PTYs and rendering | [native/](native/), [native_bridge.ts](src/native_bridge.ts) |
 | Persistence and handoff | [persist/](src/persist/) |
 
@@ -144,10 +145,10 @@ recovery files also retain the legacy checkpoint fields for older readers.
 
 Development launches through `./go.ts` dial each saved SSH machine and check its build in parallel. You can use a compatible remote daemon throughout a cross-build and upload. Each machine has one status row. Builds show elapsed time, and uploads show the percentage and average transfer speed. On a narrow sidebar the label shortens to keep the metrics visible. Hover over the machine for the full build target, update details, daemon version, and any mismatch with the viewer. A quick hello that matches this checkout and its deployment receipt skips setup entirely. Older peers can report their installed source during setup before a cross-build is needed. The viewer reconnects when installation reloads the daemon. An update failure has its own details and can be retried from the picker while the session stays online. Local startup waits only for the local incremental build and daemon. Remote commands and machine add/check wait for setup. Machine status and `list --all-machines` report on the existing installation.
 
-Each dev launch installs this checkout’s build on a mismatched machine, including one updated by another checkout. Use `./go.ts --no-remote-update` to connect to the installed builds for one launch. Verified executable hashes in `dist/dev-deploy/` let a matching machine skip setup on reattach. Pause or quit cancels pending builds and transfers. A helper that has started the atomic install finishes verification independently. Helpers serialize target builds and updates to the same machine.
+Each dev launch installs this checkout’s build on a mismatched machine, including one updated by another checkout. Use `./go.ts --no-remote-update` to connect to the installed builds for one launch. Verified build IDs in `dist/dev-deploy/` let a matching machine skip setup on reattach. Pause or quit cancels pending builds and transfers. A helper that has started the atomic install finishes verification independently. Helpers serialize target builds and updates to the same machine.
 
 `go.ts` uses `bun build.ts --incremental`: unchanged artifacts are reused, and
-TypeScript-only changes skip Zig. Each target keeps one artifact and native output;
+TypeScript-only changes skip Zig. The daemon reports its embedded UTC build timestamp and Git revision for reload checks. Transfers verify the executable bytes against their SHA-256. Each target keeps one artifact and native output;
 the native key includes the target, native sources, build script, pinned toolchain
 and SDK identity. Binaries publish by atomic rename after checking that sources
 didn't change during compilation. Builds that share native output or an executable
@@ -249,7 +250,7 @@ confirmation and time-based transitions continue on every observation pass.
 
 ```sh
 bun build.ts --no-native      # TypeScript-only rebuild
-bun test src                 # unit tests
+bun test src ./tools/*.test.ts # unit tests
 bun typecheck.ts             # types and formatting
 bun format.ts                # format TypeScript
 bun build.ts --test          # dist/corgi-test
@@ -333,46 +334,84 @@ and records screens. It uses `dist/corgi`, so rebuild first. Scripts live in
 The command reference is at the top of the driver. Use
 [UI tokens and rules](docs/ui_styleguide.md) for visual work.
 
-For PNG screenshots, use a live Ghostty window on a private Xvfb display:
+For screenshots and videos, capture a live Ghostty terminal in ghostty-host,
+libghostty drawing into memory with no window or display, on an Apple silicon
+Mac or on Linux:
 
 ```sh
 bun tools/ghostty_screenshot.ts --sandbox review -o /tmp/review.png
-bun tools/ghostty_screenshot.ts --do 'corgi action help' -o /tmp/help.png
+bun tools/ghostty_screenshot.ts --do 'action help' -o /tmp/help.png
+bun tools/ghostty_screenshot.ts --do 'action help; wait 1000; key esc' -o /tmp/help.mp4
 ```
 
-Install Ghostty, Xvfb, xdotool and ffmpeg first (`sudo apt install xvfb xdotool
-ffmpeg` on Ubuntu, plus Ghostty). `GHOSTTY_BIN` selects another Ghostty build.
-The tool uses software GL and captures the window at native resolution, keeping
-Ghostty's font shaping, box drawing, colors and Kitty images. Use `--size 110x32`
+It needs ffmpeg. `scripts/ghostty-host` downloads the pinned host into
+`.tools` on first use, as `scripts/zig` does Zig; `GHOSTTY_HOST` runs another
+build. Builds come from the `corgi` branch of
+[tals/ghostty](https://github.com/tals/ghostty), Ghostty with a small patch that
+lets it draw with no window: `bun corgi/build.ts --publish` there cross-builds
+macOS arm64 and Linux x86_64 and arm64 and uploads them beside Corgi's releases.
+To use a new build, run `bun scripts/pin_ghostty_host.ts VERSION` and commit the
+change it makes to `scripts/ghostty-host`. On
+Linux the host draws with EGL on a GPU or with Mesa's software renderer
+(`libegl1` and `libgl1-mesa-dri` on Ubuntu).
+Captures keep the terminal's native resolution and Ghostty's font shaping, box
+drawing, colors and Kitty images. Use `--size 110x32`
 and `--font-size 16` to control the capture; no image scaling is applied.
 The UI driver's cell dumps are useful for assertions, but repainting them into
 SVG, canvas or another terminal renderer does not produce a faithful screenshot.
 
-Each capture owns a disposable sandbox, Ghostty process and X display, and
-removes them on success or failure. `--do` steps run after the viewer attaches;
-they receive `corgi` on PATH and `DISPLAY` / `GHOSTTY_WINDOW` for xdotool. For
-repeatable screenshot sets, import `capture` with a `prepare` callback to set up
-the sandbox and a `drive` callback to send keys, move the mouse and save images.
+`--do` takes a script: the UI driver's commands (`key`, `type`, `click`,
+`clicktext`, `hovertext`, `waittext`, `settle`, `wait` and the rest)
+separated by `;`, plus `action NAME` and `corgi ARGS` for the sandbox's corgi,
+`shot PATH`, and `record start PATH [FPS]` and `record stop`. The host runs
+[a relay](tools/ghostty_relay.ts) in front of the viewer. Keys reach the
+viewer as terminal input; the mouse goes into Ghostty as its own input, in
+eased steps like a hand's, so Ghostty sees every hover and reports it to the
+viewer itself.
 
-To drive a sandbox step by step and take screenshots when you want them, keep
-a session running:
+To drive a sandbox step by step, keep a session running and send it scripts:
 
 ```sh
 bun tools/ghostty_screenshot.ts serve --sandbox review > /tmp/serve.log &
-SESSION=/tmp/corgi-ghostty-…           # the directory on the log's first line, "session DIR"
-$SESSION/bin/corgi action review       # the sandbox's corgi, over its socket
-$SESSION/bin/screenshot -o /tmp/review.png
+bun tools/ghostty_screenshot.ts drive 'action review; shot /tmp/review.png'
+bun tools/ghostty_screenshot.ts drive 'record start /tmp/demo.mp4; clicktext Files; wait 1000; record stop'
 bun tools/ghostty_screenshot.ts stop
 ```
 
-`. $SESSION/env.sh` puts `corgi` and `screenshot` on PATH and sets
-`CORGI_SOCKET`, `DISPLAY` and `GHOSTTY_WINDOW`, so xdotool can send keys and
-clicks too. `shot` and `stop` find the session from `--session`,
-`$CORGI_CAPTURE_SESSION` or, when only one is running, by themselves. The
-session cleans up when stopped, on SIGINT or SIGTERM, or when Ghostty exits.
+`drive` and `stop` find the session from `--session`, `$CORGI_CAPTURE_SESSION`
+or, when only one is running, by themselves; the log's first line names its
+folder. Scripts run one at a time. The relay serves HTTP on
+`$SESSION/session.sock` (`POST /drive`, `GET /screen`). Code takes the same
+scripts: `capture()` with a `drive` callback starts a fresh sandbox, and
+`attach()` joins a running session. A session cleans up when stopped, on
+SIGINT or SIGTERM, or when the host exits.
 
-Inspect regenerated PNGs before committing them. This runs on Linux directly
-or in a container with the dependencies installed.
+Videos keep the time each script runs and cut the time between scripts down
+to `--idle` seconds (default 1), so the time spent deciding the next step
+doesn't reach the video; a script's own `wait` stays. They hold the first and
+last screens for `--idle` too. The pointer is drawn where it went, in the
+shape Ghostty asked for (arrow, hand, I-beam, either resize or move): it grows
+while it moves, and each press leaves a fading ring. Beside each video, a
+`.timeline.json` of the same name (`demo.mp4` gets `demo.timeline.json`)
+lists, in the video's seconds, the pointer's moves, presses and shapes, the
+keys and text typed, what a click opened, and each script command with the
+cell a text command found.
+
+To fast-forward a long stretch, such as an agent at work, put `speed 8` before
+it and `speed reset` after it: `drive 'speed 8; wait 60000; speed reset'`. Any
+speed from 1 to 1000 works, such as `speed 2.5`, and `speed 8 top` puts the
+badge at the top instead of the bottom. While sped up, a badge centered on the
+video rises in with the speed and the wall-clock time since the speed-up
+began, and sinks away on reset. The holds at each end stay at real time, and
+press rings play at the video's pace.
+
+MP4 is the format for PRs: GitHub plays it inline, and `gh pr create --attach
+./demo.mp4` uploads it. The tool records losslessly, then encodes H.264 at 60
+frames a second (`--fps 30` or 15, or `record start PATH 30`) with every pixel doubled, so 4:2:0 chroma subsampling can't put
+halos around colored text. A GIF keeps the window's size and plays without a click, but is larger
+for anything long.
+
+Inspect regenerated PNGs and videos before committing or attaching them.
 
 ## Reload, restart and recovery
 
@@ -651,12 +690,15 @@ Viewer revision `63755426cdf3` stores the prefix as a key chord. Its up step rew
    `corgi/resume-commands/`. Older readers can execute these references; new readers
    recover the original command. Keep these files while saved sessions may refer
    to them, including across downgrades and cold recovery.
-5. `state_formats.test.ts` compares the current structures with the fixture
-   recorded for that revision in `fixtures/state_revisions/`. Schema changes
-   require a new revision; never refresh an existing revision's fixture to
-   silence this check. These fingerprints are test-only. Existing schema
-   coverage still has opaque payloads and custom types: changes to those,
-   defaults or meanings need explicit revisions even when the test passes.
+5. `state_formats.test.ts` compares the current saved-state structures
+   (`checkpoint` and `handoff`) with the fixture recorded for that revision in
+   `fixtures/state_revisions/`. Saved-state schema changes require a new
+   revision; never refresh an existing revision's fixture to silence this
+   check. Wire-only changes in `protocol.schema` and `viewer.schema` are
+   checked separately by `core_schema.test.ts` and do not need a state
+   revision. These fingerprints are test-only. Existing schema coverage still
+   has opaque payloads and custom types: changes to those, defaults or meanings
+   need explicit revisions even when the test passes.
 6. Keep schema snapshots and migration fixtures, and test divergent siblings,
    downgrade/upgrade cycles, unknown cold formats, descriptor ownership,
    pending input and pre-commit failure. `branch_handoff` exercises real shell
@@ -702,8 +744,13 @@ daemon and handoff process log there. Use `getLogger("scope")` from `src/log.ts`
 and `log.warn("Message", { err, ...fields })` for diagnostics. The logger adds
 the time and scope; polling jobs keep their own `Failure` to suppress repeats.
 `CORGI_LOG_LEVEL` selects `debug`, `info` (the default), `warn` or `error` when
-the daemon starts. Activity-summary records include exact
-model inputs and outputs, so inspect and redact before sharing logs.
+the daemon starts. Use the same logger for activity, for example
+`log.event({ kind: "pane.opened", message: "opened", subject: { kind: "pane", id } })`.
+The daemon keeps activity and enabled diagnostic messages in the 10,000-entry
+buffer behind `corgi log`. Diagnostic fields go to `server.log` and can include
+exact model inputs and outputs. Keep diagnostic messages suitable for a bug report.
+Checkpoints take the last 128 pane, conversation attachment and recovery changes
+from this logger and save their timestamps and IDs.
 
 Remote recovery traces use the existing opt-in recorder. Start a viewer with
 `CORGI_TELEMETRY_DIR=/tmp/corgi-trace CORGI_TELEMETRY_TRACE=1

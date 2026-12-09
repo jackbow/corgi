@@ -35,7 +35,13 @@ export function native(root: string, target: string, explicit: boolean, sdk: str
   return crypto
     .createHash("sha256")
     .update(
-      digest(root, ["native/**/*.{c,h,zig,zon,m,icns,plist}", "scripts/zig", "build.ts", "scripts/build_inputs.ts"]),
+      digest(root, [
+        "native/**/*.{c,h,zig,zon,m,icns,plist}",
+        "scripts/zig",
+        "scripts/tools.sh",
+        "build.ts",
+        "scripts/build_inputs.ts",
+      ]),
     )
     .update(JSON.stringify([target, explicit, sdk, process.env.ZIG ?? ""]))
     .update(

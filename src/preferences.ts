@@ -4,7 +4,7 @@
 //! never reads them. The viewer saved-state history moves fields between them.
 //! A setting or shortcut this build can't use falls back alone and is
 //! reported; saving rewrites only the fields it changes.
-import { join, dirname, basename, resolve, isAbsolute, sep } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { tmpdir, userInfo } from "node:os";
 import {
   readFileSync,
@@ -15,7 +15,6 @@ import {
   closeSync,
   renameSync,
   statSync,
-  readlinkSync,
   accessSync,
   fchmodSync,
   constants,
@@ -42,6 +41,8 @@ import * as state_formats from "./persist/state_formats";
  * older builds kept beside `enabled` are ignored. */
 export type Resources = { enabled: boolean };
 /** Where an agent list was scrolled: workspace `workspace`'s own list, or the "All" list when null. */
+export type SidebarPosition = "left" | "top" | "auto";
+export const sidebar_positions: readonly SidebarPosition[] = ["left", "top", "auto"];
 export type AgentScroll = { workspace: number | null; offset: number };
 /** The model the Corgi prompt last picked, as `model_picker.Choice`. */
 export type PromptModel = {
@@ -61,6 +62,8 @@ export class Preferences {
   /** The last dragged agents header row, seeding new viewers like the width;
    * null splits the sidebar in half. */
   sidebar_split: number | null = null;
+  sidebar_position: SidebarPosition = "left";
+  sidebar_height: number | null = null;
   /** The last viewer's agent list scroll seeds new viewers that show the same list. */
   agent_scroll: AgentScroll | null = null;
   /** Machine-qualified workspace order in the combined sidebar. */
@@ -133,6 +136,7 @@ const settings: readonly string[] = [
   "corgi_intensity",
   "resources",
   "worktree_folder",
+  "sidebar_position",
 ];
 /** viewer.json, which viewers write. */
 export function path(env = process.env): string {
@@ -535,6 +539,7 @@ function readState(d: Record<string, any>, v: Preferences): void {
   if ("onboarding_complete" in d) v.onboarding_complete = d.onboarding_complete !== false;
   if (whole(d.sidebar_width, 0)) v.sidebar_width = Math.max(d.sidebar_width, 20);
   if (whole(d.sidebar_split, 0)) v.sidebar_split = d.sidebar_split;
+  if (whole(d.sidebar_height, 0)) v.sidebar_height = d.sidebar_height;
   if (whole(d.review_width, 0)) v.review_width = d.review_width;
   if (whole(d.conversation_prs_width, 24)) v.conversation_prs_width = d.conversation_prs_width;
   if (whole(d.review_tree_rows, 1)) v.review_tree_rows = d.review_tree_rows;
@@ -556,6 +561,7 @@ function readState(d: Record<string, any>, v: Preferences): void {
 }
 const enums = {
   preset: ["corgi", "tmux", "herdr", "cmux"],
+  sidebar_position: sidebar_positions,
 } as const;
 /** config.json's fields, each read alone: one this build can't use keeps its
  * default and names itself, without costing the others. */
@@ -743,35 +749,8 @@ export function sharedLock(): string {
   os.privateDirectory(folder);
   return join(folder, "preferences.lock");
 }
-/** Where writing `file` belongs: a config.json linked from dotfiles stays a
- * link, through a chain of them, even when the last target doesn't exist yet. */
-function target(file: string): string {
-  let path = resolve(sep),
-    hops = 0;
-  const pending = (isAbsolute(file) ? file : `${process.cwd()}${sep}${file}`).split(sep);
-  while (pending.length) {
-    const part = pending.shift()!;
-    if (!part || part === ".") continue;
-    if (part === "..") {
-      path = dirname(path);
-      continue;
-    }
-    const next = join(path, part);
-    try {
-      const link = readlinkSync(next);
-      if (++hops > 40) throw Error("Too many symbolic links");
-      if (isAbsolute(link)) path = resolve(sep);
-      pending.unshift(...link.split(sep));
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "EINVAL" && code !== "ENOENT") throw error;
-      path = next;
-    }
-  }
-  return path;
-}
 function atomicWrite(file: string, text: string): void {
-  const path = target(file);
+  const path = os.linkTarget(file);
   let mode = 0o600;
   try {
     mode = statSync(path).mode & 0o777;
