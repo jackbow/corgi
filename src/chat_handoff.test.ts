@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { due, frame, lifetime, localText, sideArgs } from "./chat_handoff";
+import { due, lifetime, localText, sideArgs } from "./chat_handoff";
 for (const provider of ["claude", "codex"] as const) {
   test(provider + " captures once the last minute starts, including an early context trigger", () => {
     const at = 1000,
@@ -21,7 +21,6 @@ test("a missed window reads local recap and reply without rendering terminal esc
   expect(text).toContain("Fixed the parser");
   expect(text).toContain("Next: test");
   expect(text).not.toContain("\x1b");
-  expect(frame({ at: 1, expires: 2, text, generated: false }, 80, 24, 0)).toContain("Saved conversation excerpt");
 });
 
 test("the observer forks once per idle period and keeps its handoff across a restart", async () => {

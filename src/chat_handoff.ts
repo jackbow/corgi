@@ -10,7 +10,6 @@ import { getLogger } from "./log";
 import { resolve } from "./discovery";
 import { readAt, records } from "./launch/history";
 import { stat } from "node:fs/promises";
-import { wrap } from "./text";
 import type { Runtime } from "./runtime";
 
 const exec = promisify(execFile);
@@ -215,20 +214,4 @@ export class Worker {
     if (summary && current() && saved(this.socket, chat)?.at === at)
       atomicWrite(dst, JSON.stringify({ at, expires, text: summary, generated: true }));
   }
-}
-export function frame(note: Note, width: number, height: number, scroll: number) {
-  const lines = wrap(clean(note.text), Math.max(1, width - 4));
-  const count = Math.max(1, height - 5);
-  const top = Math.min(Math.max(0, scroll), Math.max(0, lines.length - count));
-  const shown = lines.slice(top, top + count);
-  return (
-    "\x1b[0m\x1b[2J\x1b[H\x1b[?25l" +
-    (note.generated ? "Conversation handoff" : "Saved conversation excerpt") +
-    "\r\n\r\n" +
-    shown.join("\r\n") +
-    "\r\n\r\n" +
-    wrap("Enter: original chat    F: fresh chat with handoff    Esc: back    J/K: scroll", Math.max(1, width)).join(
-      "\r\n",
-    )
-  );
 }

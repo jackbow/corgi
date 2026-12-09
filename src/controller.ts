@@ -1,3 +1,4 @@
+import * as handoffDialog from "./handoff_dialog";
 import * as chatHandoff from "./chat_handoff";
 import * as workspaceArchive from "./workspace_archive";
 import * as webLinks from "./web_links";
@@ -556,15 +557,15 @@ export class Controller {
     note: chatHandoff.Note;
     workspace: number;
     scroll: number;
-    original: () => void;
+    pressed: handoffDialog.Choice | null;
+    original?: () => void;
   } | null = null;
   private openingOriginal = false;
   private previewHandoff(
     entry: { provider: Provider | null; session: string; account: string; cwd: string },
     at: number,
-    excerpt: string,
     workspace: number,
-    original: () => void,
+    original?: () => void,
   ) {
     if (
       this.openingOriginal ||
@@ -574,37 +575,62 @@ export class Controller {
     )
       return false;
     const chat: chatHandoff.Chat = { ...entry, provider: entry.provider };
-    const existing = chatHandoff.saved(this.connection.daemon?.socket ?? socketPath(), chat);
-    const latest = Math.max(at, existing?.at ?? 0);
-    if (!latest || Date.now() < latest + chatHandoff.lifetime(chat.provider)) return false;
-    const note =
-      existing?.text && existing.at + 1000 >= at ? existing : { at, expires: 0, text: excerpt, generated: false };
-    if (!note.text.trim()) return false;
-    this.handoff = { chat, note, workspace, scroll: 0, original };
+    const note = chatHandoff.saved(this.connection.daemon?.socket ?? socketPath(), chat);
+    if (
+      note?.generated !== true ||
+      !note.text.trim() ||
+      note.at + 1000 < at ||
+      Date.now() < Math.max(at, note.at) + chatHandoff.lifetime(chat.provider)
+    )
+      return false;
+    this.handoff = { chat, note, workspace, scroll: 0, pressed: null, original };
     this.dirty = true;
     return true;
+  }
+  private handoffView() {
+    if (!this.handoff) return null;
+    const area = this.area();
+    const pane =
+      this.layoutView()
+        .placements(area)
+        .find(p => p.id === this.focused()?.id)?.rect ?? area;
+    const bounds = pane.w >= 38 && pane.h >= 9 ? pane : new Rect(0, 0, this.width, this.height);
+    return new handoffDialog.View(this.handoff.note.text, bounds, this.handoff.scroll);
   }
   private handoffInput(input: Input) {
     const card = this.handoff;
     if (!card) return;
-    const key =
-      input.kind === "key"
-        ? input.key.codepoint
-        : (input.kind === "text" || input.kind === "sequence") && input.bytes.length === 1
-          ? input.bytes[0]
-          : -1;
-    if (key === 106) card.scroll++;
-    else if (key === 107) card.scroll = Math.max(0, card.scroll - 1);
-    else if (key === 27) this.handoff = null;
-    else if (key === 13) {
+    const view = this.handoffView()!;
+    let choice: handoffDialog.Choice | null = null;
+    let delta = 0;
+    if (input.kind === "mouse") {
+      const { x, y, button, release } = input.mouse;
+      this.pointer = { x, y };
+      const hit = view.hit(x, y);
+      if (button === 0 && !release) card.pressed = hit;
+      if (release) {
+        if (button === 0 && hit === card.pressed) choice = hit;
+        card.pressed = null;
+      }
+      if (view.box.contains(x, y) && !release) delta = button === 64 ? -3 : button === 65 ? 3 : 0;
+    } else if (input.kind === "key" || input.kind === "text" || input.kind === "sequence") {
+      const raw = Buffer.from(input.bytes).toString();
+      const key = input.kind === "key" ? String.fromCodePoint(input.key.codepoint) : raw;
+      choice = key === "\r" ? "continue" : key.toLowerCase() === "f" ? "fresh" : key === "\x1b" ? "back" : null;
+      const arrow = keys.parse(raw);
+      delta = key === "j" || arrow === "down" ? 1 : key === "k" || arrow === "up" ? -1 : 0;
+    }
+    card.scroll = Math.max(0, Math.min(view.maxScroll, view.offset + delta));
+    if (choice === "back") this.handoff = null;
+    else if (choice === "continue") {
       this.handoff = null;
       this.openingOriginal = true;
       try {
-        card.original();
+        card.original?.();
       } finally {
         this.openingOriginal = false;
       }
-    } else if (key === 102 || key === 70) {
+    } else if (choice === "fresh") {
       this.handoff = null;
       this.closeMenu();
       const { provider, account, cwd } = card.chat;
@@ -1743,10 +1769,7 @@ export class Controller {
   }
   focusPane(id: number, remember = true): void {
     const pane = this.pane(id);
-    if (
-      pane &&
-      this.focused()?.id !== id &&
-      ["idle", "done"].includes(pane.agent.state) &&
+    if (pane && this.focused()?.id !== id && ["idle", "done"].includes(pane.agent.state))
       this.previewHandoff(
         {
           provider: pane.agent.provider,
@@ -1755,12 +1778,8 @@ export class Controller {
           cwd: pane.agent.cwd || pane.cwd,
         },
         pane.agent.last_message_at,
-        pane.agent.recent_activity,
         this.runtime.workspaces.owner(id)?.id ?? this.current().id,
-        () => this.focusPane(id, remember),
-      )
-    )
-      return;
+      );
     this.closeWorktreeCard();
     this.updatePaneFocus(id, remember);
   }
@@ -3000,6 +3019,7 @@ export class Controller {
   private hasMenu(): boolean {
     return (
       this.startup_card !== null ||
+      this.handoff !== null ||
       this.archive_dialog !== null ||
       this.worktree_card.pinned ||
       this.resource_card.pinned ||
@@ -7275,12 +7295,8 @@ export class Controller {
     const live = this.runtime.panes.find(p => p.agent.provider === e.provider && p.agent.session === e.session);
     if (
       (!live || ["idle", "done"].includes(live.agent.state)) &&
-      this.previewHandoff(
-        e,
-        live?.agent.last_message_at || e.updated_at * 1000,
-        [e.first, e.last === e.first ? "" : e.last].filter(Boolean).join("\n\n"),
-        workspace,
-        () => this.resumeEntry(e, workspace),
+      this.previewHandoff(e, live?.agent.last_message_at || e.updated_at * 1000, workspace, () =>
+        this.resumeEntry(e, workspace),
       )
     )
       return;
@@ -12504,7 +12520,6 @@ export class Controller {
   }
   compose(retain = true): composition.Output {
     this.next_frame = Infinity;
-    if (this.handoff) return chatHandoff.frame(this.handoff.note, this.width, this.height, this.handoff.scroll);
     if (this.paste_progress && Date.now() >= this.paste_progress.until) this.paste_progress = null;
     // Each frame lists its pictures anew; presenting it shows the host the change.
     const pictures = this.host.images.frame(this.cell_pixels ?? { width: 1, height: 1 });
@@ -12699,6 +12714,7 @@ export class Controller {
         docking: this.dockingPreview(),
         dialog: this.name_dialog,
         archive_dialog: this.archive_dialog,
+        handoff: this.handoffView(),
         inline_rename: this.inline_rename,
         sidebar_open: this.sidebar_open,
         sidebar_band: this.sidebarBand(),

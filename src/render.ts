@@ -1,3 +1,4 @@
+import type * as handoffDialog from "./handoff_dialog";
 import type * as viewerRef from "./viewer_ref";
 import type { Template as Action } from "./action";
 import type * as workspaceArchive from "./workspace_archive";
@@ -249,6 +250,7 @@ export interface Ui {
   tab_drop_x: number | null;
   dialog: Dialog | null;
   archive_dialog: workspaceArchive.Dialog | null;
+  handoff: handoffDialog.View | null;
   /** The sidebar row being renamed in place. */
   inline_rename: RenameState | null;
   sidebar_open: boolean;
@@ -358,6 +360,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     docking: null,
     dialog: null,
     archive_dialog: null,
+    handoff: null,
     inline_rename: null,
     sidebar_open: true,
     sidebar_band: 0,
@@ -529,6 +532,7 @@ function noPopup(u: Ui): boolean {
     u.port_menu === null &&
     u.worktree_card === null &&
     u.dialog === null &&
+    u.handoff === null &&
     u.archive_dialog === null &&
     u.inline_rename === null &&
     u.signin_draw === null &&
@@ -541,6 +545,7 @@ function dimsPanes(u: Ui): boolean {
   return (
     !!u.pr_search ||
     u.dialog !== null ||
+    u.handoff !== null ||
     u.archive_dialog !== null ||
     u.agent_launcher !== null ||
     u.corgi_setup !== null ||
@@ -1342,6 +1347,11 @@ export function frame(
     cover(u.pr_search.draw(w, width, height));
     pane_cursor = null;
   }
+  if (u.handoff) {
+    u.handoff.draw(w, u.pointer);
+    cover(u.handoff.box);
+    pane_cursor = null;
+  }
   if (u.pictures && u.images && u.cell_pixels) {
     const { pictures, images, cell_pixels } = u;
     for (const { pane, rect, hidden } of pictured) {
@@ -1388,8 +1398,11 @@ export function frame(
       (manager_box.contains(u.pointer.x, u.pointer.y) || managed.manager.drag?.active)
         ? managed.manager.pointerShape(manager_box, managed.manageModel(), u.pointer.x, u.pointer.y)
         : null;
-  const shape =
-    manager_shape !== null
+  const shape = u.handoff
+    ? u.pointer && u.handoff.hit(u.pointer.x, u.pointer.y)
+      ? handShape(u.iterm2_pointer)
+      : "default"
+    : manager_shape !== null
       ? manager_shape === "pointer"
         ? handShape(u.iterm2_pointer)
         : (manager_shape === "grab" || manager_shape === "grabbing") && u.iterm2_pointer

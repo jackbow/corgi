@@ -46,7 +46,7 @@ feature list and behavior changes.
   cleanup and reconnect after live reload. Interrupting a wait leaves work running.
 - **Compact viewer:** conversations start directly beside or below the sidebar
   without a tab bar. Switch through the sidebar or existing keyboard shortcuts.
-- **Conversation handoffs:** Claude and Codex save a short side-chat summary before idle cache expiry. Open an expired chat in Resume to read it, continue the original or start fresh with the handoff.
+- **Conversation handoffs:** Claude and Codex save a short side-chat summary before idle cache expiry. Opening an expired chat with a summary shows a dialog with clickable actions to continue or start fresh. Excerpt-only chats open directly.
 - **Resume search:** agent-launched helpers are hidden by default. In the
   expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab

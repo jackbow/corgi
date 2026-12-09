@@ -1,6 +1,8 @@
 //! Name dialogs and the one-line editor search fields share. Mirrors
 //! name_dialog.zig: fields count the text in bytes, and the cursor is a byte
 //! offset; the editing itself is a single-line text area's.
+import { drawBox } from "./dialog_box";
+import { Rect } from "./layout";
 import * as i18n from "./i18n";
 import { basename } from "node:path";
 import * as agentName from "./agent_name";
@@ -584,21 +586,7 @@ export class View {
     v.placeCursor(d, w);
   }
   protected drawBox(w: Writer): void {
-    const v = this;
-    const panel = new Style({ fg: "text", bg: "surface" }).sgr();
-    const border = new Style({ fg: "line", bg: "surface" }).sgr();
-    for (let row = 0; row < v.height; row++) {
-      w.write(`\x1b[${v.y + row + 1};${v.x + 1}H${border}`);
-      if (row === 0 || row + 1 === v.height) {
-        w.write(row === 0 ? "╭" : "╰");
-        w.write("─".repeat(v.width - 2));
-        w.write(row === 0 ? "╮" : "╯");
-      } else {
-        w.write("│" + panel);
-        w.splat(" ", v.width - 2);
-        w.write(border + "│");
-      }
-    }
+    drawBox(w, new Rect(this.x, this.y, this.width, this.height));
   }
   /** The dialog's title, from what it names. */
   protected title(d: Dialog): string {

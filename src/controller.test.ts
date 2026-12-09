@@ -1,5 +1,6 @@
 import * as viewerRef from "./viewer_ref";
 import { Machine } from "./machine";
+import * as chatHandoff from "./chat_handoff";
 import type { Progress as ImageProgress } from "./image_upload";
 import * as protocol from "./protocol";
 import * as fileAccess from "./file_access";
@@ -3455,6 +3456,32 @@ test.each(["\x1b[H", "\x1b[F"])("explicit launcher selection survives discovery 
   expect(launch.selected).toBe("terminal");
 });
 
+test("selecting an expired sidebar pane puts the summary over the selected chat and skips excerpts", async () => {
+  const { s } = recording(folders("/first", "/second"));
+  const note = { at: 1000, expires: 1801000, text: "Investigate reconnects", generated: true };
+  const saved = spyOn(chatHandoff, "saved").mockReturnValue(note);
+  try {
+    s.width = 110;
+    s.height = 30;
+    Object.assign(s.pane(2).agent, { provider: "codex", session: "second", state: "idle", last_message_at: note.at });
+    s.selectAgent(viewerRef.pane(s.machine.id, 2));
+    expect(s.focused().id).toBe(2);
+    expect(s.frame()).toContain(note.text);
+    const view = s.handoffView();
+    expect(view.box.w).toBeLessThan(s.width);
+    expect(view.box.h).toBeLessThan(s.height);
+    await s.input(bytes("\x1b[27u"));
+    s.focusPane(1);
+    saved.mockReturnValue({ ...note, generated: false });
+    s.selectAgent(viewerRef.pane(s.machine.id, 2));
+    expect(s.focused().id).toBe(2);
+    expect(s.handoff).toBeNull();
+  } finally {
+    saved.mockRestore();
+    viewer.close(s);
+  }
+});
+
 test("expired Resume entries show their handoff before opening either conversation", async () => {
   const { s, sent } = recording(folders("/src/app"));
   const entry = {
@@ -3468,18 +3495,37 @@ test("expired Resume entries show their handoff before opening either conversati
   };
   s.width = 100;
   s.height = 25;
-  s.resumeEntry(entry, 1);
-  expect(s.frame()).toContain("Test edge cases");
-  expect(sent).toHaveLength(0);
-  await s.input(bytes("\x1b[27u"));
-  expect(s.handoff).toBeNull();
-  expect(sent).toHaveLength(0);
-  s.resumeEntry(entry, 1);
-  await s.input(bytes("\r"));
-  expect(sent.at(-1)["agent.resume"].session).toBe(entry.session);
-  s.resumeEntry(entry, 1);
-  await s.input(bytes("f"));
-  expect(sent.at(-1)["agent.create"].initial_prompt).toContain(entry.last);
+  const note = { at: 1000, expires: 1801000, text: "Review the parser tests", generated: true };
+  const saved = spyOn(chatHandoff, "saved").mockReturnValue(note);
+  try {
+    for (const choice of ["back", "continue", "fresh"] as const) {
+      s.resumeEntry(entry, 1);
+      const frame = s.frame();
+      expect(frame).toContain("Conversation handoff");
+      expect(frame).toContain(note.text);
+      const button = s.handoffView().buttons.find((b: any) => b.action.choice === choice).rect;
+      const mouse = "\x1b[<0;" + (button.x + 1) + ";" + (button.y + 1);
+      await s.input(bytes(mouse + "M" + mouse + "m"));
+      expect(s.handoff).toBeNull();
+      if (choice === "back") expect(sent).toHaveLength(0);
+      if (choice === "continue") expect(sent.at(-1)["agent.resume"].session).toBe(entry.session);
+      if (choice === "fresh") expect(sent.at(-1)["agent.create"].initial_prompt).toContain(note.text);
+    }
+    for (const key of ["\x1b[27u", "\r", "f"]) {
+      s.resumeEntry(entry, 1);
+      await s.input(bytes(key));
+      expect(s.handoff).toBeNull();
+    }
+    for (const missing of [null, { ...note, generated: false }, { ...note, text: " " }, { ...note, at: -1000 }]) {
+      saved.mockReturnValue(missing);
+      const before = sent.length;
+      s.resumeEntry(entry, 1);
+      expect(s.handoff).toBeNull();
+      expect(sent.slice(before)[0]["agent.resume"].session).toBe(entry.session);
+    }
+  } finally {
+    saved.mockRestore();
+  }
 });
 
 test("an account's row starts its agent there, and resuming keeps a conversation's account", async () => {
