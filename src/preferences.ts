@@ -37,7 +37,7 @@ import * as locale from "./locale";
 import * as i18n from "./i18n";
 import * as state_formats from "./persist/state_formats";
 
-/** Resource readings shown in the sidebar. Disabling removes the row and,
+/** Resource readings shown in the sidebar. Disabling hides the readings and,
  * once every attached viewer is off, stops the daemon's sampling. Settings
  * older builds kept beside `enabled` are ignored. */
 export type Resources = { enabled: boolean };

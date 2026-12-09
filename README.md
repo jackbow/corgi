@@ -48,6 +48,7 @@ feature list and behavior changes.
   expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
+  Workspace status and resource readings share one line.
   Drag conversations or group headers using stationary drop highlights:
   white separators move, conversation names group, and release snaps into place.
   Hidden helpers stay out of the list while conversations move.

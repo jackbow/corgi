@@ -697,8 +697,6 @@
   "Manual": "手动",
   "Mark as unread": "标为未读",
   "Mark ready": "标记为就绪",
-  "Mem": "内存",
-  "Memory": "内存",
   "Mentioned in ${mentioned} more": "另有 ${mentioned} 个会话提到",
   "Merge": "合并",
   "Merge ${target}?": "合并 ${target}？",

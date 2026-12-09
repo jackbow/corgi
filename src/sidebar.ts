@@ -768,7 +768,7 @@ export class View {
   archived_offset = 0;
   archived_focused = false;
   resources: { enabled: boolean } = { enabled: true };
-  /** Whether the host has GPUs: rows keep a GPU reading's place, used or not. */
+  /** Whether the host can show GPU readings. */
   gpus = false;
   resource_hover: viewerRef.Workspace | null = null;
   /** Decorative corgis only; contextual compaction keeps its animation. */
@@ -852,9 +852,9 @@ export class View {
       if (!this.workspace_collapsed[i] && y === this.workspaceY(i) + row) return i;
     return null;
   }
-  /** Name and status rows, plus the resource row unless readings are off. */
+  /** Name and status rows. */
   workspaceRows(): number {
-    return this.resources.enabled ? 3 : 2;
+    return 2;
   }
   /** Whether row `y` of the right border edges the focused list's box. The
    * rule between the lists edges both, as a divider does two panes. */
@@ -905,10 +905,7 @@ export class View {
       }
       return n;
     }
-    return Math.max(
-      this.archived_count ? 0 : 1,
-      Math.floor((sat(this.workspaceEnd(), 2) + (this.workspaceRows() - 2)) / this.workspaceRows()),
-    );
+    return Math.max(this.archived_count ? 0 : 1, Math.floor(sat(this.workspaceEnd(), 2) / this.workspaceRows()));
   }
   workspaceMaxOffset(): number {
     if (!this.workspace_machines.some(Boolean)) return sat(this.workspace_count, this.workspaceCapacity());
@@ -1254,7 +1251,12 @@ export class View {
     if (viewerRef.isWorkspace(target)) {
       if (v.drawer === "agents") return null;
       const index = workspaces.findIndex(ws => ws.id === target);
-      if (index < v.workspace_offset || index < 0 || v.workspace_collapsed[index]) return null;
+      if (
+        index < v.workspace_offset ||
+        index >= v.workspace_offset + v.workspaceCapacity() ||
+        v.workspace_collapsed[index]
+      )
+        return null;
       const y = v.workspaceY(index);
       if (y >= v.workspaceEnd()) return null;
       const ws = workspaces[index];
@@ -1454,21 +1456,8 @@ export class View {
       const range = this.lists().unreadRange(ws);
       return { start: range.start + lists_x, end: range.end + lists_x };
     }
-    const unread_width = View.unreadWidth(ws);
-    const metadata_width = statusMetadataWidth(ws);
-    const attention_width = ws.attention > 0 ? displayWidth(compactCount(ws.attention)) + 2 : 0;
-    const working_width = ws.working > 0 ? displayWidth(compactCount(ws.working)) + 1 : 1;
-    const room = sat(sat(sat(this.width, 3), metadata_width + 1), unread_width + 3);
-    const working = working_width + attention_width <= room ? working_width : 0;
-    const status_width = working + Math.min(attention_width, room - working);
-    const start = 1 + status_width + (working > 0 || attention_width > 0 ? 3 : 0);
-    return { start, end: start + unread_width };
-  }
-  /** The label is blank at zero, but its slot keeps the width of "1 unread →"
-   * so the status row does not shift when the first unread arrives. */
-  static unreadWidth(ws: WorkspaceEntry): number {
-    const count = compactCount(Math.max(1, ws.unread));
-    return displayWidth(i18n.t`${count} unread →`);
+    const { unread, unread_x } = workspaceStatus(this, ws);
+    return { start: unread_x, end: unread_x + displayWidth(unread) };
   }
   unreadHit(ws: WorkspaceEntry, x: number, y: number): boolean {
     if (this.framed()) return this.lists().unreadHit(ws, x - lists_x, y);
@@ -1724,60 +1713,29 @@ export class View {
         w.splat(" ", v.width - 1);
       }
       const divider = index + 1 < Math.min(workspaces.length - v.workspace_offset, v.workspaceCapacity());
-      // Without a resource row, the separator underlines the status row,
-      // text included, as between agents.
-      const rule = divider && v.workspaceRows() === 2 ? rule_underline : "";
-      w.write(`${w.cup(y + 2, 2)}${meta}${rule}`);
-      if (rule.length > 0) {
+      const rule = divider ? rule_underline : "";
+      w.write(w.cup(y + 2, 2) + meta + rule);
+      if (divider) {
         w.splat(" ", v.width - 3);
         w.write(w.cup(y + 2, 2));
       }
-      const tools = compactCount(ws.stats.tools);
-      const count = compactCount(ws.unread);
-      const unread = ws.unread > 0 ? i18n.t`${count} unread →` : "";
-      const attention = ws.attention > 0 ? ` ●${compactCount(ws.attention)}` : "";
-      const unread_width = View.unreadWidth(ws);
-      const attention_width = displayWidth(attention);
-      const metadata = `⚒${tools}`;
-      const metadata_width = displayWidth(metadata);
-      const left_room = sat(v.width - 3, statusMetadataWidth(ws) + 1);
-      const room = { value: sat(left_room, unread_width + 3) };
-      let has_status = false;
-      {
-        const text = ws.working === 0 ? "○" : `▶${compactCount(ws.working)}`;
-        if (displayWidth(text) + attention_width <= room.value) {
-          statusPart(w, text, ws.working > 0 ? "\x1b[1m" + fg("accent") : fg("muted"), room);
-          has_status = true;
-        }
+      const status = workspaceStatus(v, ws);
+      w.write("\x1b[22m" + (ws.working > 0 ? "\x1b[1m" + fg("accent") : fg("muted")) + status.working);
+      if (status.attention) w.write("\x1b[1m" + fg("warm") + " " + status.attention);
+      if (status.unread) w.write(w.cup(y + 2, status.unread_x + 1) + "\x1b[22m\x1b[1m" + fg("accent") + status.unread);
+      if (status.readings.length) {
+        const hover = status.detail && v.resource_hover === ws.id;
+        w.write(w.cup(y + 2, status.resource_x + 1) + meta + rule + (hover ? selected_bg : ""));
+        const normal = fg(hover ? "text" : tinted ? "muted" : "faint");
+        status.readings.forEach(({ label, warm }, i) => {
+          if (i) w.write(" ");
+          w.write((warm ? fg("warm") : normal) + label);
+        });
+        if (status.hint) w.write(normal + " ›");
       }
-      if (attention_width > 0) {
-        statusPart(w, attention, "\x1b[1m" + fg("warm"), room);
-        has_status = true;
-      }
-      if (ws.unread > 0) {
-        if (has_status) w.write(tinted ? "\x1b[22m" + fg("muted") + " · " : "\x1b[22m" + fg("faint") + " · ");
-        w.write(w.cup(y + 2, v.unreadRange(ws).start + 1));
-        const unread_room = { value: unread_width };
-        statusPart(w, unread, "\x1b[1m" + fg("accent"), unread_room);
-      }
-      const worktree_label = worktreeLabel(ws);
-      if (worktree_label) {
-        w.write(`${w.cup(y + 2, v.width - 1 - displayWidth(worktree_label))}${meta}${rule}${worktree_label}`);
-      } else if (ws.stats.tools > 0) w.write(`${w.cup(y + 2, v.width - 1 - metadata_width)}${meta}${rule}${metadata}`);
-      if (tinted) for (const row of [y + 1, y + 2]) w.write(`${w.cup(row, 1)}${bar}`);
+      if (status.tree) w.write(w.cup(y + 2, status.tree_x + 1) + meta + rule + status.tree);
+      if (tinted) for (const row of [y + 1, y + 2]) w.write(w.cup(row, 1) + bar);
       w.write(panel);
-      if (v.workspaceRows() === 3 && y + 2 < v.workspaceEnd()) {
-        if (tinted) {
-          w.write(`${w.cup(y + 3, 1)}${meta}`);
-          w.splat(" ", v.width - 1);
-        }
-        w.write(`${w.cup(y + 3, 2)}${meta}`);
-        if (divider) w.write(rule_underline);
-        drawResources(w, ws.resources, v, v.resource_hover === ws.id, tinted);
-        w.write("\x1b[24;59m");
-        w.write(panel);
-        if (tinted) w.write(`${w.cup(y + 3, 1)}${bar}${panel}`);
-      }
       if (rename !== null && rename.message !== null)
         v.drawMessage(w, rename.message, y + 1, tinted ? selected_bg : bg("bg"));
       if (ws.unavailable) {
@@ -2485,85 +2443,55 @@ export function machineHeaderAt(v: View, x: number, y: number): { machine: strin
   return null;
 }
 
-/** Resource hover stays on the third workspace row. Clicks and drags on that
- * row select the workspace, just like its title and status rows. */
+/** Status and hover targets share the same compact row. */
+function workspaceStatus(v: View, ws: WorkspaceEntry) {
+  const working = ws.working === 0 ? "○" : `▶${compactCount(ws.working)}`,
+    attention = ws.attention > 0 ? `●${compactCount(ws.attention)}` : "",
+    count = compactCount(ws.unread),
+    unread_x = 2 + displayWidth(working) + (attention ? 1 + displayWidth(attention) : 0),
+    right = v.width - 2;
+  let unread = ws.unread > 0 ? i18n.t`${count} unread →` : "",
+    tree = worktreeLabel(ws);
+  const work = ws.resources;
+  const readings = v.resources.enabled
+    ? [
+        { label: work.cpu === null ? "" : "C" + cpuText(work.cpu), warm: work.cpu_pressure },
+        { label: work.memory === null ? "" : "M" + memoryText(work.memory), warm: false },
+        { label: !v.gpus || !work.gpu_shown || work.gpu === null ? "" : "G" + cpuText(work.gpu), warm: false },
+      ].filter(r => r.label)
+    : [];
+  const readingWidth = () => displayWidth(readings.map(r => r.label).join(" "));
+  const treeWidth = () => (tree ? displayWidth(tree) + 1 : 0);
+  const fits = (extra = 0) =>
+    unread_x + (unread ? displayWidth(unread) + 1 : 0) + readingWidth() + treeWidth() + extra <= right;
+  if (!fits() && unread) unread = count + "↗";
+  if (!fits() && tree) tree = "↳" + compactCount(worktrees.linked(ws.worktrees).length);
+  while (readings.length && !fits()) readings.pop();
+  const detail = readings.length > 0 && resourceTooltip.geometry(v.cols, v.rows, v.sidebarWidth(), 0) !== null;
+  const hint = detail && fits(2);
+  return {
+    working,
+    attention,
+    unread,
+    unread_x,
+    tree,
+    readings,
+    tree_x: right - displayWidth(tree),
+    resource_x: right - treeWidth() - readingWidth() - (hint ? 2 : 0),
+    resource_end: right - treeWidth(),
+    detail,
+    hint,
+  };
+}
+
 export function resourceAt(v: View, workspaces: WorkspaceEntry[], x: number, y: number): WorkspaceEntry | null {
   if (v.framed()) return resourceAt(v.lists(), workspaces, x - lists_x, y);
-  if (v.workspaceRows() < 3 || v.width === 0 || x < 1 || x >= v.width - 2 || y < 4 || y >= v.workspaceEnd())
-    return null;
-  const i = v.workspaceAt(y, 2);
-  if (i === null || i >= workspaces.length) return null;
-  const ws = workspaces[i];
-  if (ws.unavailable) return null;
-  if (!resourceCardFits(v)) return null;
-  for (let reading = 0; reading < 3; reading++) if (shownReading(v.resources, ws.resources, reading)) return ws;
-  return null;
-}
-function resourceCardFits(v: View): boolean {
-  return resourceTooltip.geometry(v.cols, v.rows, v.sidebarWidth(), 0) !== null;
-}
-/** Whether the row shows CPU (0), memory (1) or GPU (2), the last only while
- * the workspace uses one; its place stays reserved on every host.
- * Disk I/O is only in the hover card. */
-function shownReading(prefs: { enabled: boolean }, work: Work, reading: number): boolean {
-  const available =
-    reading === 0 ? work.cpu !== null : reading === 1 ? work.memory !== null : work.gpu_shown && work.gpu !== null;
-  return prefs.enabled && available;
-}
-/** `tinted` rows sit on the selected background, which takes muted or brighter. */
-export function drawResources(w: Writer, work: Work, v: View, hovered: boolean, tinted: boolean): void {
-  const width = sat(v.width, 3);
-  const prefs = v.resources;
-  const details =
-    resourceCardFits(v) &&
-    width >= 2 &&
-    (shownReading(prefs, work, 0) || shownReading(prefs, work, 1) || shownReading(prefs, work, 2));
-  const hover = details && hovered;
-  const normal = hover ? "\x1b[22m" + fg("text") : tinted ? "\x1b[22m" + fg("muted") : "\x1b[22m" + fg("faint");
-  if (hover) w.write(selected_bg);
-  const readings_width = width - (details ? 2 : 0);
-  const values = [cpuText(work.cpu), memoryText(work.memory), v.gpus ? cpuText(work.gpu) : ""];
-  const names = [
-    ["CPU", "C"],
-    [i18n.t`Memory`, i18n.t`Mem`, "M"],
-    ["GPU", "G"],
-  ];
-  const rooms = values.map(
-    (_, i) => Math.floor((readings_width * (i + 1)) / values.length) - Math.floor((readings_width * i) / values.length),
-  );
-  // The longest label that leaves room for a five-character value
-  // (1234%, 12.3G) and, before the last, a one-column gap.
-  const labels = values.map((_, i) => {
-    const choices = names[i];
-    return (
-      choices.find(name => rooms[i] >= displayWidth(name) + 1 + 5 + (i === values.length - 1 ? 0 : 1)) ??
-      choices[choices.length - 1]
-    );
-  });
-  // Three readings shorten together rather than mixing "C" and "GPU".
-  if (labels.some((label, i) => label === names[i].at(-1))) labels.forEach((_, i) => (labels[i] = names[i].at(-1)!));
-  values.forEach((value, i) => {
-    const last = i === values.length - 1;
-    const room = rooms[i];
-    const label = labels[i];
-    if (value.length === 0 || !shownReading(prefs, work, i)) {
-      w.splat(" ", room);
-      return;
-    }
-    // Only CPU alerts.
-    w.write(i === 0 && work.cpu_pressure ? "\x1b[22m" + fg("warm") : normal);
-    w.write(label);
-    if (room >= 7) w.write(" ");
-    const used = displayWidth(label) + (room >= 7 ? 1 : 0);
-    writeClipped(w, value, sat(room, used) - (last ? 0 : 1));
-    const printed = used + Math.min(displayWidth(value), sat(room, used) - (last ? 0 : 1));
-    w.splat(" ", sat(room, printed));
-  });
-  if (details) {
-    w.write(normal);
-    w.write(" ›");
-  }
-  w.write("\x1b[22m");
+  if (!v.width) return null;
+  const i = v.workspaceAt(y, 1);
+  const ws = i === null ? undefined : workspaces[i];
+  if (!ws || ws.unavailable) return null;
+  const status = workspaceStatus(v, ws);
+  return status.detail && x >= status.resource_x && x < status.resource_end ? ws : null;
 }
 
 export function agentAt(v: View, entries: Entry[], x: number, y: number): Entry | null {
@@ -2650,12 +2578,6 @@ function recolor(frame: string, channel: (prefix: string, value: number, n: numb
     i++;
   }
   return out;
-}
-function statusPart(w: Writer, text: string, style: string, room: { value: number }): void {
-  w.write("\x1b[22m");
-  w.write(style);
-  writeClipped(w, text, room.value);
-  room.value = sat(room.value, displayWidth(text));
 }
 // Clip the final (already ellipsized) text, so the ellipsis does not move with
 // the wipe. Opaque padding covers the old dog even for a short/empty label.
@@ -2793,19 +2715,21 @@ function writeConnectionGlimmer(w: Writer, label: string, now_ms: number): void 
     col += width;
   }
 }
-function statusMetadataWidth(ws: WorkspaceEntry): number {
-  return displayWidth(worktreeLabel(ws)) || displayWidth(compactCount(ws.stats.tools)) + 1;
-}
 export function worktreeLabel(ws: WorkspaceEntry): string {
   const count = worktrees.linked(ws.worktrees).length;
   return count ? (count === 1 ? i18n.t`${count} worktree` : i18n.t`${count} worktrees`) : "";
 }
 export function worktreeBadge(v: View, workspaces: WorkspaceEntry[], id: viewerRef.Workspace): Rect | null {
+  if (v.framed()) {
+    const badge = worktreeBadge(v.lists(), workspaces, id);
+    if (badge) badge.x += lists_x;
+    return badge;
+  }
   const index = workspaces.findIndex(ws => ws.id === id),
     slot = index - v.workspace_offset;
   if (v.width === 0 || index < 0 || slot < 0 || slot >= v.workspaceCapacity() || workspaces[index].collapsed)
     return null;
-  const width = displayWidth(worktreeLabel(workspaces[index]));
+  const width = displayWidth(workspaceStatus(v, workspaces[index]).tree);
   return width ? new Rect(v.width - 2 - width, v.workspaceY(index) + 1, width, 1) : null;
 }
 export function worktreeAt(v: View, workspaces: WorkspaceEntry[], x: number, y: number): WorkspaceEntry | null {
@@ -2815,7 +2739,7 @@ export function worktreeAt(v: View, workspaces: WorkspaceEntry[], x: number, y: 
   if (hit.tag !== "workspace") return null;
   const ws = workspaces[hit.workspace];
   if (ws?.unavailable) return null;
-  const width = ws ? displayWidth(worktreeLabel(ws)) : 0;
+  const width = ws ? displayWidth(workspaceStatus(v, ws).tree) : 0;
   return width && x >= v.width - 2 - width && x < v.width - 2 ? ws : null;
 }
 export function portLink(v: View, workspaces: WorkspaceEntry[], x: number, y: number): string | null {

@@ -129,15 +129,15 @@ test("controller pane geometry agrees with its complete sidebar without construc
 test("machine headers share geometry with workspace hits, drops and scrolling", () => {
   const machines = ["local", "local", "work", "local", "work"];
   const view = View.init(100, 50, true, 0, 0, 24).withWorkspaces(5, 0, machines);
-  expect(machines.map((_, i) => view.workspaceY(i))).toEqual([3, 6, 10, 14, 18]);
+  expect(machines.map((_, i) => view.workspaceY(i))).toEqual([3, 5, 8, 11, 14]);
   for (let i = 0; i < machines.length; i++) {
     const y = view.workspaceY(i);
     expect(view.hit(3, y)).toEqual({ tag: "workspace", workspace: i });
-    expect(view.workspaceAt(y + 2, 2)).toBe(i);
+    expect(view.workspaceAt(y + 1, 1)).toBe(i);
     if (view.workspaceHeader(i)) expect(view.hit(3, y - 1)).toEqual({ tag: "none" });
     expect(view.workspaceDrop(3, y)?.index).toBe(i);
   }
-  const scrolled = View.init(100, 24, true, 0, 0, 24).withWorkspaces(5, 1, machines);
+  const scrolled = View.init(100, 24, true, 0, 0, 12).withWorkspaces(5, 1, machines);
   expect(scrolled.workspaceHeader(1)).toBe(true);
   expect(scrolled.workspaceY(1)).toBe(3);
   expect(scrolled.hit(3, 3)).toEqual({ tag: "workspace", workspace: 1 });

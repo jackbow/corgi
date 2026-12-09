@@ -1952,7 +1952,7 @@ test("edit workspace opens the current workspace's menu centered in its row, and
       "Archive workspace",
       "Close",
     ]);
-    expect([s.tab_menu?.anchor_x, s.tab_menu?.anchor_y]).toEqual([0, 6]);
+    expect([s.tab_menu?.anchor_x, s.tab_menu?.anchor_y]).toEqual([0, 5]);
     await s.key(114);
     expect(s.tab_menu).toBeNull();
     expect(s.name_dialog).toBeNull();

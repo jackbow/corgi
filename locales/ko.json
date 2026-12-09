@@ -697,8 +697,6 @@
   "Manual": "수동",
   "Mark as unread": "읽지 않음으로 표시",
   "Mark ready": "검토 준비 완료",
-  "Mem": "메모리",
-  "Memory": "메모리",
   "Mentioned in ${mentioned} more": "그 밖에 ${mentioned}개 대화에서 언급됨",
   "Merge": "병합",
   "Merge ${target}?": "${target}을(를) 병합할까요?",

@@ -22,7 +22,6 @@ import {
   groupEnd,
   workspaceEntry,
   work,
-  drawResources,
   resourceAt,
   agentAt,
   writeExit,
@@ -124,66 +123,36 @@ const H = (tag: string, value?: number): Hit =>
   value === undefined ? ({ tag } as Hit) : ({ tag, [tag]: value } as Hit);
 const hot = work({ id: 1, known: true, cpu: 182, memory: 3n * 2n ** 30n, read: 0n, written: 0n, cpu_pressure: true });
 
-test("resource row omits unavailable metrics and I/O, and preserves real zeros", () => {
-  const view = View.init(100, 30, true, 0, 0);
-  let w = new Writer();
-  drawResources(w, work({ id: 1 }), view, false, false);
-  expect(has(w.s, "--")).toBe(false);
-  expect(has(w.s, "C")).toBe(false);
-  expect(has(w.s, "M")).toBe(false);
-  expect(has(w.s, "↕")).toBe(false);
-  expect(has(w.s, "›")).toBe(false);
-  w = new Writer();
-  drawResources(w, work({ id: 1, known: true, cpu: 0, memory: 0n, read: 0n, written: 0n }), view, false, false);
-  expect(has(w.s, "C 0%")).toBe(true);
-  expect(has(w.s, "M 0M")).toBe(true);
-  expect(has(w.s, "›")).toBe(true);
-  w = new Writer();
-  drawResources(
-    w,
-    work({ id: 1, known: true, cpu: 0, memory: 0n, read: 3_000_000n, written: 1_000_000n }),
-    view,
-    false,
-    false,
-  );
-  expect(has(w.s, "↕")).toBe(false);
-  expect(has(w.s, "M/s")).toBe(false);
+test("status row packs attention, unread and resources together", () => {
+  const view = View.init(100, 30, true, 0, 0).withWorkspaces(1, 0);
+  const ws = workspaceEntry({
+    id: viewerRef.workspace(1, 1),
+    name: "Project",
+    cwd: "",
+    active: true,
+    working: 1,
+    attention: 2,
+    unread: 3,
+    resources: hot,
+    stats: { tools: 12, input: 0, output: 0, tokens_known: false },
+  });
+  const frame = draw(view, [], [ws]);
+  const plain = hostText(frame).split("\n");
+  expect(view.workspaceRows()).toBe(2);
+  expect(plain[3]).toContain("▶1 ●2 3↗");
+  expect(plain[3]).toContain("C182% M3.0G");
+  expect(frame).toContain(fg("warm") + "C182%");
+  expect(plain.join("\n")).not.toContain("⚒");
+  expect(view.unreadHit(ws, view.unreadRange(ws).start, 3)).toBe(true);
+  expect(resourceAt(view, [ws], 3, 3)).toBeNull();
+  expect(resourceAt(view, [ws], plain[3].indexOf("C182%"), 3)).toBe(ws);
+  expect(resourceAt(view, [ws], plain[3].indexOf("C182%"), 4)).toBeNull();
+  const zeros = { ...ws, resources: work({ id: 1, known: true, cpu: 0, memory: 0n }) };
+  expect(hostText(draw(view, [], [zeros])).split("\n")[3]).toContain("C0% M0M");
+  expect(hostText(draw(view, [], [{ ...ws, resources: work({ id: 1 }) }]))).not.toContain("C182%");
 });
 
-test("resource readings turn off as a whole", () => {
-  let view = View.init(100, 30, true, 0, 0).withWorkspaces(1, 0).withWidth(46);
-  let w = new Writer();
-  drawResources(w, hot, view, false, false);
-  expect(has(w.s, "CPU 182%")).toBe(true);
-  expect(has(w.s, "Memory 3.0G")).toBe(true);
-  expect(has(w.s, "\x1b[22m" + fg("warm") + "CPU")).toBe(true);
-  // Narrower sidebars shorten labels rather than clipping values.
-  w = new Writer();
-  drawResources(w, hot, view.withWidth(40), false, false);
-  expect(has(w.s, "CPU 182%")).toBe(true);
-  expect(has(w.s, "Mem 3.0G")).toBe(true);
-  expect(has(w.s, "Memory")).toBe(false);
-  w = new Writer();
-  drawResources(w, hot, view.withWidth(26), false, false);
-  expect(has(w.s, "C 182%")).toBe(true);
-  expect(has(w.s, "M 3.0G")).toBe(true);
-  expect(has(w.s, "Mem")).toBe(false);
-  w = new Writer();
-  view.resources = { enabled: false };
-  drawResources(w, hot, view, false, false);
-  expect(has(w.s, "C")).toBe(false);
-  view.resources = { enabled: true };
-  const entries = [workspaceEntry({ id: viewerRef.workspace(1, 1), name: "a", cwd: "", active: true, resources: hot })];
-  expect(resourceAt(view, entries, 3, 4)).not.toBeNull();
-  let quiet = view.clone();
-  quiet.rows = 20;
-  expect(resourceAt(quiet, entries, 3, 4)).toBeNull();
-  quiet = view.clone();
-  quiet.resources = { enabled: false };
-  expect(resourceAt(quiet, entries, 3, 4)).toBeNull();
-});
-
-test("readings off removes the resource row and moves the separator under the status", () => {
+test("readings off keeps the compact row and its separator", () => {
   let view = View.init(100, 30, true, 0, 0);
   view.resources = { enabled: false };
   const paged = view.withWorkspaces(8, 99);
@@ -210,7 +179,7 @@ test("readings off removes the resource row and moves the separator under the st
   const frame = draw(view, [], entries);
   expect(has(frame, "182%")).toBe(false);
   expect(has(frame, "\x1b[4;3H" + panel + rule_underline)).toBe(true);
-  expect(has(frame, rule_underline + "⚒12")).toBe(true);
+  expect(has(frame, "⚒12")).toBe(false);
   expect(has(frame, "\x1b[5;3H" + active_name + "second")).toBe(true);
   // The last workspace has no separator.
   expect(has(frame, "\x1b[6;3H" + active_meta + "\x1b[4;")).toBe(false);
@@ -227,14 +196,13 @@ test("directory labels keep path boundaries, Unicode and terminal safety", () =>
   expect(w.s).toBe("ab项");
 });
 
-test("all three workspace rows select while bottom controls remain distinct", () => {
+test("both workspace rows select while bottom controls remain distinct", () => {
   const view = View.init(100, 30, true, 0, 0).withWorkspaces(2, 0);
   expect(view.hit(24, 2)).toEqual(H("workspace", 0));
   expect(view.hit(24, 3)).toEqual(H("workspace", 0));
-  expect(view.hit(24, 4)).toEqual(H("workspace", 0));
+  expect(view.hit(24, 4)).toEqual(H("workspace", 1));
   expect(view.hit(24, 5)).toEqual(H("workspace", 1));
-  expect(view.hit(24, 6)).toEqual(H("workspace", 1));
-  expect(view.hit(24, 7)).toEqual(H("workspace", 1));
+  expect(view.hit(24, 6)).toEqual(H("none"));
   expect(view.hit(2, 12)).toEqual(H("none"));
   expect(view.hit(2, 13)).toEqual(H("none"));
   expect(view.hit(17, 0)).toEqual(H("workspace_new"));
@@ -243,16 +211,16 @@ test("all three workspace rows select while bottom controls remain distinct", ()
   expect(view.hit(23, 0)).toEqual(H("toggle"));
   expect(View.init(100, 12, true, 0, 0).width).toBe(0);
   const compact = View.init(100, 13, true, 0, 0).withWorkspaces(2, 0);
-  expect(compact.hit(24, 3)).toEqual(H("workspace", 0));
-  expect(compact.hit(24, 4)).toEqual(H("workspace", 0));
+  expect(compact.hit(24, 2)).toEqual(H("workspace", 0));
+  expect(compact.hit(24, 4)).toEqual(H("none"));
   expect(compact.hit(24, 5)).toEqual(H("none"));
   const paged = view.withWorkspaces(8, 99);
-  expect(paged.workspaceCapacity()).toBe(4);
-  expect(paged.workspace_offset).toBe(4);
+  expect(paged.workspaceCapacity()).toBe(5);
+  expect(paged.workspace_offset).toBe(3);
   expect(paged.hit(24, 9)).toEqual(H("workspace", 6));
-  expect(paged.hit(24, 12)).toEqual(H("workspace", 7));
-  expect(paged.workspaceThumb()).toEqual({ start: 6, len: 5 });
-  expect(paged.withWorkspaces(8, 0).workspaceThumb()).toEqual({ start: 0, len: 5 });
+  expect(paged.hit(24, 11)).toEqual(H("workspace", 7));
+  expect(paged.workspaceThumb()).toEqual({ start: 5, len: 6 });
+  expect(paged.withWorkspaces(8, 0).workspaceThumb()).toEqual({ start: 0, len: 6 });
   expect(view.withWorkspaces(4, 0).workspaceThumb()).toBeNull();
   expect(draw(paged, [], [], 0)).not.toContain(" <  > ");
 });
@@ -286,7 +254,7 @@ test("active workspace bar is a half block with or without Kitty graphics", () =
     const view = View.init(100, 30, true, 0, 0).withWorkspaces(entries.length, 0);
     view.supports_kitty_graphics = supported;
     const out = draw(view, [], entries);
-    for (const row of ["\x1b[6;2H", "\x1b[7;2H", "\x1b[8;2H"]) expect(has(out, row + active_bar)).toBe(true);
+    for (const row of ["\x1b[5;2H", "\x1b[6;2H"]) expect(has(out, row + active_bar)).toBe(true);
     expect(has(out, "\x1b[3;2H" + active_bar)).toBe(false);
     expect(has(out, active_name + "Project")).toBe(true);
   }
@@ -301,7 +269,7 @@ test("a dragged workspace takes the selected tint and a strong bar", () => {
   view.dragged_workspace = 0;
   const out = draw(view, [], entries);
   expect(has(out, active_name + "Other")).toBe(true);
-  for (const row of ["\x1b[3;2H", "\x1b[4;2H", "\x1b[5;2H"]) expect(has(out, row + ghost_bar)).toBe(true);
+  for (const row of ["\x1b[3;2H", "\x1b[4;2H"]) expect(has(out, row + ghost_bar)).toBe(true);
   expect(has(out, "\x1b[6;2H" + active_bar)).toBe(true);
 });
 
@@ -472,7 +440,7 @@ test("a paused agent takes the pause glyph, green while unread and gray once rea
   expect(has(out, "‖")).toBe(false);
 });
 
-test("workspace status uses agent colors and keeps usage on its second row", () => {
+test("workspace status uses agent colors without tool totals", () => {
   const view = View.init(100, 30, true, 0, 0).withWorkspaces(1, 0);
   const stats = (tools: number) => ({ tools, input: 0, output: 0, tokens_known: true });
   let out = draw(
@@ -494,8 +462,7 @@ test("workspace status uses agent colors and keeps usage on its second row", () 
   expect(has(out, "\x1b[4;3H" + panel + "\x1b[22m\x1b[1m" + fg("accent") + "▶1")).toBe(true);
   expect(has(out, "\x1b[1m" + fg("warm") + " ●2")).toBe(true);
   expect(has(out, "\x1b[1m" + fg("accent") + "3 unread →")).toBe(true);
-  expect(has(out, "⚒12")).toBe(true);
-  expect(has(out, "\x1b[4;24H" + panel + "⚒12")).toBe(true);
+  expect(has(out, "⚒12")).toBe(false);
   const empty = workspaceEntry({ id: viewerRef.workspace(1, 1), name: "Project", cwd: "/tmp", active: true });
   out = draw(view, [], [empty]);
   expect(has(out, "unread")).toBe(false);
@@ -529,7 +496,8 @@ test("unread label and arrow share their hit area across sidebar widths", () => 
     const view = View.init(100, 30, true, 0, 0).withWidth(width).withWorkspaces(1, 0);
     const out = draw(view, [], [ws]);
     const range = view.unreadRange(ws);
-    expect(has(out, `\x1b[4;${range.start + 1}H\x1b[22m\x1b[1m` + fg("accent") + "3 unread →")).toBe(true);
+    const label = width === 20 ? "3↗" : "3 unread →";
+    expect(has(out, `\x1b[4;${range.start + 1}H\x1b[22m\x1b[1m` + fg("accent") + label)).toBe(true);
     expect(view.unreadHit(ws, range.start, 3)).toBe(true);
     expect(view.unreadHit(ws, range.end - 1, 3)).toBe(true);
     expect(view.unreadHit(ws, range.start - 1, 3)).toBe(false);
@@ -1276,7 +1244,7 @@ test("git badge hit area follows sidebar width and workspace scroll", () => {
     workspaceEntry({ id: viewerRef.workspace(1, 2), name: "two", cwd: "/tmp", active: true, git_ahead: 14 }),
     workspaceEntry({ id: viewerRef.workspace(1, 3), name: "three", cwd: "/tmp", active: false }),
   ];
-  const view = View.init(100, 20, true, 0, 0).withWidth(36).withWorkspaces(3, 1);
+  const view = View.init(100, 20, true, 0, 0).withWidth(36).withWorkspaces(6, 1);
   expect(gitWorkspace(view, entries, 31, 2)!.id).toBe(viewerRef.workspace(1, 2));
   expect(gitWorkspace(view, entries, 30, 2)).toBeNull();
   expect(gitWorkspace(view, entries, 34, 2)).toBeNull();
@@ -1607,14 +1575,14 @@ test("the drawer runs the workspace list to the bottom and leaves panes and tabs
   const view = open.withWorkspaces(12, 0);
   expect(view.area()).toEqual(folded.area());
   expect(view.tabX()).toBe(folded.tabX());
-  expect(view.workspaceCapacity()).toBe(9);
-  expect(view.hit(24, 28)).toEqual(H("workspace", 8));
-  expect(view.hit(24, 29)).toEqual(H("none"));
+  expect(view.workspaceCapacity()).toBe(13);
+  expect(view.hit(24, 24)).toEqual(H("workspace", 11));
+  expect(view.hit(24, 26)).toEqual(H("none"));
   const entries = Array.from({ length: 12 }, (_, i) =>
     workspaceEntry({ id: viewerRef.workspace(1, i + 1), name: `ws${i + 1}`, cwd: "/tmp", active: i === 0 }),
   );
   const text = hostText(draw(view, [], entries));
-  expect(text).toContain("ws9");
+  expect(text).toContain("ws12");
   expect(text).not.toContain("agents");
 });
 
@@ -1746,27 +1714,17 @@ test("a worktree's group runs while rows are its checkout's", () => {
   expect(groupEnd(entries, 3)).toBe(4);
 });
 
-test("every resource row keeps a GPU place, whether the host has GPUs or not", () => {
-  const view = Object.assign(View.init(100, 30, true, 0, 0).withWorkspaces(1, 0), { gpus: true }),
-    calm = { ...hot, cpu_pressure: false },
-    plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, ""),
-    row = (fields: Partial<typeof hot>, v: View = view) => {
-      const w = new Writer();
-      drawResources(w, work({ ...calm, ...fields }), v, false, false);
-      return plain(w.s);
-    };
-  const idle = row({ gpu: 0 }),
-    busy = row({ gpu: 150, gpu_shown: true });
-  expect(idle).not.toMatch(/ G \d/);
-  expect(busy).toContain("G 150%");
-  // CPU and memory sit in the same columns either way.
-  expect(idle.indexOf("M 3.0G")).toBe(busy.indexOf("M 3.0G"));
-  expect(idle.length).toBe(busy.length);
-  expect(row({ gpu: 150, gpu_shown: true }, Object.assign(view.clone(), { gpus: false }))).toBe(idle);
-  const wide = row({ gpu: 150, gpu_shown: true }, view.withWidth(40));
-  expect(wide).toContain("CPU 182%");
-  expect(wide).toContain("Mem 3.0G");
-  expect(wide).toContain("GPU 150%");
+test("GPU readings share the status row when space allows", () => {
+  const view = Object.assign(View.init(100, 30, true, 0, 0).withWidth(40).withWorkspaces(1, 0), { gpus: true });
+  const ws = workspaceEntry({
+    id: viewerRef.workspace(1, 1),
+    name: "Project",
+    cwd: "",
+    active: false,
+    resources: work({ ...hot, gpu: 150, gpu_shown: true }),
+  });
+  expect(hostText(draw(view, [], [ws])).split("\n")[3]).toContain("C182% M3.0G G150%");
+  expect(hostText(draw(Object.assign(view.clone(), { gpus: false }), [], [ws]))).not.toContain("G150%");
 });
 
 test("the push popover shows what the push and each commit change", () => {
@@ -2308,7 +2266,7 @@ test("the rename field hugs a row's name and says where its message goes", () =>
   const view = View.init(100, 30, true, 0, entries.length).withWorkspaces(3, 0).withEntries(entries);
   // The name starts a column into the lists; a short one still gets eight columns.
   expect(view.fieldRect(viewerRef.workspace(1, 1), three_workspaces)).toEqual({ x: 2, y: 2, width: 8, message_y: 3 });
-  expect(view.fieldRect(viewerRef.workspace(1, 3), three_workspaces)).toEqual({ x: 2, y: 8, width: 8, message_y: 9 });
+  expect(view.fieldRect(viewerRef.workspace(1, 3), three_workspaces)).toEqual({ x: 2, y: 6, width: 8, message_y: 7 });
   // Agent rows start two below the header; the field is the name, the caret and a spare column.
   expect(view.fieldRect(viewerRef.pane(0, 1), three_workspaces)).toEqual({ x: 5, y: 16, width: 9, message_y: 17 });
   expect(view.fieldRect(viewerRef.pane(0, 4), three_workspaces)).toEqual({ x: 5, y: 22, width: 9, message_y: 23 });
@@ -2327,7 +2285,7 @@ test("the rename field hugs a row's name and says where its message goes", () =>
   expect(view.fieldRect(viewerRef.pane(0, 9), three_workspaces)).toBeNull();
   expect(View.init(100, 30, false, 0, 0).fieldRect(viewerRef.workspace(1, 1), three_workspaces)).toBeNull();
   expect(View.init(100, 30, false, 0, 0).fieldRect(viewerRef.pane(0, 1), three_workspaces)).toBeNull();
-  // Readings off shorten the workspace rows; the agent list moves with the split.
+  // Resource visibility keeps the workspace and agent split in place.
   const compact = View.init(100, 30, true, 0, entries.length, 10).withWorkspaces(3, 0).withEntries(entries);
   compact.resources = { enabled: false };
   expect(compact.fieldRect(viewerRef.workspace(1, 3), three_workspaces)!.y).toBe(6);
@@ -2351,11 +2309,11 @@ test("a renamed row scrolled out of its list has no field, and the last visible 
   );
   const entries = agents(20);
   const view = View.init(100, 30, true, 3, entries.length).withWorkspaces(8, 2).withEntries(entries);
-  expect(view.workspaceCapacity()).toBe(4);
+  expect(view.workspaceCapacity()).toBe(5);
   expect(view.fieldRect(viewerRef.workspace(1, 2), workspaces)).toBeNull();
   expect(view.fieldRect(viewerRef.workspace(1, 3), workspaces)).toEqual({ x: 2, y: 2, width: 8, message_y: 3 });
-  expect(view.fieldRect(viewerRef.workspace(1, 6), workspaces)!.y).toBe(11);
-  expect(view.fieldRect(viewerRef.workspace(1, 7), workspaces)).toBeNull();
+  expect(view.fieldRect(viewerRef.workspace(1, 7), workspaces)!.y).toBe(10);
+  expect(view.fieldRect(viewerRef.workspace(1, 8), workspaces)).toBeNull();
   expect(view.offset).toBe(3);
   expect(view.fieldRect(viewerRef.pane(0, 3), workspaces)).toBeNull();
   expect(view.fieldRect(viewerRef.pane(0, 4), workspaces)!.y).toBe(16);
@@ -2377,8 +2335,8 @@ test("the workspaces drawer finds a visible workspace row's field", () => {
   const open = View.init(100, 30, true, 0, 0);
   open.drawer = "workspaces";
   const view = open.withWorkspaces(12, 0);
-  expect(view.fieldRect(viewerRef.workspace(1, 9), workspaces)).toEqual({ x: 2, y: 26, width: 8, message_y: 27 });
-  expect(view.fieldRect(viewerRef.workspace(1, 10), workspaces)).toBeNull();
+  expect(view.fieldRect(viewerRef.workspace(1, 9), workspaces)).toEqual({ x: 2, y: 18, width: 8, message_y: 19 });
+  expect(view.fieldRect(viewerRef.workspace(1, 13), workspaces)).toBeNull();
   expect(view.fieldRect(viewerRef.pane(0, 1), workspaces)).toBeNull();
   const agents_drawer = View.init(100, 30, true, 0, 0);
   agents_drawer.drawer = "agents";
@@ -2386,7 +2344,7 @@ test("the workspaces drawer finds a visible workspace row's field", () => {
   const lines = hostText(draw(view.withRename(renaming(viewerRef.workspace(1, 9), "ninth")), [], workspaces)).split(
     "\n",
   );
-  expect(lines[26].startsWith("  ninth ")).toBe(true);
+  expect(lines[18].startsWith("  ninth ")).toBe(true);
   expect(lines[26]).not.toContain("ws9");
 });
 
@@ -2398,10 +2356,10 @@ test("a renamed row shows its field in place of the name, muted fallback while e
   const hint = new Style({ fg: "muted", bg: "surface" }).sgr();
   let out = draw(view.withRename(renaming(viewerRef.workspace(1, 2), "renamed")), entries, workspaces);
   let lines = hostText(out).split("\n");
-  expect(lines[5].startsWith("  renamed  ")).toBe(true);
-  expect(lines[5]).not.toContain("ws2");
+  expect(lines[4].startsWith("  renamed  ")).toBe(true);
+  expect(lines[4]).not.toContain("ws2");
   // The rest of the row keeps its place, and the other rows their names.
-  expect(lines[5]).toContain("↑3");
+  expect(lines[4]).toContain("↑3");
   expect(lines[2]).toContain("ws1");
   expect(lines[16]).toContain("agent 0");
   // The field covers the text, the caret and a spare column, not the room before the git figure.
@@ -2410,7 +2368,7 @@ test("a renamed row shows its field in place of the name, muted fallback while e
   expect(has(out, fill + "renamed")).toBe(true);
   out = draw(view.withRename(renaming(viewerRef.workspace(1, 2), "", "project")), entries, workspaces);
   lines = hostText(out).split("\n");
-  expect(lines[5].startsWith("  project ")).toBe(true);
+  expect(lines[4].startsWith("  project ")).toBe(true);
   expect(has(out, hint + "project")).toBe(true);
   out = draw(view.withRename(renaming(viewerRef.pane(0, 2), "tagged")), entries, workspaces);
   lines = hostText(out).split("\n");
@@ -2445,14 +2403,14 @@ test("a rename's message takes the line below the field, or the one above on the
     three_workspaces,
   );
   let lines = hostText(out).split("\n");
-  expect(lines[6].startsWith("  Busy: try again")).toBe(true);
+  expect(lines[5].startsWith("  Busy: try again")).toBe(true);
   expect(has(out, fg("hot") + "Busy: try again")).toBe(true);
   // Clipped to the sidebar, short of the border.
   const long = "Could not rename this workspace";
   lines = hostText(
     draw(view.withRename(renaming(viewerRef.workspace(1, 2), "x", "", long)), entries, three_workspaces),
   ).split("\n");
-  expect(lines[6].slice(2, 28)).toBe("Could not rename this w… │");
+  expect(lines[5].slice(2, 28)).toBe("Could not rename this w… │");
   out = draw(view.withRename(renaming(viewerRef.pane(0, 2), "x", "", "Busy: try again")), entries, three_workspaces);
   lines = hostText(out).split("\n");
   expect(lines[18].slice(5, 7)).toBe("x ");
@@ -2474,13 +2432,13 @@ test("a name longer than the field shows its tail, and the caret follows it", ()
   const long = "a very long workspace name indeed";
   const renamed = view.withRename(renaming(viewerRef.workspace(1, 2), long));
   const lines = hostText(draw(renamed, entries, three_workspaces)).split("\n");
-  expect(lines[5].slice(2, 21)).toBe("kspace name indeed ");
+  expect(lines[4].slice(2, 21)).toBe("kspace name indeed ");
   const caret = (v: View) => {
     const w = new Writer();
     v.renameCursor(w, three_workspaces);
     return w.buffered();
   };
-  expect(caret(renamed)).toBe("\x1b[0m\x1b[6;21H\x1b[?25h");
+  expect(caret(renamed)).toBe("\x1b[0m\x1b[5;21H\x1b[?25h");
   expect(caret(view.withRename(renaming(viewerRef.workspace(1, 1), "ws")))).toBe("\x1b[0m\x1b[3;5H\x1b[?25h");
   expect(caret(view.withRename(renaming(viewerRef.workspace(1, 1), "", "folder")))).toBe("\x1b[0m\x1b[3;3H\x1b[?25h");
   expect(caret(view.withRename(renaming(viewerRef.pane(0, 1), "abc")))).toBe("\x1b[0m\x1b[17;9H\x1b[?25h");

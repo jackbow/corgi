@@ -761,8 +761,6 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Manual"]': () => `手动`,
     '["Mark as unread"]': () => `标为未读`,
     '["Mark ready"]': () => `标记为就绪`,
-    '["Mem"]': () => `内存`,
-    '["Memory"]': () => `内存`,
     '["Mentioned in "," more"]': v0 => `另有 ${v0} 个会话提到`,
     '["Merge"]': () => `合并`,
     '["Merge ","?"]': v0 => `合并 ${v0}？`,
@@ -2364,8 +2362,6 @@ ${v1} 使用该账号。
     '["Manual"]': () => `手動`,
     '["Mark as unread"]': () => `未読にする`,
     '["Mark ready"]': () => `レビュー可能にする`,
-    '["Mem"]': () => `メモリ`,
-    '["Memory"]': () => `メモリ`,
     '["Mentioned in "," more"]': v0 => `ほかに ${v0} 件の会話で言及`,
     '["Merge"]': () => `マージ`,
     '["Merge ","?"]': v0 => `${v0}をマージしますか？`,
@@ -3979,8 +3975,6 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Manual"]': () => `수동`,
     '["Mark as unread"]': () => `읽지 않음으로 표시`,
     '["Mark ready"]': () => `검토 준비 완료`,
-    '["Mem"]': () => `메모리`,
-    '["Memory"]': () => `메모리`,
     '["Mentioned in "," more"]': v0 => `그 밖에 ${v0}개 대화에서 언급됨`,
     '["Merge"]': () => `병합`,
     '["Merge ","?"]': v0 => `${v0}을(를) 병합할까요?`,
@@ -6044,8 +6038,6 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Manual"]': () => `Вручную`,
     '["Mark as unread"]': () => `Отметить непрочитанным`,
     '["Mark ready"]': () => `Готово к ревью`,
-    '["Mem"]': () => `Пам.`,
-    '["Memory"]': () => `Память`,
     '["Mentioned in "," more"]': v0 => {
       switch (plural("ru", Number(v0))) {
         case "one":
