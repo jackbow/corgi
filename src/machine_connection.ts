@@ -906,7 +906,8 @@ export class Endpoint {
       this.updated = 0;
     }
     const linking = hello.capabilities.includes("link.resume") ? this.relink(conn, same) : Promise.resolve(false);
-    const snapshotRequest = () => conn.call("session.snapshot", { resources: this.host.prefs.resources.enabled });
+    const snapshotRequest = () =>
+      conn.call("session.snapshot", { resources: this.host.prefs.resources.enabled, viewer: true });
     // A snapshot must follow replayed mutations. Otherwise it can share the link's round trip.
     const [resumed, snapshot] = await Promise.all([
       linking,
@@ -1264,6 +1265,7 @@ export class Endpoint {
       const snapshot = await this.connection!.call("session.snapshot", {
         resources: this.host.prefs.resources.enabled,
         worktree_detail: view.worktreeDetailWanted(machine),
+        viewer: true,
       });
       this.current(generation);
       view.receiveSnapshot(snapshot, machine);

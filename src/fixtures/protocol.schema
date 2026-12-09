@@ -227,6 +227,7 @@ $.requests|launcher.models.row: string
 $.requests|launcher.models.workspace: u32
 $.requests|launcher.models.cwd: string
 $.requests|session.snapshot: {}
+$.requests|session.snapshot.viewer: bool
 $.requests|session.subscribe: {}
 $.requests|viewer.watch.viewer: u32
 $.requests|agent.subscribe.workspace: u32

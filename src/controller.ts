@@ -10559,7 +10559,7 @@ export class Controller {
     }
   }
   async refresh(machine = this.machine): Promise<void> {
-    const reply = await call(machine.connection, "session.snapshot", {});
+    const reply = await call(machine.connection, "session.snapshot", { viewer: true });
     this.receiveSnapshot(reply, machine);
   }
   /** Takes `machine`'s session as its daemon reports it. Only the machine

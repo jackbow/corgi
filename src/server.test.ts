@@ -189,6 +189,54 @@ test("snapshot worktree interest belongs to its client without attaching a viewe
     dispose();
   }
 });
+test("refreshing after an agent move keeps hidden helpers out of viewer snapshots", async () => {
+  const { server, dispose } = fixture(),
+    attached = server.addClient(null, false),
+    polling = server.addClient(null, false),
+    workspace = new Workspace(1, "/tmp");
+  using save = spyOn(server, "saveWorkspaces").mockResolvedValue(undefined);
+  const r = server.runtime;
+  r.workspaces.items.push(workspace);
+  const add = (name: string, hidden = false) => {
+    const pane = new Pane(workspace.model.newTab(name), new Terminal(20, 4), "/tmp");
+    pane.attachment.select(r.conversations.get("codex", name));
+    pane.hidden = hidden;
+    r.panes.push(pane);
+    return pane;
+  };
+  const first = add("first"),
+    helper = add("helper", true),
+    second = add("second");
+  attached.viewer = true;
+  let snapshot: ReturnType<typeof session.snapshot>;
+  for (const client of [attached, polling])
+    spyOn(client, "queue").mockImplementation(value => {
+      snapshot = value as typeof snapshot;
+    });
+  try {
+    await server.request(
+      attached,
+      protocol.envelope("session.command", {
+        command: { "agent.move": { workspace: workspace.id, target: { pane: second.id }, before: { pane: first.id } } },
+      }),
+    );
+    for (const client of [attached, polling]) {
+      await server.request(client, protocol.envelope("session.snapshot", { viewer: client === polling }));
+      expect(snapshot!.panes.map(pane => pane.id)).toEqual([first.id, second.id]);
+      const model = snapshot!.workspaces[0].model;
+      expect(model.tabForPane(second.id)).toBe(0);
+      expect(model.tabForPane(first.id)).toBe(1);
+      expect(model.tabForPane(helper.id)).toBeNull();
+      expect(snapshot!.conversations.map(actor => actor.id)).not.toContain(helper.attachment.actor!.id);
+    }
+    await server.request(polling, protocol.envelope("session.snapshot"));
+    expect(snapshot!.panes.find(pane => pane.id === helper.id)?.hidden).toBe(true);
+  } finally {
+    attached.close();
+    polling.close();
+    dispose();
+  }
+});
 test("a resumed viewer can request and clear background worktree details through snapshots", async () => {
   const { server, dispose } = fixture(),
     old = server.addClient(null, false),

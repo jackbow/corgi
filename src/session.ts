@@ -789,8 +789,8 @@ function visibleModel(model: Model, hidden: Set<number>): Model {
   for (const id of hidden) if (visible.tabForPane(id) !== null) visible.close(id);
   return visible;
 }
-export function snapshot(r: Runtime) {
-  return { ...build(r, false), resources: r.resources.current };
+export function snapshot(r: Runtime, viewer = false) {
+  return { ...build(r, viewer), resources: r.resources.current, revision: r.revision };
 }
 export function viewerSnapshot(r: Runtime) {
   return build(r, true);

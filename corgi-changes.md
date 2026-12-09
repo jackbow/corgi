@@ -23,6 +23,8 @@ Application changes added during development.
 
 ## Conversation subgroups
 
+- Moving a conversation keeps hidden helpers out of the list while the viewer refreshes.
+
 - Subgroups use rounded boxes with the name, fold chevron, and newest message age in the top border, matching the repository groups in Conversation PRs. Folding and unfolding update immediately without fading or sliding the list.
 - Dragging keeps conversations stationary: a white highlighted bottom separator marks a move, and a highlighted conversation name or subgroup header marks grouping. Release snaps into place without a hover delay. Group headers can be dragged to move the whole group, folded or expanded; clicking still folds. Members of the same subgroup always reorder. Right-click subgroup headers to rename, fold, or ungroup them without stopping processes.
 - Conversation order within a split tab persists after a drop without rearranging the terminal splits.
