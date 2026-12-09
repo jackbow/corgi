@@ -157,6 +157,31 @@ test("Resume hides subagents unless opted in, including open and text-only match
   expect(view.lines(context)).toEqual(defaults);
 });
 
+test("direct search shows every open match above gray closed conversations", () => {
+  const entries = ["a", "b", "c", "d", "e", "f"].map((id, i) =>
+    testEntry(id, "/w/corgi", id === "f" ? "Other" : "Search " + id, 900 - i),
+  );
+  const open = entries
+    .slice(1)
+    .map((e, i) => ({ provider: e.provider, session: e.session, pane: i + 1, folder: e.cwd }));
+  const c = new Context({ pending: false, entries }, "/w/corgi", "/w/corgi", open, 1000);
+  const v = new View({ direct_search: true });
+  v.startSearch();
+  for (const ch of "search") v.query.key(ch.charCodeAt(0));
+  const generation = v.searchMentions("search");
+  v.addMentions(generation, [{ key: "claude:f", text: "Search the transcript" }]);
+  v.endMentions(generation, false);
+  expect(v.lines(c)).toEqual([
+    { heading: "open" },
+    ...[1, 2, 3, 4, 5].map(open => ({ open })),
+    { heading: "results" },
+    { entry: 0 },
+  ]);
+  const w = new Writer();
+  v.draw(w, c, new Area(0, 1, 120, 20));
+  expect(w.buffered()).toContain(palette.fg("muted") + "Search a");
+});
+
 test("expanded groups by day and widens; search finds open conversations and counts the rest", () => {
   const entries = [
     testEntry("a", "/w/corgi", "Sidebar flicker fix", 900),

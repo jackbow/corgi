@@ -67,7 +67,6 @@ export interface Open {
    * under, which it may have moved to after starting elsewhere. */
   folder: string;
 }
-export const max_open = 64;
 const session_capacity = 160;
 /** An account besides a provider's default, by the name Corgi knows it. */
 export type Account = { provider: Provider; account: string; name: string };
@@ -369,6 +368,7 @@ export class View {
   /** The keyboard is in this list rather than on the agent rows. */
   focused = false;
   searching = false;
+  direct_search = false;
   include_subagents = false;
   /** The list was expanded before the search began, so leaving it goes back there. */
   searched_expanded = false;
@@ -502,7 +502,7 @@ export class View {
   lines(c: Context): Line[] {
     const out: Line[] = [];
     const entries = c.history.entries;
-    if (this.search().length > 0) return this.found(c);
+    if ((this.direct_search && this.searching) || this.search().length > 0) return this.found(c);
     if (!this.expanded) {
       // The newest in this folder; "more" counts the expanded list's
       // starting scope.
@@ -534,14 +534,18 @@ export class View {
   private found(c: Context): Line[] {
     const out: Line[] = [];
     const entries = c.history.entries;
+    const openMentions: Line[] = [];
     let open = 0;
     entries.forEach((e, i) => {
-      if (open < 3 && this.visible(e) && c.opened(e) !== null && this.matches(e, c.where(e).branch)) {
+      if (!this.visible(e) || c.opened(e) === null) return;
+      if ((this.direct_search || open < 3) && this.matches(e, c.where(e).branch)) {
         if (open === 0) out.push({ heading: "open" });
         out.push({ open: i });
         open += 1;
-      }
+      } else if (this.direct_search && this.mentioned(e)) openMentions.push({ open: i });
     });
+    if (openMentions.length && !open) out.push({ heading: "open" });
+    out.push(...openMentions);
     out.push({ heading: "results" });
     let elsewhere = 0;
     const mentions: Line[] = [];
@@ -550,7 +554,7 @@ export class View {
       const opened = c.opened(e) !== null,
         titled = opened ? this.matches(e, c.where(e).branch) : this.matches(e);
       // Open title matches show above, as many as fit there.
-      if ((opened && titled) || (!titled && !this.mentioned(e))) return;
+      if ((opened && (titled || this.direct_search)) || (!titled && !this.mentioned(e))) return;
       if (!opened && !c.inScope(e, this.scope)) {
         elsewhere += 1;
         return;
@@ -875,7 +879,8 @@ export class View {
   ): void {
     const line = rows[at],
       { panel, row: row_style } = looks[this.ground],
-      style = selected ? selected_style : row_style;
+      closed = this.direct_search && ("entry" in line || "mention" in line),
+      style = (selected ? selected_style : row_style) + (closed ? palette.fg("muted") : "");
     if ("day" in line) {
       const before = at > 0 ? agentOf(c, rows[at - 1]) : null,
         after = rows[at + 1];

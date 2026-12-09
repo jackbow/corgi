@@ -268,6 +268,36 @@ test("the PR list divider resizes smoothly, persists on release, and keeps visib
   }
 });
 
+test("Cmd+K searches open panes and closed history across workspaces", async () => {
+  const s = controller(),
+    snapshot = folders("/a", "/b");
+  snapshot.panes[1].agent = { ...agent(), provider: "codex", session: "open", name: "Investigate orders" } as any;
+  s.width = 160;
+  s.height = 14;
+  s.input_state.attached = true;
+  s.receiveSnapshot(snapshot);
+  s.launch_previews.history = {
+    pending: false,
+    entries: [{ provider: "codex", session: "closed", title: "Review orders", cwd: "/b" }],
+  };
+  try {
+    await s.input(bytes("\x1b[107;9u"));
+    const launch = s.agent_launcher,
+      view = launch.resume_view;
+    expect(s.frame()).toContain("Find conversation");
+    expect(view.scope).toBe("everywhere");
+    const rows = () => view.lines(launch.resumeContext()).filter((r: any) => "open" in r || "entry" in r);
+    expect(rows()).toEqual([{ open: 1 }, { entry: 0 }]);
+    await s.input(bytes("orders"));
+    expect(rows()).toEqual([{ open: 1 }, { entry: 0 }]);
+    await s.input(bytes("\r"));
+    expect(s.current().id).toBe(2);
+    expect(s.agent_launcher).toBeNull();
+  } finally {
+    viewer.close(s);
+  }
+});
+
 test("PR search finds conversations across workspaces from typed numbers and pasted links", async () => {
   const s = controller(),
     snapshot = folders("/a", "/b"),
@@ -291,7 +321,7 @@ test("PR search finds conversations across workspaces from typed numbers and pas
   s.input_state.attached = true;
   s.receiveSnapshot(snapshot);
   try {
-    await s.input(bytes("\x1b[107;10u"));
+    await s.perform({ name: "find-pr-conversation" });
     expect(s.pr_search).not.toBeNull();
     expect(s.pasteTarget()).toBe("pr-search");
     await s.input(bytes("7104"));

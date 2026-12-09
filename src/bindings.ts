@@ -684,9 +684,9 @@ for (const [preset, list] of Object.entries(tables)) {
   list.push({ key: 103, mods: { super: true, ctrl: true }, prefixed: false, action: { name: "conversation-prs" } });
   list.push({
     key: 107,
-    mods: { super: true, shift: true },
+    mods: { super: true },
     prefixed: false,
-    action: { name: "find-pr-conversation" },
+    action: { name: "find-conversation" },
   });
   list.push({ key: 98, mods: { super: true, shift: true }, prefixed: false, action: { name: "review" } });
   list.push({ key: 97, mods: { super: true, shift: true }, prefixed: false, action: { name: "toggle-agent-scope" } });

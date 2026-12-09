@@ -153,8 +153,9 @@ test("PR viewer toggle is available in every preset and can be rebound", () => {
     expect(bindings.chord(defaults, false, keys.parseChord("super+shift+g")!)).toEqual({ name: "pull-request-toggle" });
     expect(bindings.chord(defaults, false, keys.parseChord("super+ctrl+g")!)).toEqual({ name: "conversation-prs" });
     expect(bindings.chord(defaults, false, keys.parseChord("super+alt+g")!)).toBeNull();
-    expect(bindings.chord(defaults, false, keys.parseChord("super+shift+k")!)).toEqual({
-      name: "find-pr-conversation",
+    expect(bindings.chord(defaults, false, keys.parseChord("super+shift+k")!)).toBeNull();
+    expect(bindings.chord(defaults, false, keys.parseChord("super+k")!)).toEqual({
+      name: "find-conversation",
     });
     const overridden = custom.resolve(preset, custom.parse({ "pull-request-toggle": "alt+f3" }));
     expect(bindings.chord(overridden, false, keys.parseChord("super+shift+g")!)).toBeNull();

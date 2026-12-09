@@ -4992,6 +4992,17 @@ export class Controller {
       case "find-agent":
         this.openAgentPicker();
         break;
+      case "find-conversation": {
+        this.openLauncher(true);
+        const launch = this.agent_launcher;
+        if (!launch) break;
+        launch.resume_view.direct_search = true;
+        launch.resume_view.scope = "everywhere";
+        launch.resume_view.startSearch();
+        this.showHistory(launch);
+        this.revealResume();
+        break;
+      }
       case "find-pr-conversation":
         this.closeMenu();
         if (this.width < 40 || this.height < 13) {
@@ -7067,7 +7078,10 @@ export class Controller {
     if (launch) {
       launch.preview = this.launch_previews.current(launch.cwd, this.runtime.accounts);
       // An open launcher keeps its list, unless it had none yet.
-      if (launch.history.entries.length === 0 && this.launch_previews.history.entries.length > 0)
+      if (
+        launch.resume_view.direct_search ||
+        (launch.history.entries.length === 0 && this.launch_previews.history.entries.length > 0)
+      )
         this.showHistory(launch);
       launch.normalize();
       this.revealResume();
@@ -7079,6 +7093,22 @@ export class Controller {
   private showHistory(launch: LauncherMenu): void {
     launch.history = { pending: this.launch_previews.history.pending, entries: this.mergedHistory() };
     launch.open = this.running.slice();
+    if (launch.resume_view.direct_search) {
+      const known = new Set(launch.history.entries.map(e => e.provider + ":" + e.session));
+      for (const open of launch.open) {
+        const key = open.provider + ":" + open.session;
+        if (known.has(key)) continue;
+        known.add(key);
+        const pane = this.pane(open.pane);
+        launch.history.entries.push(
+          launcherResume.historyEntry({
+            ...open,
+            cwd: open.folder,
+            title: pane?.label || pane?.agent.name || adapter(open.provider).name,
+          }),
+        );
+      }
+    }
   }
   private mergedHistory(): launcherResume.Entry[] {
     const entries = this.launch_previews.history.entries.filter((e: any) => Provider.parse(e?.provider));
@@ -7114,7 +7144,7 @@ export class Controller {
     for (const p of this.runtime.panes) {
       const provider = p.agent.provider;
       if (!provider) continue;
-      if (p.agent.session.length === 0 || running.length === launcherResume.max_open) continue;
+      if (p.agent.session.length === 0) continue;
       running.push({ provider, session: p.agent.session, pane: p.id, folder: this.agentFolder(p) });
     }
     const now = nowSeconds();
@@ -7167,10 +7197,12 @@ export class Controller {
       switch (byte) {
         // Esc, and Backspace with nothing typed, leave the search as the prompt's menus do.
         case 27:
+          if (view.direct_search) return this.closeMenu();
           view.leaveSearch();
           break;
         case 127:
         case 8:
+          if (view.query.len === 0 && view.direct_search) return this.closeMenu();
           if (view.query.len === 0) view.leaveSearch();
           else {
             view.query.key(byte);
@@ -7293,6 +7325,7 @@ export class Controller {
     // The row past the newest few shows them all.
     const e = launch.resume_view.entry(c, launch.resume_view.lines(c));
     if (!e) return this.expandResume(false);
+    if (launch.resume_view.direct_search) return this.showConversation(e);
     return this.resumeEntry(e, this.current().id);
   }
   /** Another machine's conversation: the pane there that runs it, else resumed
@@ -11154,6 +11187,7 @@ export class Controller {
       this.archived_offset = 0;
     }
     this.trackRunning();
+    if (this.agent_launcher?.resume_view.direct_search) this.showHistory(this.agent_launcher);
     const live = new Set<string>();
     for (const p of this.runtime.panes) {
       if (p.agent.provider === null) continue;

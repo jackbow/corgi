@@ -518,6 +518,7 @@ export class Menu {
    * rows of every checkout and From's list, so choosing in it doesn't
    * resize the launcher. */
   rowsHeight(rows: number): number {
+    if (this.resume_view.direct_search) return Math.min(30, rows);
     if (this.managing) return this.manager.height(this.manageModel());
     const conversations = !this.hasResume(rows)
       ? 0
@@ -597,7 +598,7 @@ export class Menu {
   }
   hit(cols: number, rowsCount: number, side: SidebarView, x: number, y: number): Row | null {
     const b = this.bounds(cols, rowsCount, side);
-    if (this.managing) return null;
+    if (this.managing || this.resume_view.direct_search) return null;
     if (x <= b.x || x >= b.x + b.w - 1 || y < b.y + 2) return null;
     const index = y - b.y - 2;
     return index < this.count() ? this.rowAt(index) : null;
@@ -677,7 +678,7 @@ export class Menu {
   }
   /** The title's worktree button, in 0-based cells; null when it has none. */
   worktreeButton(cols: number, rowsCount: number, side: SidebarView): Rect | null {
-    if (this.managing) return null;
+    if (this.managing || this.resume_view.direct_search) return null;
     const b = this.bounds(cols, rowsCount, side);
     const p = this.place();
     const span = p.worktree ? launcherWorktree.button(b, p, Menu.titleRight(b)) : null;
@@ -725,6 +726,7 @@ export class Menu {
    * agents, or there's no room for them under the agents. With none yet, the
    * search still covers what the daemons find and other machines. */
   hasResume(rows: number): boolean {
+    if (this.resume_view.direct_search) return rows >= 7;
     return !this.managing && 5 + this.count() + this.leastRows() <= rows;
   }
   /** The fewest rows conversations take, with the gap above them: the
@@ -734,7 +736,7 @@ export class Menu {
   }
   /** The terminal row the conversations start on, a gap below the agents. */
   resumeTop(b: Rect): number {
-    return b.y + 4 + this.count();
+    return this.resume_view.direct_search ? b.y + 2 : b.y + 4 + this.count();
   }
   resumeArea(cols: number, rowsCount: number, side: SidebarView): launcherResume.Area {
     const b = this.bounds(cols, rowsCount, side);
@@ -762,7 +764,7 @@ export class Menu {
     return { x: b.x + b.w - 2 - width, w: width };
   }
   manageHit(cols: number, rowsCount: number, side: SidebarView, x: number, y: number): boolean {
-    if (this.managing) return false;
+    if (this.managing || this.resume_view.direct_search) return false;
     const b = this.bounds(cols, rowsCount, side);
     const span = Menu.manageSpan(b);
     if (!span) return false;
@@ -952,6 +954,22 @@ export class Menu {
       if (row === 0 || row === b.h - 1) w.write("─".repeat(b.w - 2));
       else w.splat(" ", b.w - 2);
       w.write(row === 0 ? "╮" : row === b.h - 1 ? "╯" : "│");
+    }
+    if (m.resume_view.direct_search) {
+      if (b.h < 7) return;
+      m.resume_view.draw(
+        w,
+        m.resumeContext(),
+        m.resumeArea(cols, rowsCount, side),
+        m.transition.active ? null : m.marks,
+      );
+      Menu.drawFooter(w, b, panel, "Find conversation", [
+        { key: "↑↓", label: i18n.t`pick` },
+        { key: "↵", label: i18n.t`open` },
+        { key: "esc", label: i18n.t`close` },
+      ]);
+      w.write("\x1b[0m\x1b[?25l");
+      return;
     }
     m.drawTitle(w, b, panel);
     // Images can't follow the card as it slides; its glyphs can.
