@@ -1070,6 +1070,11 @@ export class Menu {
         { key: "y", label: "YOLO" },
       ];
     const launch = m.launchOf(m.selected);
+    if (view.focused && view.expanded && m.worktree.mode !== "open")
+      hints.unshift({
+        key: "ctrl+g",
+        label: view.include_subagents ? i18n.t`hide subagents` : i18n.t`include subagents`,
+      });
     if (launch && adapter(launch.provider).bypass === false) hints = hints.filter(h => h.key !== "y");
     const planned = m.worktree.planned;
     const folder = planned

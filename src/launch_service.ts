@@ -6,7 +6,7 @@ import { byProvider, type Provider } from "./providers";
 import * as discovery from "./discovery";
 import * as accounts from "./accounts";
 import * as integration from "./integration";
-import { Worker as HistoryWorker } from "./launch/history";
+import { Worker as HistoryWorker, type Entry as HistoryEntry } from "./launch/history";
 import type { Launch, Removed } from "./launch/row";
 import { stringify } from "./json";
 import type { Server } from "./server";
@@ -35,10 +35,35 @@ export type Subscription = {
 };
 /** The worker preview each subscription last published from; kept out of handoffs. */
 const sources = new WeakMap<Subscription, Preview>();
+const sent_subagents = new WeakMap<Subscription, ReadonlySet<string>>();
+const sessionKey = (entry: Pick<HistoryEntry, "provider" | "session">) => entry.provider + ":" + entry.session;
 export class Service {
   command_previews = CommandWorker.start();
   launch_previews = PreviewWorker.start();
   launch_history: HistoryWorker | null = null;
+  private task_revision = 0n;
+  private subagents = new Set<string>();
+  /** Sessions Corgi launched on behalf of another agent, including closed helpers
+   * whose launch tasks are still retained. */
+  subagentSessions(r: Runtime): ReadonlySet<string> {
+    if (this.task_revision !== r.tasks.revision) {
+      this.task_revision = r.tasks.revision;
+      const next = new Set<string>();
+      for (const helper of r.tasks.helpers) {
+        if (helper.parent && helper.identity?.session) next.add(sessionKey(helper.identity));
+      }
+      // Before launch tasks were marked, use the first named task in a pane.
+      const seen = new Set<number>();
+      for (const task of r.tasks.tasks) {
+        const launched = task.launched ?? (!seen.has(task.pane) && !!task.name);
+        seen.add(task.pane);
+        if (task.kind === "agent" && launched && task.parent && task.identity?.session)
+          next.add(sessionKey(task.identity));
+      }
+      if (next.size !== this.subagents.size || [...next].some(key => !this.subagents.has(key))) this.subagents = next;
+    }
+    return this.subagents;
+  }
   startHistory(removed: Removed) {
     return (this.launch_history ??= HistoryWorker.start(removed));
   }
@@ -50,6 +75,9 @@ export class Service {
   async stop() {
     await Promise.all([this.command_previews.stop(), this.launch_previews.stop(), this.launch_history?.stop()]);
   }
+}
+function withSubagents(entries: HistoryEntry[], subagents: ReadonlySet<string>): HistoryEntry[] {
+  return entries.map(entry => (subagents.has(sessionKey(entry)) ? { ...entry, subagent: true } : entry));
 }
 /** What the workers leave unread: the rows Manage agents took out, but those
  * a saved command in the list starts in, its provider's default account. */
@@ -99,7 +127,11 @@ export async function request(server: Server, client: Client, request: Request, 
       subscription.history_epoch = 0n;
       // History follows as untagged events; the request itself still gets a reply.
       reply.ok();
-    } else reply.ok({ history: reader.snapshot() });
+    } else {
+      const history = reader.snapshot();
+      history.entries = withSubagents(history.entries, s.subagentSessions(server.runtime));
+      reply.ok({ history });
+    }
     return;
   }
   const q = request.payload;
@@ -191,9 +223,13 @@ export function publish(server: Server, client: Client) {
     s.startHistory(removed(server.runtime));
   }
   if (subscription.history_asked && s.launch_history) {
-    const update = s.launch_history.update(subscription.history_epoch, subscription.history_sent);
+    const subagents = s.subagentSessions(server.runtime);
+    const epoch = sent_subagents.get(subscription) === subagents ? subscription.history_epoch : 0n;
+    const update = s.launch_history.update(epoch, subscription.history_sent);
     if (update) {
+      update.entries = withSubagents(update.entries, subagents);
       client.queue({ type: "agent.history", update });
+      sent_subagents.set(subscription, subagents);
       subscription.history_epoch = update.epoch;
       subscription.history_sent = update.revision;
     }

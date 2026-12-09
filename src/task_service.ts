@@ -166,6 +166,7 @@ export async function start(r: Runtime, ctx: Context, q: Requests["task.start"])
   }
   const task = r.tasks.add({
     kind: launch ? "agent" : "command",
+    launched: !!launch,
     workspace,
     name: q.name,
     parent,

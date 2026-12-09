@@ -1152,6 +1152,8 @@ $.replies.agent.history.history.entries[].cwd: string
 $.replies.agent.history.history.entries[].branch: string
 $.replies.agent.history.history.entries[].updated_at: i64
 $.replies.agent.history.history.entries[].interrupted: bool
+$.replies.agent.history.history.entries[].subagent: optional
+$.replies.agent.history.history.entries[].subagent?: bool
 $.launch_preview.pending: bool
 $.launch_preview.options{provider}.pending: optional
 $.launch_preview.options{provider}.pending?: bool
@@ -1262,6 +1264,8 @@ $.launch_history.entries[].cwd: string
 $.launch_history.entries[].branch: string
 $.launch_history.entries[].updated_at: i64
 $.launch_history.entries[].interrupted: bool
+$.launch_history.entries[].subagent: optional
+$.launch_history.entries[].subagent?: bool
 $.launch_history.removed[].provider: provider
 $.launch_history.removed[].session: string
 $.replies.viewer.image.data: optional
@@ -1307,6 +1311,8 @@ $.requests|task.ack.caller: u32
 $.requests|task.ack.through: u64
 $.replies.task.start.task.id: u64
 $.replies.task.start.task.kind: enum command agent
+$.replies.task.start.task.launched: optional
+$.replies.task.start.task.launched?: bool
 $.replies.task.start.task.workspace: u32
 $.replies.task.start.task.pane: u32
 $.replies.task.start.task.name: string
@@ -1349,6 +1355,8 @@ $.replies.task.start.task.decoder.pending[]: u8
 $.replies.task.start.task.receipt: string
 $.replies.task.message.task.id: u64
 $.replies.task.message.task.kind: enum command agent
+$.replies.task.message.task.launched: optional
+$.replies.task.message.task.launched?: bool
 $.replies.task.message.task.workspace: u32
 $.replies.task.message.task.pane: u32
 $.replies.task.message.task.name: string
@@ -1391,6 +1399,8 @@ $.replies.task.message.task.decoder.pending[]: u8
 $.replies.task.message.task.receipt: string
 $.replies.task.get.task.id: u64
 $.replies.task.get.task.kind: enum command agent
+$.replies.task.get.task.launched: optional
+$.replies.task.get.task.launched?: bool
 $.replies.task.get.task.workspace: u32
 $.replies.task.get.task.pane: u32
 $.replies.task.get.task.name: string
@@ -1433,6 +1443,8 @@ $.replies.task.get.task.decoder.pending[]: u8
 $.replies.task.get.task.receipt: string
 $.replies.task.cancel.task.id: u64
 $.replies.task.cancel.task.kind: enum command agent
+$.replies.task.cancel.task.launched: optional
+$.replies.task.cancel.task.launched?: bool
 $.replies.task.cancel.task.workspace: u32
 $.replies.task.cancel.task.pane: u32
 $.replies.task.cancel.task.name: string
@@ -1477,6 +1489,8 @@ $.replies.task.list.snapshot.type: enum tasks
 $.replies.task.list.snapshot.revision: u64
 $.replies.task.list.snapshot.tasks[].id: u64
 $.replies.task.list.snapshot.tasks[].kind: enum command agent
+$.replies.task.list.snapshot.tasks[].launched: optional
+$.replies.task.list.snapshot.tasks[].launched?: bool
 $.replies.task.list.snapshot.tasks[].workspace: u32
 $.replies.task.list.snapshot.tasks[].pane: u32
 $.replies.task.list.snapshot.tasks[].name: string
@@ -1550,6 +1564,8 @@ $.replies.task.subscribe.snapshot.type: enum tasks
 $.replies.task.subscribe.snapshot.revision: u64
 $.replies.task.subscribe.snapshot.tasks[].id: u64
 $.replies.task.subscribe.snapshot.tasks[].kind: enum command agent
+$.replies.task.subscribe.snapshot.tasks[].launched: optional
+$.replies.task.subscribe.snapshot.tasks[].launched?: bool
 $.replies.task.subscribe.snapshot.tasks[].workspace: u32
 $.replies.task.subscribe.snapshot.tasks[].pane: u32
 $.replies.task.subscribe.snapshot.tasks[].name: string

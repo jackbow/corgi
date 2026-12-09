@@ -21,6 +21,7 @@ export type Helper = {
 export type Task = {
   id: bigint;
   kind: "command" | "agent";
+  launched?: boolean;
   workspace: number;
   pane: number;
   name: string;
@@ -170,7 +171,7 @@ export class Registry {
   notes: Note[] = [];
   add(
     q: Pick<Task, "kind" | "workspace"> &
-      Partial<Pick<Task, "pane" | "name" | "parent" | "notify" | "prompt" | "busy" | "identity">>,
+      Partial<Pick<Task, "pane" | "name" | "parent" | "notify" | "prompt" | "busy" | "identity" | "launched">>,
   ): Task {
     if (this.next >= 1n << 64n || this.tasks.filter(t => !settled(t.state)).length >= 1024) throw Error("TooManyTasks");
     if (
@@ -182,6 +183,7 @@ export class Registry {
     const task: Task = {
       id: this.next++,
       kind: q.kind,
+      ...(q.kind === "agent" ? { launched: q.launched ?? false } : {}),
       workspace: q.workspace,
       pane: q.pane ?? 0,
       name: q.name ?? "",

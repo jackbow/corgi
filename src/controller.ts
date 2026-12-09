@@ -6714,7 +6714,8 @@ export class Controller {
     const view = launch.resume_view;
     const c = launch.resumeContext();
     const rows = view.lines(c);
-    if (view.searching) {
+    if (byte === 7 && view.expanded) view.toggleSubagents();
+    else if (view.searching) {
       switch (byte) {
         // Esc, and Backspace with nothing typed, leave the search as the prompt's menus do.
         case 27:
@@ -6799,6 +6800,9 @@ export class Controller {
       return;
     }
     switch (parsed) {
+      case "ctrl_g":
+        if (view.expanded) view.toggleSubagents();
+        break;
       case "up":
         this.moveResume(rows, -1);
         break;

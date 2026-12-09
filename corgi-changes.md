@@ -5,6 +5,7 @@ Application changes added during development.
 ## Compact viewer
 
 - The top tab bar and its add button are removed, giving terminal and chat panes the full height. Use the sidebar or existing keyboard shortcuts to select conversations and create tabs. Mouse input on the first row belongs to the pane; split docking continues to use pane edges.
+- Cmd+T Resume hides helpers Corgi knows were launched by another agent. Ctrl+G in the expanded Resume list toggles their inclusion for that launcher session.
 
 ## Code colors
 

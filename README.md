@@ -44,6 +44,8 @@ feature list and behavior changes.
   track the first turn across session-title discovery.
 - **Compact viewer:** conversations fill the top row without a tab bar. Switch
   conversations through the sidebar or existing keyboard shortcuts.
+- **Resume search:** agent-launched helpers are hidden by default. In the
+  expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
   Drag conversations or group headers using stationary drop highlights:

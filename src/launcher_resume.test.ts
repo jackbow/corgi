@@ -18,6 +18,7 @@ import {
   type Account,
   type Location,
   type Entry,
+  type Line,
 } from "./launcher_resume";
 import * as sim from "./providers/sim";
 import * as palette from "./palette";
@@ -118,6 +119,42 @@ test("collapsed shows this folder's newest closed conversations, then more", () 
   expect(v.entry(c, rows)!.session).toBe("a");
   // At the top, moving up leaves the list.
   expect(v.move(c, rows, -1)).toBe(false);
+});
+
+test("Resume hides subagents unless opted in, including open and text-only matches", () => {
+  const entries = [
+    testEntry("root", "/w/corgi", "Find sidebar", 900),
+    { ...testEntry("open", "/w/corgi", "Find sidebar", 800), subagent: true },
+    { ...testEntry("closed", "/w/corgi", "Explore", 700), subagent: true },
+    { ...testEntry("elsewhere", "/other", "Find sidebar", 600), subagent: true },
+  ];
+  const context = new Context(
+    { pending: false, entries },
+    "/w/corgi",
+    "/w",
+    [{ provider: "claude", session: "open", pane: 4, folder: "/w/corgi" }],
+    1000,
+  );
+  const view = new View();
+  expect(view.lines(context)).toEqual([{ entry: 0 }, { more: 1 }]);
+  view.startSearch();
+  for (const char of "sidebar") view.query.key(char.charCodeAt(0));
+  const generation = view.searchMentions("sidebar");
+  view.addMentions(generation, [{ key: "claude:closed", text: "Found the sidebar" }]);
+  view.endMentions(generation, false);
+  const defaults: Line[] = [{ heading: "results" }, { entry: 0 }];
+  expect(view.lines(context)).toEqual(defaults);
+  view.toggleSubagents();
+  expect(view.lines(context)).toEqual([
+    { heading: "open" },
+    { open: 1 },
+    ...defaults,
+    { heading: "mentions" },
+    { mention: 2 },
+    { elsewhere: 1 },
+  ]);
+  view.toggleSubagents();
+  expect(view.lines(context)).toEqual(defaults);
 });
 
 test("expanded groups by day and widens; search finds open conversations and counts the rest", () => {

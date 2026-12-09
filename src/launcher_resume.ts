@@ -30,6 +30,7 @@ export interface Entry {
   updated_at: number;
   interrupted: boolean;
   starred: boolean;
+  subagent?: boolean;
   /** Another machine's conversation: that machine, as the viewer numbers it,
    * and its name. Unset for the machine shown. */
   machine?: { id: number; name: string };
@@ -47,6 +48,7 @@ export function historyEntry(value: any): Entry {
     updated_at: Number(value.updated_at ?? 0),
     interrupted: value.interrupted === true,
     starred: value.starred === true,
+    ...(value.subagent === true ? { subagent: true } : {}),
   };
 }
 export interface History {
@@ -367,6 +369,7 @@ export class View {
   /** The keyboard is in this list rather than on the agent rows. */
   focused = false;
   searching = false;
+  include_subagents = false;
   /** The list was expanded before the search began, so leaving it goes back there. */
   searched_expanded = false;
   query = Dialog.init({ search: null }, "");
@@ -382,6 +385,13 @@ export class View {
   }
   search(): string {
     return this.searching ? this.query.name() : "";
+  }
+  toggleSubagents(): void {
+    this.include_subagents = !this.include_subagents;
+    this.home();
+  }
+  private visible(e: Entry): boolean {
+    return this.include_subagents || !e.subagent;
   }
   /** What to look for in conversations' text: the search, once long enough. */
   mentionQuery(): string {
@@ -498,6 +508,7 @@ export class View {
       // starting scope.
       let total = 0;
       entries.forEach((e, i) => {
+        if (!this.visible(e)) return;
         total += c.listed(e, "workspace") ? 1 : 0;
         if (out.length === collapsed_rows || !c.listed(e, "folder")) return;
         out.push({ entry: i });
@@ -507,7 +518,7 @@ export class View {
     }
     let day: number | null = null;
     entries.forEach((e, i) => {
-      if (!c.listed(e, this.scope)) return;
+      if (!this.visible(e) || !c.listed(e, this.scope)) return;
       const start = dayStart(e.updated_at);
       if (day !== start) {
         out.push({ day: e.updated_at });
@@ -525,7 +536,7 @@ export class View {
     const entries = c.history.entries;
     let open = 0;
     entries.forEach((e, i) => {
-      if (open < 3 && c.opened(e) !== null && this.matches(e, c.where(e).branch)) {
+      if (open < 3 && this.visible(e) && c.opened(e) !== null && this.matches(e, c.where(e).branch)) {
         if (open === 0) out.push({ heading: "open" });
         out.push({ open: i });
         open += 1;
@@ -535,6 +546,7 @@ export class View {
     let elsewhere = 0;
     const mentions: Line[] = [];
     entries.forEach((e, i) => {
+      if (!this.visible(e)) return;
       const opened = c.opened(e) !== null,
         titled = opened ? this.matches(e, c.where(e).branch) : this.matches(e);
       // Open title matches show above, as many as fit there.
@@ -704,7 +716,7 @@ export class View {
     const rows = this.lines(c);
     const cols = this.columns(sat(width, 4));
     let total = 0;
-    for (const e of c.history.entries) total += c.listed(e, "folder") ? 1 : 0;
+    for (const e of c.history.entries) total += this.visible(e) && c.listed(e, "folder") ? 1 : 0;
     const active = ellipsis(i18n.t`Last active`, sat(width, 6));
     const heading_room = cols.last > 12 ? provider_width + cols.title : sat(width, displayWidth(active) + 7);
     const resume = ellipsis(i18n.t`Resume`, heading_room),
@@ -740,7 +752,9 @@ export class View {
     const cols = this.columns(sat(width, 4)),
       { panel, rule, row: row_style } = looks[this.ground];
     const found = rows.filter(line => entryOf(c, line) !== null).length,
-      total = c.history.entries.filter(e => c.opened(e) !== null || c.inScope(e, this.scope)).length;
+      total = c.history.entries.filter(
+        e => this.visible(e) && (c.opened(e) !== null || c.inScope(e, this.scope)),
+      ).length;
     this.drawSearch(
       w,
       x,

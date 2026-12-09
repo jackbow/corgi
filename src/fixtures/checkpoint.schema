@@ -525,6 +525,8 @@ $.tasks?.sequence: u64
 $.tasks?.revision: u64
 $.tasks?.tasks[].id: u64
 $.tasks?.tasks[].kind: enum command agent
+$.tasks?.tasks[].launched: optional
+$.tasks?.tasks[].launched?: bool
 $.tasks?.tasks[].workspace: u32
 $.tasks?.tasks[].pane: u32
 $.tasks?.tasks[].name: string

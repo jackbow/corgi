@@ -192,7 +192,7 @@ test("the runtime wire matches protocol.version", () => {
   // `hello` and `server.reload` stay on 1 so new clients find old daemons; see HACKING.md.
   expect(protocol.management_version).toBe(1);
   expect(createHash("sha256").update(schemas.protocol).digest("hex")).toBe(
-    "081c8eab6ae697df2a784447b749217cb9340f4b8700e2deaa764d4d3faa7e88",
+    "6c0f736810fd0f36bbea0e96f6baaf416af39cb2c637e0a21610381f6815ab76",
   );
   const { server, client, dispose } = fixture();
   try {

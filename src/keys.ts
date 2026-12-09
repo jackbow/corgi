@@ -46,6 +46,8 @@ const map: Record<string, string> = {
   "\u001b[27;3;13~": "alt_enter",
   "\u001b[13;2u": "alt_enter",
   "\u001b[13;3u": "alt_enter",
+  "\u001b[103;5u": "ctrl_g",
+  "\u001b[27;5;103~": "ctrl_g",
   "\u001b[106;5u": "ctrl_j",
   "\u001b[27;5;106~": "ctrl_j",
   "\u001bb": "alt_b",
@@ -70,6 +72,7 @@ export type Key =
   | "alt_left"
   | "alt_right"
   | "ctrl_delete"
+  | "ctrl_g"
   | "ctrl_j"
   | "ctrl_left"
   | "ctrl_right"

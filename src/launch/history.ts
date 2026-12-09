@@ -19,6 +19,7 @@ export type Entry = {
   branch: string;
   updated_at: number;
   interrupted: boolean;
+  subagent?: boolean;
 };
 export type History = { pending: boolean; entries: Entry[] };
 export const capacity = 1000;

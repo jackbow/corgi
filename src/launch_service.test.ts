@@ -12,6 +12,8 @@ import * as discovery from "./discovery";
 import * as integration from "./integration";
 import * as os from "./os";
 import { scopedEnv } from "./fixtures/env";
+import { Worker as HistoryWorker } from "./launch/history";
+import { Registry } from "./task_registry";
 /** A runtime's launcher list with nothing taken out. */
 const nothingRemoved = () => ({
   agent_hidden: byProvider(() => false),
@@ -40,6 +42,66 @@ afterAll(() => {
   accounts.reset();
   rmSync(home, { recursive: true, force: true });
 });
+test("history marks a cross-provider helper when its session binds after the first update", async () => {
+  const tasks = new Registry();
+  const server: any = { runtime: { ...nothingRemoved(), tasks } };
+  const s = service(server);
+  const reader = (s.launch_history = new HistoryWorker());
+  reader.ready = true;
+  const entry = {
+    provider: "codex" as const,
+    account: "",
+    session: "child",
+    title: "",
+    first: "Check the UI",
+    last: "",
+    cwd: "/tmp",
+    branch: "",
+    updated_at: 1,
+    interrupted: false,
+  };
+  reader.store.put(entry);
+  reader.store.put({ ...entry, provider: "claude" });
+  const child = tasks.add({
+    kind: "agent",
+    launched: true,
+    workspace: 1,
+    parent: { pane: 1, generation: 1n, provider: "claude", session: "parent" },
+  });
+  const messages: any[] = [];
+  const client = subscriber(messages, new Preview());
+  client.launch_preview.history_asked = true;
+  const update = () => {
+    client.launch_preview.checked = 0;
+    publish(server, client);
+    return messages.filter(message => message.type === "agent.history").at(-1).update;
+  };
+  try {
+    expect(update().entries).toEqual([entry, { ...entry, provider: "claude" }]);
+    child.identity = { pane: 2, generation: 1n, provider: "codex", session: "child" };
+    tasks.changed(child);
+    tasks.add({
+      kind: "agent",
+      workspace: 1,
+      identity: { pane: 1, generation: 1n, provider: "claude", session: "child" },
+      parent: child.identity,
+    });
+    expect(update()).toMatchObject({
+      full: true,
+      entries: [
+        { ...entry, subagent: true },
+        { ...entry, provider: "claude" },
+      ],
+    });
+    expect(update().entries[1].subagent).toBeUndefined();
+    expect(messages.filter(message => message.type === "agent.history")).toHaveLength(2);
+    await request(server, client, { op: "agent.history", payload: { follow: false } });
+    expect(messages.at(-1).history.entries[0].subagent).toBe(true);
+  } finally {
+    await stop(server);
+  }
+});
+
 test("cached previews neither create jobs nor refresh old ones", async () => {
   const server: any = { runtime: { ...nothingRemoved(), getWorkspace: () => ({ cwd: "/tmp" }) } },
     messages: any[] = [],
