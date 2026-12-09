@@ -1679,6 +1679,9 @@ $.requests|session.command.command|group.rename.name: string
 $.requests|session.command.command|group.fold.workspace: u32
 $.requests|session.command.command|group.fold.group: u32
 $.requests|session.command.command|group.fold.folded: bool
+$.requests|session.command.command|group.transfer.workspace: u32
+$.requests|session.command.command|group.transfer.group: u32
+$.requests|session.command.command|group.transfer.destination: u32
 $.requests|session.command.command|group.ungroup.workspace: u32
 $.requests|session.command.command|group.ungroup.group: u32
 $.snapshot.workspaces[].archived_chats[].provider: provider

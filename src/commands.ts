@@ -193,6 +193,7 @@ export class TabMenu {
       return [
         row("rename", "r", i18n.t`Rename`),
         row("fold", "f", this.folded ? i18n.t`Unfold` : i18n.t`Fold`),
+        row("move", "m", i18n.t`Move subgroup to workspace…`),
         row("ungroup", "u", "Ungroup"),
       ];
     const title = this.title;

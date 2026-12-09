@@ -735,6 +735,65 @@ test("moving a tab to another workspace removes its old subgroup membership", as
   }
 });
 
+test("moving a folded subgroup transfers its conversations and preserves unrelated splits", async () => {
+  const { r, home, away } = setup();
+  const first = addPane(r, home),
+    kept = addPane(r, home, first.id),
+    second = addPane(r, home, first.id),
+    anotherTab = addPane(r, home),
+    anotherId = location(r, anotherTab.id).tab,
+    originalId = location(r, first.id).tab,
+    client = new FakeClient(),
+    headless = new Session(10, "codex", "/tmp", client);
+  headless.workspace_id = home.id;
+  headless.apply(r.conversations, { kind: "conversation", session: "thread", parent: null, role: null, shown: true });
+  r.sessions.push(headless);
+  const group = home.agent_groups.create("Build");
+  group.folded = true;
+  group.members = [{ pane: first.id }, { pane: second.id }, { pane: anotherTab.id }, { headless: headless.id }];
+  const existing = away.agent_groups.create("Existing");
+  const cmd = (destination: number) => ({
+    "group.transfer": { workspace: home.id, group: group.id, destination },
+  });
+  try {
+    const before = topology(r);
+    await expect(moveGroup(r, cmd(home.id))).rejects.toThrow("InvalidDestination");
+    await expect(moveGroup(r, cmd(99))).rejects.toThrow("NoWorkspace");
+    expect(topology(r)).toBe(before);
+    expect(home.agent_groups.items).toEqual([group]);
+    const result = await moveGroup(r, cmd(away.id));
+    expect(result).toMatchObject({ workspace: away.id, pane: first.id, group: 2 });
+    expect(home.agent_groups.items).toEqual([]);
+    expect(away.agent_groups.items).toEqual([existing, { ...group, id: 2, before: null }]);
+    expect(location(r, kept.id)).toMatchObject({ workspace: home.id, tab: originalId });
+    expect(location(r, first.id).tab).not.toBe(originalId);
+    expect(location(r, second.id).tab).toBe(location(r, first.id).tab);
+    expect(location(r, anotherTab.id)).toMatchObject({ workspace: away.id, tab: anotherId });
+    expect(r.pane(first.id)).toBe(first);
+    expect(headless.workspace_id).toBe(away.id);
+    expect(client.closed).toBe(false);
+  } finally {
+    r.destroy();
+  }
+});
+
+test("empty subgroups can move without creating tabs", async () => {
+  const { r, home, away } = setup();
+  const group = home.agent_groups.create("Empty");
+  try {
+    const before = topology(r);
+    const result = await moveGroup(r, {
+      "group.transfer": { workspace: home.id, group: group.id, destination: away.id },
+    });
+    expect(result).toMatchObject({ workspace: away.id, pane: 0, group: 1 });
+    expect(home.agent_groups.items).toEqual([]);
+    expect(away.agent_groups.items).toEqual([group]);
+    expect(topology(r)).toBe(before);
+  } finally {
+    r.destroy();
+  }
+});
+
 test("hidden helpers stay in CLI snapshots but leave viewer panes, layouts and agent navigation", () => {
   const { r, home } = setup();
   try {

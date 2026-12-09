@@ -53,7 +53,8 @@ feature list and behavior changes.
   Drag conversations or group headers using stationary drop highlights:
   white separators move, conversation names group, and release snaps into place.
   Hidden helpers stay out of the list while conversations move.
-  Named subgroups use rounded boxes with instant folding.
+  Named subgroups use rounded boxes with instant folding. Their context menu
+  can move the whole subgroup to another workspace.
   Live and Archive tabs switch the chat list; archive or restore chats from
   their menus. Archives stay within the workspace and survive closed panes.
   Terminal splits reuse their source's group. Group timestamps follow the newest

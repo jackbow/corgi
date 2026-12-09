@@ -3015,11 +3015,14 @@ export class Controller {
     if (!context) return;
     if (["move", "move-here", "move-next", "move-prev", "move-back"].includes(item)) {
       if (context.workspace || context.worktree !== null || context.pane) return;
-      const owner = context.agent
-        ? this.runtime.workspaces.owner(context.tab)
-        : this.runtime.workspaces.items.find(ws => ws.model.tabIndex(context.tab) !== null);
+      const owner =
+        context.subgroup !== null
+          ? this.runtime.workspaces.items.find(ws => ws.id === context.tab)
+          : context.agent
+            ? this.runtime.workspaces.owner(context.tab)
+            : this.runtime.workspaces.items.find(ws => ws.model.tabIndex(context.tab) !== null);
       const index = context.agent ? owner?.model.tabForPane(context.tab) : owner?.model.tabIndex(context.tab);
-      if (!owner || index === null || index === undefined) return this.closeMenu();
+      if (!owner || (context.subgroup === null && index == null)) return this.closeMenu();
       switch (item) {
         case "move":
           const destinations = this.runtime.workspaces.items
@@ -3044,12 +3047,22 @@ export class Controller {
           if (destination === undefined) return;
           this.closeMenu();
           try {
-            const result = await this.execute({
-              "tab.move": { target: owner.model.tabs[index].id, destination: { workspace: destination } },
-            });
-            this.focusPane(context.agent ? context.tab : result.pane);
+            const here = this.here();
+            const result = await this.execute(
+              context.subgroup === null
+                ? { "tab.move": { target: owner.model.tabs[index!].id, destination: { workspace: destination } } }
+                : { "group.transfer": { workspace: owner.id, group: context.subgroup, destination } },
+            );
+            if (here()) {
+              if (result.pane) this.focusPane(context.agent ? context.tab : result.pane);
+              else if (this.runtime.workspaces.index(destination) !== null) this.switchWorkspace(destination);
+            }
           } catch {
-            this.notice(i18n.t` Could not move tab to workspace`);
+            this.notice(
+              context.subgroup === null
+                ? i18n.t` Could not move tab to workspace`
+                : i18n.t` Could not move subgroup to workspace`,
+            );
           }
           return;
         }
@@ -10291,6 +10304,7 @@ export class Controller {
                   anchor_x: x,
                   anchor_y: y,
                 });
+                if (this.runtime.workspaces.items.length < 2) this.tab_menu.off.add("move");
               } else if (button === 0) {
                 if (this.away(target)) this.selectAgent(target);
                 else

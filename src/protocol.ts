@@ -358,6 +358,7 @@ const commands = {
     mode: ["move|place|starred", "move"],
   },
   "group.fold": { workspace: "u32", group: "u32", folded: "bool" },
+  "group.transfer": { workspace: "u32", group: "u32", destination: "u32" },
   "group.ungroup": { workspace: "u32", group: "u32" },
   "agent.pin": { workspace: "u32", target: "target", before: ["?target", null], pinned: ["bool", true] },
   "agent.place": { workspace: "u32", target: "target", before: ["?target", null] },

@@ -25,6 +25,8 @@ Application changes added during development.
 
 ## Conversation subgroups
 
+- Right-click a subgroup and choose **Move subgroup to workspace…** to move its conversations together. The subgroup keeps its name and fold state. Split panes outside the subgroup stay in the source workspace.
+
 - Moving a conversation keeps hidden helpers out of the list while the viewer refreshes.
 
 - Subgroups use rounded boxes with the name, fold chevron, and newest message age in the top border, matching the repository groups in Conversation PRs. Folding and unfolding update immediately without fading or sliding the list.

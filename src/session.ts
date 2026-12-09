@@ -249,6 +249,8 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
     case "group.fold":
       r.getWorkspace(request.payload.workspace).agent_groups.get(request.payload.group).folded = request.payload.folded;
       break;
+    case "group.transfer":
+      return transferGroup(r, request.payload);
     case "group.ungroup":
       r.getWorkspace(request.payload.workspace).agent_groups.ungroup(request.payload.group);
       break;
@@ -594,6 +596,66 @@ const clone = (m: Model) => {
   n.next_id = m.next_id;
   return n;
 };
+function transferGroup(r: Runtime, q: protocol.CommandPayloads["group.transfer"]): Result {
+  const source = r.getWorkspace(q.workspace),
+    destination = r.getWorkspace(q.destination),
+    group = source.agent_groups.get(q.group);
+  if (source === destination) throw Error("InvalidDestination");
+  const live = r.agentTargets(source),
+    selected = new Set(group.members.map(agentOrder.key)),
+    members = source.agent_order.without(live, { pane: 0 }).items.filter(t => selected.has(agentOrder.key(t)));
+  if (members.length !== selected.size) throw Error("NoAgent");
+  const panes = new Set(members.flatMap(t => ("pane" in t ? [t.pane] : []))),
+    sessions = r.sessions.filter(s => s.workspace_id === source.id && selected.has(agentOrder.key({ headless: s.id }))),
+    pinned = source.pinned_agents.items.filter(t => selected.has(agentOrder.key(t)));
+  if (panes.size) {
+    const stay = clone(source.model),
+      moving = clone(source.model),
+      incoming = clone(destination.model);
+    // Project the split tree onto each side so unrelated panes keep their tab.
+    for (const node of source.model.nodes) {
+      if (node && "pane" in node) (panes.has(node.pane) ? stay : moving).close(node.pane);
+    }
+    let next = r.workspaces.next_pane_id;
+    for (const tab of moving.tabs) {
+      if (stay.tabIndex(tab.id) !== null && next > 0xffffffff) throw Error("TooManyPanes");
+      const id = stay.tabIndex(tab.id) === null ? tab.id : next++;
+      const moved = new Tab(id, incoming.copyTree(moving, tab.root));
+      moved.title = tab.title;
+      incoming.tabs[incoming.count++] = moved;
+    }
+    stay.revision = BigInt.asUintN(64, stay.revision + 1n);
+    incoming.revision = BigInt.asUintN(64, incoming.revision + 1n);
+    source.model = stay;
+    destination.model = incoming;
+    r.workspaces.next_pane_id = next;
+  }
+  for (const s of sessions) s.workspace_id = destination.id;
+  for (const holder of [...r.panes.filter(p => panes.has(p.id)), ...sessions]) {
+    const actor = holder.attachment.actor;
+    if (actor?.workspace === source.id) actor.workspace = destination.id;
+    const agent = holder.attachment.agent();
+    const archived = source.archived_chats.items.find(
+      chat => chat.provider === agent.provider && chat.session === agent.sessionId(),
+    );
+    if (archived) {
+      destination.archived_chats.add(archived);
+      source.archived_chats.remove(archived);
+    }
+  }
+  const moved = destination.agent_groups.create(group.name);
+  moved.folded = group.folded;
+  moved.members = members;
+  source.agent_groups.ungroup(group.id);
+  destination.agent_order.items.push(...members);
+  r.syncAgentOrder(source);
+  r.syncAgentOrder(destination);
+  for (const target of pinned) r.starAgent(destination, target, true);
+  r.unarchiveWorkspace(destination.id);
+  r.changed();
+  const first = panes.values().next().value;
+  return { ...(first ? location(r, first) : { workspace: destination.id }), group: moved.id };
+}
 type ArrangementName =
   | "tab.rename"
   | "pane.rename"

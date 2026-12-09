@@ -1915,6 +1915,41 @@ test("move destinations page, cancel without moving, and disable without another
   }
 });
 
+test("right-clicking a folded subgroup opens the workspace picker and moves the subgroup", async () => {
+  const commands: protocol.Command[] = [];
+  const snapshot: any = pair();
+  const group = { id: 1, name: "Group", folded: true, members: [{ pane: 1 }, { pane: 2 }] };
+  snapshot.workspaces[0].agent_groups = [group];
+  const s = controller(async (op, fields) => {
+    if (op !== "session.command") return snapshot;
+    commands.push(protocol.decode("session.command", fields).command);
+    snapshot.workspaces[0].agent_groups = [];
+    snapshot.workspaces[1].agent_groups = [group];
+    snapshot.workspaces[1].model = snapshot.workspaces[0].model;
+    snapshot.workspaces[0].model = { nodes: [], tabs: [], revision: 1 };
+    snapshot.panes = snapshot.panes.filter((pane: { id: number }) => pane.id !== 3);
+    return { result: { pane: 1, workspace: 2, group: 1 } };
+  });
+  s.receiveSnapshot(snapshot);
+  s.input_state.attached = true;
+  s.width = 100;
+  s.height = 30;
+  try {
+    const side = s.sidebarView(s.sidebarEntries());
+    const y = side.middle() + 2;
+    await s.input(bytes(`\x1b[<2;9;${y + 1}M`));
+    expect(s.tab_menu?.subgroup).toBe(1);
+    await s.key(c("m"));
+    expect(s.tab_menu.destinations).toEqual([{ id: 2, name: "/b" }]);
+    await s.key(c("1"));
+    expect(commands).toEqual([{ "group.transfer": { workspace: 1, group: 1, destination: 2 } }]);
+    expect(s.current().id).toBe(2);
+    expect(s.agentEntries().some((e: sidebar.Entry) => e.name === "Group" && e.group.folded)).toBe(true);
+  } finally {
+    viewer.close(s);
+  }
+});
+
 test("a missing destination reports a move failure without changing workspace", async () => {
   const s: any = new Controller({
     request: transport(async () => {
