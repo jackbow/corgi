@@ -54,7 +54,7 @@ Application changes added during development.
 ## Task waits
 
 - `wait --children any` returns unseen child news first and exits immediately with an empty result when there is no pending work.
-- Foreground commands retain the exit status and UTF-8 output tail after automatic pane cleanup, including while an active wait reconnects after live handoff.
+- Foreground commands retain the exit status and UTF-8 output tail after automatic pane cleanup, including while an active wait reconnects after live handoff. The reconnect window begins when the new daemon listens.
 - Timeout, Ctrl+C, and caller termination release wait resources and leave accepted commands, helpers, and queued messages in place. Child news is acknowledged after collection.
 
 ## Compact CLI discovery

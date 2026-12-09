@@ -388,6 +388,7 @@ export class Server {
       // Before anyone can connect, so a plugin removed after the daemon answers is seen.
       this.watchInstall();
       this.listen();
+      if (handoff) for (const token of this.runtime.tasks.waiting.keys()) this.detachTaskWait(token);
       this.startLoop();
       // The first check waits briefly for the viewer that started the daemon
       // to say which terminal it runs in, so the check can name it.
@@ -917,12 +918,6 @@ export class Server {
   }
   restoreTaskWaits(waits: { token: string; task: string }[]): void {
     for (const { token, task } of waits) this.runtime.tasks.waiting.set(token, BigInt(task));
-    // A closed waiter must stay pinned until checkpoint restore has applied retention.
-    for (const { token } of waits)
-      this.taskWaitTimers.set(
-        token,
-        setTimeout(() => this.detachTaskWait(token), 0),
-      );
   }
 
   /** Drops links no client came back for. */

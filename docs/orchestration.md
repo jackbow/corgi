@@ -89,7 +89,8 @@ Each task retains a valid UTF-8 output tail of at most 256 KiB. At most 256 sett
 records are retained in addition to pending work and live helpers' latest
 assignments. A targeted waiter protects its result during collection and has a
 short window to reconnect with the same task ID and deadline after a disconnect.
-Protection is released when the caller exits. Pruned IDs return
+During live handoff, that window starts when the new daemon listens. Protection
+is released when the caller exits. Pruned IDs return
 `TaskExpired`. There are at most 1024 pending assignments and 1024 recent parent
 events.
 
