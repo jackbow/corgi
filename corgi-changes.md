@@ -17,9 +17,11 @@ Application changes added during development.
 - Viewer revision `2de8732b5be8` adds the preferences; older readers ignore the config keys and missing or unknown values default to Dark+ with its background enabled.
 - [Verification notes](docs/code-highlighting.md) record latency, scrolling, memory and binary-size measurements, offline checks, and outstanding visual checks.
 
+A workspace containing a tab titled **Automations** offers that tab in its right-click menu.
+
 ## Conversation archive
 
-- Selecting an expired Claude or Codex chat in the sidebar or Resume shows its saved summary in a rounded dialog. Click the footer actions or use Enter to continue, F to start fresh with the summary, or Esc to dismiss. Clicking a different sidebar chat switches immediately. Clicking or scrolling the pane outside the dialog uncovers the conversation. A dormant pane with a handoff waits for Continue before waking. Visible idle agents request it in a separate fork at minute 59 or 29, or earlier at high context pressure. Chats with only a transcript excerpt open directly.
+- Selecting an expired Claude or Codex chat in the sidebar or Resume shows its saved summary in a rounded dialog. Click the footer actions or use Enter to continue, F to start fresh with the summary, or Esc to dismiss. Clicking a different sidebar chat switches immediately. Clicking or scrolling the pane outside the dialog uncovers the conversation. A dormant pane with a handoff waits for Continue before waking. Detailed handoffs preserve decisions, rationale, verification, exact references, and outstanding work. Visible idle agents request it in a separate fork at minute 59 or 29, or earlier at high context pressure. Chats with only a transcript excerpt open directly.
 
 - Each workspace has Live and Archive tabs above the conversation list. Archive replaces the live list with that workspace's archived chats, including closed sessions; switching workspaces shows the selected workspace's archive.
 - A chat's menu offers Archive chat or Restore chat. Archiving preserves its terminal, running process, and subgroup membership. Opening a closed archived chat resumes it with its saved account. Restoring a closed chat brings it back asleep in the live list.

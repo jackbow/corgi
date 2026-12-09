@@ -8,6 +8,9 @@ for (const provider of ["claude", "codex"] as const) {
     expect(due(expires - 60000, at, expires, false)).toBe(true);
     expect(due(at + 1000, at, expires, true)).toBe(true);
     expect(due(expires, at, expires, true)).toBe(false);
+    const prompt = sideArgs({ provider, session: "parent-id", account: "", cwd: "/tmp" }).at(-1)!;
+    expect(prompt).toContain("decisions and their rationale");
+    expect(prompt).toContain("how it was verified");
     expect(sideArgs({ provider, session: "parent-id", account: "", cwd: "/tmp" })).toContain(
       provider === "claude" ? "--fork-session" : "fork",
     );

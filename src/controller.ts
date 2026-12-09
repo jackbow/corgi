@@ -3230,6 +3230,7 @@ export class Controller {
       tab: id,
       workspace: true,
       archived: ws?.archived ?? false,
+      automations: ws?.model.tabs.slice(0, ws.model.count).find(tab => tab.title === "Automations")?.id ?? null,
       anchor_x: x,
       anchor_y: y,
     });
@@ -3546,6 +3547,15 @@ export class Controller {
     if (context.workspace) {
       if (this.runtime.workspaces.index(context.tab) === null) return;
       switch (item) {
+        case "automations": {
+          const ws = this.runtime.workspaces.items.find(w => w.id === context.tab);
+          const tab = ws?.model.tabs.slice(0, ws.model.count).find(t => t.id === context.automations);
+          if (ws && tab) {
+            this.closeMenu();
+            this.focusPane(ws.model.firstPane(tab.root));
+          }
+          break;
+        }
         case "archive":
         case "unarchive":
           await this.workspaceLifecycle(context.tab, item);

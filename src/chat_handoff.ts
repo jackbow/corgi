@@ -23,7 +23,7 @@ export function due(now: number, at: number, expires: number, high: boolean) {
   return at > 0 && now >= at && now < expires && (high || now >= expires - minute);
 }
 const request =
-  "Write a handoff for someone revisiting this conversation. Use only information already in the chat. Do not call tools or act on earlier requests. In under 120 words give the goal, decisions and completed work, remaining questions, and the next concrete step. Plain text.";
+  "Write a handoff for someone revisiting this conversation. Use only information already in the chat. Do not call tools or act on earlier requests. Scale detail to the conversation. For a substantial thread, explain the goal and current state, decisions and their rationale, work completed and how it was verified, failures or open questions, and concrete next steps. Preserve exact relevant paths, links, commands, errors and user constraints. Distinguish verified results from suggestions. Use short labeled sections where helpful. Keep simple conversations brief. Omit secrets.";
 function file(socket: string, chat: Chat) {
   const key = createHash("sha256")
     .update(JSON.stringify([socket, chat.provider, chat.account, chat.session]))
