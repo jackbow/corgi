@@ -2,6 +2,8 @@ import type * as handoffDialog from "./handoff_dialog";
 import type * as viewerRef from "./viewer_ref";
 import type { Template as Action } from "./action";
 import type * as workspaceArchive from "./workspace_archive";
+import type { Popup as AutomationsPopup } from "./automations_popup";
+import * as toolRibbon from "./tool_ribbon";
 import type { Popup as ConversationPRSearch } from "./conversation_pr_search";
 import * as i18n from "./i18n";
 //! One complete frame of the viewer: tabs, panes, sidebar and overlays.
@@ -180,6 +182,8 @@ function drawDocking(w: Writer, state: Docking, panes: Pane[], area: Rect): Rect
 }
 
 export interface Ui {
+  automations?: AutomationsPopup | null;
+  ribbon?: toolRibbon.Item[];
   pr_search?: ConversationPRSearch | null;
   conversation_prs_draw?: (w: Writer) => void;
   conversation_prs_width?: number;
@@ -523,6 +527,7 @@ function noOverlay(u: Ui): boolean {
 /** Nothing open over the screen, though the sidebar may have the keyboard. */
 function noPopup(u: Ui): boolean {
   return (
+    !u.automations &&
     !u.pr_search &&
     u.startup_card === null &&
     u.scope_menu === null &&
@@ -545,6 +550,7 @@ function noPopup(u: Ui): boolean {
 /** Dialogs, the launcher, Corgi setup, the prompt, the workspace drawer and the review panel's keys dim the panes behind them. */
 function dimsPanes(u: Ui): boolean {
   return (
+    !!u.automations ||
     !!u.pr_search ||
     u.dialog !== null ||
     u.handoff !== null ||
@@ -1345,6 +1351,12 @@ export function frame(
     cover(u.connection_card.rect);
     pane_cursor = null;
   }
+  if (u.automations) {
+    const box = u.automations.draw(w, width, height);
+    cover(box);
+    pane_cursor = null;
+    link_pointer = !!u.pointer && u.automations.hit(box, u.pointer.x, u.pointer.y) !== null;
+  }
   if (u.pr_search) {
     cover(u.pr_search.draw(w, width, height));
     pane_cursor = null;
@@ -1374,6 +1386,11 @@ export function frame(
   if (dragging) {
     w.write("\x1b[?25l");
     pane_cursor = null;
+  }
+  if (u.ribbon) {
+    const hover = u.pointer?.y === height ? u.pointer.x : null;
+    toolRibbon.draw(w, u.ribbon, width, height, hover);
+    if (hover !== null) link_pointer = toolRibbon.at(u.ribbon, hover) !== null;
   }
   if (pane_cursor_owned) {
     if (retained?.panes.length) {

@@ -45,7 +45,6 @@ export type Item =
   | "star"
   | "review"
   | "open-folder"
-  | "automations"
   | "change-folder"
   | "close"
   | "fold"
@@ -135,7 +134,6 @@ export class TabMenu {
   anchor_x = 0;
   anchor_y = 0;
   workspace = false;
-  automations: number | null = null;
   pane = false;
   /** An agent row's menu; `tab` is the agent's pane. */
   agent = false;
@@ -232,7 +230,6 @@ export class TabMenu {
     return this.workspace
       ? [
           actions().find(e => e.item === "rename")!,
-          ...(this.automations === null ? [] : [row("automations", "u", "Automations")]),
           row("change-folder", "f", i18n.t`Change folder`),
           this.archived
             ? row("unarchive", "a", i18n.t`Unarchive workspace`)

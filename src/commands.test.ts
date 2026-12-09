@@ -7,13 +7,6 @@ import { Terminal } from "./pane/terminal";
 import { Writer } from "./text";
 
 const c = (s: string) => s.charCodeAt(0);
-test("a workspace with an Automations tab can open it from the menu", () => {
-  const menu = new TabMenu({ tab: 1, workspace: true, anchor_x: 0 });
-  expect(menu.itemFor(c("u"))).toBeNull();
-  menu.automations = 3;
-  expect(menu.itemFor(c("u"))).toBe("automations");
-});
-
 test("agent menus archive live chats and restore archived chats, including closed ones", () => {
   for (const headless of [false, true]) {
     const menu = new TabMenu({ tab: 1, anchor_x: 0, agent: !headless, headless });

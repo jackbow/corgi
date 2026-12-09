@@ -849,7 +849,7 @@ export async function run(
         let frame: composition.Output;
         view.hide_connection_signals = workspaces.open || connectivity.open;
         view.width = cols;
-        view.height = height;
+        view.setScreenRows(height);
         side = view.sidebarView([]);
         if (workspaces.open || connectivity.open || view.overlayOpen() || view.copy_mode || view.ui_mouse_down)
           connection_hover.clear();

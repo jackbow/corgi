@@ -1,0 +1,127 @@
+import { execFile } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import * as dropdown from "./dropdown";
+import { Rect } from "./layout";
+import { Style, type Token } from "./palette";
+import { Writer, ellipsis, displayWidth } from "./text";
+
+const execute = promisify(execFile);
+const script = join(homedir(), "wiki/tools/daily/briefs.py");
+async function briefs(...args: string[]) {
+  return (
+    await execute(
+      join(homedir(), ".local/bin/uv"),
+      ["run", "--offline", "--no-project", "python", "-B", script, ...args],
+      { timeout: 45000 },
+    )
+  ).stdout;
+}
+export async function openChat(run: number, viewer: number) {
+  await briefs("open-in-viewer", String(run), String(viewer));
+}
+interface Job {
+  name: string;
+  next: string;
+  status: string;
+  last: string;
+  notification: string;
+  detail: string;
+  chat: string;
+  run: number | null;
+}
+export class Popup {
+  jobs: Job[] = [];
+  selected = 0;
+  message = "Loading…";
+  private checked = 0;
+  private loading = false;
+  async refresh(redraw: () => void) {
+    if (this.loading || Date.now() - this.checked < 15000) return;
+    this.loading = true;
+    try {
+      const rows = JSON.parse(await briefs("status-json"));
+      if (
+        !Array.isArray(rows) ||
+        !rows.every(
+          r =>
+            r &&
+            ["name", "next", "status", "last", "notification", "detail", "chat"].every(k => typeof r[k] === "string") &&
+            (r.run === null || Number.isSafeInteger(r.run)),
+        )
+      )
+        throw Error();
+      this.jobs = rows;
+      this.message = "";
+    } catch {
+      this.message = "Briefs status is unavailable";
+    } finally {
+      this.checked = Date.now();
+      this.loading = false;
+      redraw();
+    }
+  }
+  bounds(width: number, height: number) {
+    const w = Math.min(90, Math.max(0, width - 2)),
+      h = Math.max(0, Math.min(19, height - 2));
+    return new Rect(Math.floor((width - w) / 2), Math.floor((height - h) / 2), w, h);
+  }
+  stride(b: Rect) {
+    return Math.max(1, Math.floor((b.h - 5) / 3));
+  }
+  hit(b: Rect, x: number, y: number) {
+    const i = b.h < 14 ? this.selected : Math.floor((y - b.y - 3) / this.stride(b));
+    return y >= b.y + 3 && x > b.x && x < b.x + b.w - 1 && y < b.y + b.h - 2 && i >= 0 && i < this.jobs.length
+      ? i
+      : null;
+  }
+  move(delta: number) {
+    this.selected = Math.max(0, Math.min(this.jobs.length - 1, this.selected + delta));
+  }
+  draw(w: Writer, width: number, height: number) {
+    const b = this.bounds(width, height);
+    if (b.w < 6 || b.h < 5) return b;
+    dropdown.draw(w, b, []);
+    const ink = (fg: Token, bold = false) => new Style({ fg, bg: "surface", bold }).sgr();
+    const put = (x: number, y: number, value: string, fg: Token, bold = false, end = b.w - 2) => {
+      if (y < 1 || y >= b.h - 1 || end <= x) return;
+      w.write(
+        w.cup(b.y + y + 1, b.x + x + 1) +
+          ink(fg, bold) +
+          ellipsis(value.replace(/[\x00-\x1f\x7f-\x9f]/g, " "), end - x),
+      );
+    };
+    put(2, 1, "Automations", "strong", true);
+    if (b.w >= 32) put(b.w - 12, 1, "esc  close", "faint");
+    const compact = b.h < 14,
+      stride = compact ? Math.max(1, b.h - 5) : this.stride(b);
+    this.jobs.forEach((job, i) => {
+      if (compact && i !== this.selected) return;
+      const y = 3 + (compact ? 0 : i * stride),
+        selected = this.selected === i,
+        state = job.status,
+        status = state + (job.last && b.w >= 46 ? " · " + job.last : "");
+      const right = Math.max(5, b.w - 2 - displayWidth(status));
+      put(2, y, selected ? "›" : " ", "accent");
+      put(4, y, job.name, "strong", true, right - 1);
+      put(
+        right,
+        y,
+        status,
+        state === "failed" ? "hot" : state === "partial" ? "warm" : state === "ready" ? "accent" : "muted",
+      );
+      if (stride >= 2) put(4, y + 1, "Next   " + job.next, "muted");
+      if (stride >= 3)
+        put(4, y + 2, job.run ? "Open   " + job.chat + " ↗" : "No chat yet", job.run ? "accent" : "faint");
+    });
+    const job = this.jobs[this.selected];
+    const footer =
+      this.message ||
+      job?.detail ||
+      (job?.notification ? "Notification " + job.notification : "↑↓ select   ↵ open chat");
+    put(2, b.h - 2, footer, "muted");
+    w.write("\x1b[0m\x1b[?25l");
+    return b;
+  }
+}

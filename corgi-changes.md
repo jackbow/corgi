@@ -17,7 +17,7 @@ Application changes added during development.
 - Viewer revision `2de8732b5be8` adds the preferences; older readers ignore the config keys and missing or unknown values default to Dark+ with its background enabled.
 - [Verification notes](docs/code-highlighting.md) record latency, scrolling, memory and binary-size measurements, offline checks, and outstanding visual checks.
 
-A workspace containing a tab titled **Automations** offers that tab in its right-click menu.
+The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/ toggles the ribbon. Cmd+A opens a centered Automations popup with upcoming runs, recent results, and the latest conversations in briefs.
 
 ## Conversation archive
 

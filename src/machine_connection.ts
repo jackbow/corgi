@@ -1217,7 +1217,7 @@ export class Endpoint {
       if (visible) {
         const size = viewer.dimensions();
         view.width = size.cols;
-        view.height = size.rows;
+        view.setScreenRows(size.rows);
         if (this.focus) {
           const focus = this.focus;
           this.focus = null;

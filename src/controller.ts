@@ -1,3 +1,5 @@
+import * as automationsPopup from "./automations_popup";
+import * as toolRibbon from "./tool_ribbon";
 import * as handoffDialog from "./handoff_dialog";
 import * as chatHandoff from "./chat_handoff";
 import * as workspaceArchive from "./workspace_archive";
@@ -447,7 +449,35 @@ export class Controller {
   effects: Effect[] = [];
   executable = "";
   width = 100;
-  height = 30;
+  height = 29;
+  ribbon_visible = true;
+  private ribbon_start = 0;
+  private ribbon_pressed: toolRibbon.Target | null = null;
+  private automation_pressed: number | null = null;
+  automations: automationsPopup.Popup | null = null;
+  setScreenRows(rows: number) {
+    this.height = Math.max(1, rows - Number(this.ribbon_visible));
+  }
+  private ribbonPage() {
+    return toolRibbon.items(this.width, this.ribbon_start, this.prefs.bindings());
+  }
+  private async openBrief(index: number) {
+    const popup = this.automations,
+      run = popup?.jobs[index]?.run;
+    if (!popup || !run) return;
+    const local = this.machines.find(m => !m.remote);
+    if (!local?.viewer_id) {
+      popup.message = "Connect the local viewer to open a brief";
+      return;
+    }
+    try {
+      await automationsPopup.openChat(run, local.viewer_id);
+      if (this.automations === popup) this.closeMenu();
+    } catch {
+      popup.message = "Could not open this chat";
+    }
+    this.dirty = true;
+  }
   readonly syntax = new syntax.Service(() => {
     this.dirty = true;
     this.wake();
@@ -3078,6 +3108,7 @@ export class Controller {
       this.tab_menu !== null ||
       this.port_menu !== null ||
       this.agent_picker !== null ||
+      this.automations !== null ||
       this.pr_search !== null ||
       this.sidebar_focus !== null ||
       this.agent_launcher !== null ||
@@ -3230,7 +3261,6 @@ export class Controller {
       tab: id,
       workspace: true,
       archived: ws?.archived ?? false,
-      automations: ws?.model.tabs.slice(0, ws.model.count).find(tab => tab.title === "Automations")?.id ?? null,
       anchor_x: x,
       anchor_y: y,
     });
@@ -3547,15 +3577,6 @@ export class Controller {
     if (context.workspace) {
       if (this.runtime.workspaces.index(context.tab) === null) return;
       switch (item) {
-        case "automations": {
-          const ws = this.runtime.workspaces.items.find(w => w.id === context.tab);
-          const tab = ws?.model.tabs.slice(0, ws.model.count).find(t => t.id === context.automations);
-          if (ws && tab) {
-            this.closeMenu();
-            this.focusPane(ws.model.firstPane(tab.root));
-          }
-          break;
-        }
         case "archive":
         case "unarchive":
           await this.workspaceLifecycle(context.tab, item);
@@ -3752,6 +3773,8 @@ export class Controller {
     this.link_tooltip.cancel();
     this.agent_picker = null;
     this.pr_search = null;
+    this.automations = null;
+    this.automation_pressed = null;
     this.closeLauncher();
     this.scope_menu = null;
     this.corgi_setup?.close();
@@ -5002,6 +5025,20 @@ export class Controller {
       case "find-agent":
         this.openAgentPicker();
         break;
+      case "tool-ribbon": {
+        const rows = this.height + Number(this.ribbon_visible);
+        this.ribbon_visible = !this.ribbon_visible;
+        this.setScreenRows(rows);
+        this.dirty = true;
+        break;
+      }
+      case "automations": {
+        const wasOpen = this.automations !== null;
+        this.closeMenu();
+        if (!wasOpen) this.automations = new automationsPopup.Popup();
+        this.dirty = true;
+        break;
+      }
       case "find-conversation": {
         this.openLauncher(true);
         const launch = this.agent_launcher;
@@ -8223,6 +8260,15 @@ export class Controller {
     this.focusPane(list[next ? (index + 1) % list.length : (index + list.length - 1) % list.length].id);
   }
   private async key(byte: number, literal = false, event: keyboard.Key = { codepoint: byte, mods: {} }): Promise<void> {
+    if (this.automations) {
+      if (byte === 27) this.closeMenu();
+      else if (byte === 13) await this.openBrief(this.automations.selected);
+      else if (byte >= 49 && byte <= 51) await this.openBrief(byte - 49);
+      else if (byte === 9 || byte === 14) this.automations.move(1);
+      else if (byte === 16) this.automations.move(-1);
+      this.dirty = true;
+      return;
+    }
     if (byte === 27 && this.rename_pending !== null) {
       this.rename_pending = null;
       return;
@@ -8718,6 +8764,7 @@ export class Controller {
   }
   /** The keyboard's owner when a paste begins, in `key`'s order. */
   private pasteTarget(): Paste {
+    if (this.automations) return "discard";
     if (this.pr_search) return "pr-search";
     if (this.archive_dialog) return "discard";
     if (this.signin) return "signin";
@@ -9383,6 +9430,11 @@ export class Controller {
       }
     }
     const key_event = input.kind === "key" ? input.key : null;
+    if (key_event && !this.signin && !this.onboarding && !this.editingName()) {
+      const global = bindings.chord(this.prefs.bindings(), false, key_event);
+      if (global?.name === "tool-ribbon" || (this.automations && global?.name === "automations"))
+        return this.invoke(global);
+    }
     if (key_event && (await this.helpKey(key_event))) {
       return;
     }
@@ -9552,6 +9604,10 @@ export class Controller {
     } else if (this.sidebar_focus) {
       if (parsed_key === "up" || parsed_key === "down" || parsed_key === "left" || parsed_key === "right")
         await this.steerSidebar(parsed_key);
+    } else if (this.automations) {
+      if (parsed_key === "up") this.automations.move(-1);
+      if (parsed_key === "down") this.automations.move(1);
+      this.dirty = true;
     } else if (this.pr_search) {
       this.pr_search.sequence(text, parsed_key);
       this.refreshPRSearch();
@@ -9821,6 +9877,51 @@ export class Controller {
   }
   private async mouse({ button, x, y, release }: Mouse, steps = 1): Promise<void> {
     const cl = this.input_state;
+    if (
+      this.ribbon_visible &&
+      !this.signin &&
+      !this.onboarding &&
+      !this.moonlander &&
+      !this.help_visible &&
+      !cl.tab_drag &&
+      !cl.divider &&
+      !this.sidebar_drag &&
+      !this.review_drag &&
+      !this.review.resizing &&
+      (y === this.height || this.ribbon_pressed !== null)
+    ) {
+      const page = this.ribbonPage(),
+        hit = y === this.height ? toolRibbon.at(page, x) : null;
+      this.pointer = { x, y };
+      if (!release && button === 0) this.ribbon_pressed = hit;
+      if (release) {
+        const pressed = this.ribbon_pressed;
+        this.ribbon_pressed = null;
+        if (pressed && pressed === hit) {
+          if (hit === "more") this.ribbon_start = toolRibbon.nextPage(page);
+          else {
+            if (hit !== "automations") this.closeMenu();
+            await this.invoke({ name: hit });
+          }
+        }
+      }
+      this.dirty = true;
+      return;
+    }
+    if (this.automations) {
+      const box = this.automations.bounds(this.width, this.height),
+        hit = this.automations.hit(box, x, y);
+      this.pointer = { x, y };
+      if (!release && button === 0) this.automation_pressed = hit;
+      if (!release && hit !== null && (button === 0 || button === 35)) this.automations.selected = hit;
+      if (release && button === 0) {
+        if (hit !== null && hit === this.automation_pressed) await this.openBrief(hit);
+        else if (!box.contains(x, y)) this.closeMenu();
+        this.automation_pressed = null;
+      }
+      this.dirty = true;
+      return;
+    }
     if (this.pr_search) {
       this.refreshPRSearch();
       this.prSearchResult(this.pr_search.mouse(button, x, y, release));
@@ -12622,6 +12723,10 @@ export class Controller {
     return retained.finish(frame);
   }
   private renderFrame(retained?: composition.Frame): string {
+    void this.automations?.refresh(() => {
+      this.dirty = true;
+      this.wake();
+    });
     this.refreshPRSearch();
     palette.use(
       this.onboarding ? this.onboarding.theme : (this.corgi_setup?.previewTheme(this.prefs) ?? this.prefs.theme),
@@ -12730,6 +12835,8 @@ export class Controller {
       this.height,
       render.ui({
         pr_search: this.pr_search,
+        automations: this.automations,
+        ribbon: this.ribbon_visible && !this.signin ? this.ribbonPage() : undefined,
         conversation_prs_width: this.sidebarView([]).left_panel,
         conversation_prs_draw: this.conversation_prs.open
           ? (w: Writer) => {
