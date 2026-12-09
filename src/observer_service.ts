@@ -1,3 +1,4 @@
+import { Worker as ChatHandoffs } from "./chat_handoff";
 import * as agentEvents from "./agent_events";
 import * as startup from "./startup_service";
 import * as telemetry from "./telemetry";
@@ -35,6 +36,7 @@ type LiveCommentary = {
   screen: SummaryText;
 };
 type Workers = {
+  handoffs: ChatHandoffs;
   pull_requests: ConversationPRs;
   transcripts: TranscriptWorker;
   /** Each account's observer, by provider and account. */
@@ -54,6 +56,7 @@ const services = new WeakMap<Server, Workers>();
 export function start(server: Server) {
   if (services.has(server)) return services.get(server)!;
   const workers = {
+    handoffs: new ChatHandoffs(server.socket),
     pull_requests: new ConversationPRs(),
     transcripts: TranscriptWorker.start(),
     observers: new Map(
@@ -675,6 +678,7 @@ export async function tick(server: Server) {
     for (const result of workers.summaries.takeLinks())
       if (result && runtime.link_labels.apply(result, now)) changed(server);
     workers.usage.reconcile(runtime);
+    workers.handoffs.observe(runtime, now);
     void workers.pull_requests.refresh(runtime, () => changed(server));
     applyUsage(server, workers);
     workers.transcripts.reconcile(runtime.conversations.items);

@@ -426,7 +426,7 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
         launch = Launch.in(provider, chosen, r.yolo(provider, chosen)),
         pane = await r.create({
           ...spawnOptions(r, ctx, request.payload.workspace, null, request.payload.cwd ?? ""),
-          ...launch.run(ctx.executable),
+          ...launch.run(ctx.executable, request.payload.initial_prompt ? ["--", request.payload.initial_prompt] : null),
         });
       r.pane(pane)!.launch = launch;
       r.rememberAgent(pane, provider);

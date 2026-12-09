@@ -3455,6 +3455,33 @@ test.each(["\x1b[H", "\x1b[F"])("explicit launcher selection survives discovery 
   expect(launch.selected).toBe("terminal");
 });
 
+test("expired Resume entries show their handoff before opening either conversation", async () => {
+  const { s, sent } = recording(folders("/src/app"));
+  const entry = {
+    provider: "codex",
+    account: "",
+    session: "handoff-test-old",
+    cwd: "/src/app",
+    first: "Fix parser",
+    last: "Test edge cases",
+    updated_at: 1,
+  };
+  s.width = 100;
+  s.height = 25;
+  s.resumeEntry(entry, 1);
+  expect(s.frame()).toContain("Test edge cases");
+  expect(sent).toHaveLength(0);
+  await s.input(bytes("\x1b[27u"));
+  expect(s.handoff).toBeNull();
+  expect(sent).toHaveLength(0);
+  s.resumeEntry(entry, 1);
+  await s.input(bytes("\r"));
+  expect(sent.at(-1)["agent.resume"].session).toBe(entry.session);
+  s.resumeEntry(entry, 1);
+  await s.input(bytes("f"));
+  expect(sent.at(-1)["agent.create"].initial_prompt).toContain(entry.last);
+});
+
 test("an account's row starts its agent there, and resuming keeps a conversation's account", async () => {
   const snapshot = {
     ...folders("/src/app"),

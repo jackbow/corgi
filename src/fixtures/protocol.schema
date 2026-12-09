@@ -113,6 +113,7 @@ $.requests|session.command.command|agent.create.cwd: string
 $.requests|session.command.command|agent.create.provider: optional
 $.requests|session.command.command|agent.create.provider?: provider
 $.requests|session.command.command|agent.create.account: string
+$.requests|session.command.command|agent.create.initial_prompt: string
 $.requests|session.command.command|agent.resume.workspace: u32
 $.requests|session.command.command|agent.resume.cwd: string
 $.requests|session.command.command|agent.resume.provider: provider

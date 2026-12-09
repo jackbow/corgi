@@ -403,7 +403,13 @@ const commands = {
   "agent.launcher.remove": { row: "string" },
   "agent.profile.create": { workspace: "u32", cwd: ["string", ""], id: "string" },
   "agent.yolo": { provider: "provider", enabled: "bool", account: ["string", ""] },
-  "agent.create": { workspace: "u32", cwd: ["string", ""], provider: ["?provider", null], account: ["string", ""] },
+  "agent.create": {
+    workspace: "u32",
+    cwd: ["string", ""],
+    provider: ["?provider", null],
+    account: ["string", ""],
+    initial_prompt: ["string", ""],
+  },
   "agent.resume": {
     workspace: "u32",
     cwd: "string",

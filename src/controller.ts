@@ -1,3 +1,4 @@
+import * as chatHandoff from "./chat_handoff";
 import * as workspaceArchive from "./workspace_archive";
 import * as webLinks from "./web_links";
 import type { Input, Mouse } from "./terminal_input";
@@ -550,6 +551,78 @@ export class Controller {
   private next_frame = Infinity;
   /** Why a paste brought no image, over the pane it was meant for. */
   paste_card: PasteCard | null = null;
+  private handoff: {
+    chat: chatHandoff.Chat;
+    note: chatHandoff.Note;
+    workspace: number;
+    scroll: number;
+    original: () => void;
+  } | null = null;
+  private openingOriginal = false;
+  private previewHandoff(
+    entry: { provider: Provider | null; session: string; account: string; cwd: string },
+    at: number,
+    excerpt: string,
+    workspace: number,
+    original: () => void,
+  ) {
+    if (
+      this.openingOriginal ||
+      this.machine.remote ||
+      !entry.session ||
+      (entry.provider !== "claude" && entry.provider !== "codex")
+    )
+      return false;
+    const chat: chatHandoff.Chat = { ...entry, provider: entry.provider };
+    const existing = chatHandoff.saved(this.connection.daemon?.socket ?? socketPath(), chat);
+    const latest = Math.max(at, existing?.at ?? 0);
+    if (!latest || Date.now() < latest + chatHandoff.lifetime(chat.provider)) return false;
+    const note =
+      existing?.text && existing.at + 1000 >= at ? existing : { at, expires: 0, text: excerpt, generated: false };
+    if (!note.text.trim()) return false;
+    this.handoff = { chat, note, workspace, scroll: 0, original };
+    this.dirty = true;
+    return true;
+  }
+  private handoffInput(input: Input) {
+    const card = this.handoff;
+    if (!card) return;
+    const key =
+      input.kind === "key"
+        ? input.key.codepoint
+        : (input.kind === "text" || input.kind === "sequence") && input.bytes.length === 1
+          ? input.bytes[0]
+          : -1;
+    if (key === 106) card.scroll++;
+    else if (key === 107) card.scroll = Math.max(0, card.scroll - 1);
+    else if (key === 27) this.handoff = null;
+    else if (key === 13) {
+      this.handoff = null;
+      this.openingOriginal = true;
+      try {
+        card.original();
+      } finally {
+        this.openingOriginal = false;
+      }
+    } else if (key === 102 || key === 70) {
+      this.handoff = null;
+      this.closeMenu();
+      const { provider, account, cwd } = card.chat;
+      const initial_prompt =
+        "Background from my earlier conversation:\n\n" + card.note.text + "\n\nWait for my next instruction.";
+      this.open(
+        async lane =>
+          (
+            await this.execute(
+              { "agent.create": { workspace: card.workspace, provider, account, cwd, initial_prompt } },
+              lane,
+            )
+          ).pane,
+        pane => this.showLaunched(pane),
+      );
+    }
+    this.dirty = true;
+  }
   tab_menu: TabMenu | null = null;
   /** An agent menu waiting on the daemon's say about rename and fork. */
   private menu_pending: TabMenu | null = null;
@@ -1663,11 +1736,31 @@ export class Controller {
   selectPane(ref: viewerRef.Pane): void {
     const { machine: machineId, id } = viewerRef.parts(ref);
     const machine = this.machines_by_id.get(machineId);
-    if (!machine?.runtime.pane(id)) return;
+    const pane = machine?.runtime.pane(id);
+    if (!machine || !pane) return;
     if (machine !== this.machine) this.onMachine(machine, { pane: id });
     else this.focusPane(id);
   }
   focusPane(id: number, remember = true): void {
+    const pane = this.pane(id);
+    if (
+      pane &&
+      this.focused()?.id !== id &&
+      ["idle", "done"].includes(pane.agent.state) &&
+      this.previewHandoff(
+        {
+          provider: pane.agent.provider,
+          session: pane.agent.session,
+          account: pane.account,
+          cwd: pane.agent.cwd || pane.cwd,
+        },
+        pane.agent.last_message_at,
+        pane.agent.recent_activity,
+        this.runtime.workspaces.owner(id)?.id ?? this.current().id,
+        () => this.focusPane(id, remember),
+      )
+    )
+      return;
     this.closeWorktreeCard();
     this.updatePaneFocus(id, remember);
   }
@@ -7179,6 +7272,18 @@ export class Controller {
       void this.resumeElsewhere(e, e.machine.id);
       return;
     }
+    const live = this.runtime.panes.find(p => p.agent.provider === e.provider && p.agent.session === e.session);
+    if (
+      (!live || ["idle", "done"].includes(live.agent.state)) &&
+      this.previewHandoff(
+        e,
+        live?.agent.last_message_at || e.updated_at * 1000,
+        [e.first, e.last === e.first ? "" : e.last].filter(Boolean).join("\n\n"),
+        workspace,
+        () => this.resumeEntry(e, workspace),
+      )
+    )
+      return;
     for (const open of this.running)
       if (open.provider === e.provider && open.session === e.session) {
         this.closeMenu();
@@ -8961,6 +9066,10 @@ export class Controller {
     if (data.length) cl.active = true;
     for (let i = 0; i < data.length; i++) {
       if (!active()) return;
+      if (this.handoff) {
+        this.handoffInput(data[i]);
+        continue;
+      }
       let input = data[i],
         steps = 1;
       if (input.kind === "mouse" && !input.mouse.release && i + 1 < data.length && this.canCoalesceMouse()) {
@@ -12395,6 +12504,7 @@ export class Controller {
   }
   compose(retain = true): composition.Output {
     this.next_frame = Infinity;
+    if (this.handoff) return chatHandoff.frame(this.handoff.note, this.width, this.height, this.handoff.scroll);
     if (this.paste_progress && Date.now() >= this.paste_progress.until) this.paste_progress = null;
     // Each frame lists its pictures anew; presenting it shows the host the change.
     const pictures = this.host.images.frame(this.cell_pixels ?? { width: 1, height: 1 });

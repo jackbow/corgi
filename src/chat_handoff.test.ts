@@ -1,0 +1,76 @@
+import { expect, test } from "bun:test";
+import { due, frame, lifetime, localText, sideArgs } from "./chat_handoff";
+for (const provider of ["claude", "codex"] as const) {
+  test(provider + " captures once the last minute starts, including an early context trigger", () => {
+    const at = 1000,
+      expires = at + lifetime(provider);
+    expect(due(expires - 60001, at, expires, false)).toBe(false);
+    expect(due(expires - 60000, at, expires, false)).toBe(true);
+    expect(due(at + 1000, at, expires, true)).toBe(true);
+    expect(due(expires, at, expires, true)).toBe(false);
+    expect(sideArgs({ provider, session: "parent-id", account: "", cwd: "/tmp" })).toContain(
+      provider === "claude" ? "--fork-session" : "fork",
+    );
+  });
+}
+test("a missed window reads local recap and reply without rendering terminal escapes", () => {
+  const text = localText([
+    { subtype: "away_summary", content: "Fixed the parser" },
+    { payload: { type: "task_complete", last_agent_message: "Next: test\x1b[2J" } },
+  ]);
+  expect(text).toContain("Fixed the parser");
+  expect(text).toContain("Next: test");
+  expect(text).not.toContain("\x1b");
+  expect(frame({ at: 1, expires: 2, text, generated: false }, 80, 24, 0)).toContain("Saved conversation excerpt");
+});
+
+test("the observer forks once per idle period and keeps its handoff across a restart", async () => {
+  const { Worker, saved } = await import("./chat_handoff");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(tmpdir() + "/corgi-chat-handoff-");
+  const old = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = dir;
+  try {
+    const now = Date.now(),
+      at = now - lifetime("codex") + 55_000;
+    const chat = { provider: "codex" as const, session: "example", account: "", cwd: dir };
+    const context = { at, view: () => ({ band: () => "calm" }) };
+    const actor = {
+      parent: null,
+      context,
+      last_message_at: at,
+      provider: () => chat.provider,
+      state: {
+        state: "done",
+        compacting: false,
+        sessionId: () => chat.session,
+        directory: () => dir,
+        transcriptPath: () => "",
+      },
+    };
+    const runtime: any = { panes: [{ attachment: { actor }, account: () => "" }], conversations: {} };
+    let calls = 0;
+    const summarize = async () => {
+      calls++;
+      return "Review the patch.";
+    };
+    const worker = new Worker(dir, summarize);
+    worker.observe(runtime, now);
+    worker.observe(runtime, now + 2001);
+    for (let i = 0; i < 100 && !saved(dir, chat)?.generated; i++) await Bun.sleep(5);
+    expect(saved(dir, chat)?.text).toBe("Review the patch.");
+    new Worker(dir, summarize).observe(runtime, now + 4000);
+    expect(calls).toBe(1);
+    context.at = now - lifetime("codex") - 10000;
+    actor.last_message_at = context.at;
+    worker.observe(runtime, now + 6000);
+    for (let i = 0; i < 100 && saved(dir, chat)?.at !== context.at; i++) await Bun.sleep(5);
+    expect(saved(dir, chat)?.generated).toBe(false);
+    expect(calls).toBe(1);
+  } finally {
+    if (old === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = old;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

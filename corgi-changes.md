@@ -19,6 +19,8 @@ Application changes added during development.
 
 ## Conversation archive
 
+- Expired Claude and Codex chats open a local handoff in Resume. Enter continues the original, F starts fresh with the note, and Esc goes back. Visible idle agents request it in a separate fork at minute 59 or 29, or earlier at high context pressure. A missed window shows a saved excerpt.
+
 - Each workspace has Live and Archive tabs above the conversation list. Archive replaces the live list with that workspace's archived chats, including closed sessions; switching workspaces shows the selected workspace's archive.
 - A chat's menu offers Archive chat or Restore chat. Archiving preserves its terminal, running process, and subgroup membership. Opening a closed archived chat resumes it with its saved account. Restoring a closed chat brings it back asleep in the live list.
 - State revision `b6541d23de07` persists archive identities, names, folders, accounts, and timestamps through recovery and live handoff. Older state starts with an empty archive.
