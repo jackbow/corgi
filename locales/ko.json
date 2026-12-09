@@ -1003,6 +1003,7 @@
   "Some checks have not passed": "일부 검사가 통과하지 못했습니다",
   "Some pane or tab details couldn't be read": "일부 패널 또는 탭 정보를 읽지 못함",
   "Sort": "정렬",
+  "Sort agents by recent activity": "최근 활동순으로 에이전트 정렬",
   "Sort, reverse": "정렬, 역순",
   "Source control": "소스 제어",
   "Split": "분할",

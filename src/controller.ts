@@ -642,6 +642,7 @@ export class Controller {
   ui_mouse_down = false;
   sidebar_drag: "width" | "split" | "prs" | null = null;
   agent_drag: AgentDrag | null = null;
+  private agent_recency = false;
   private dock_history = new Map<number, { revision: bigint; undo: number; redo: number }>();
   workspace_drag: WorkspaceDrag | null = null;
   resize_mode = false;
@@ -1738,6 +1739,7 @@ export class Controller {
     const change: Partial<Preferences> =
       choice === "activity" || choice === "manual" ? { agent_sort: choice } : { agents: choice };
     Object.assign(this.prefs, change);
+    if (change.agent_sort) this.agent_recency = false;
     // The list's rows are new; nothing should glide from the old ones.
     this.sidebar_rows.discard();
     this.dirty = true;
@@ -2328,12 +2330,14 @@ export class Controller {
   }
   agentEntries(unfolded = false): Entry[] {
     if (this.agent_archive) return this.archivedChatEntries();
-    const sectioned = this.prefs.agentSort() === "activity",
-      grouped = !sectioned && this.prefs.agents === "all";
+    const sectioned = !this.agent_recency && this.prefs.agentSort() === "activity",
+      all = this.prefs.agents === "all",
+      grouped = !this.agent_recency && !sectioned && all;
     const machines =
       this.prefs.agents !== "all" ? [this.machine] : this.machine_filter ? [this.machine_filter] : this.machines;
     const entries: Entry[] = [],
       items: agentSections.Item[] = [],
+      recent: (agentSections.Placed & { at: number })[] = [],
       held = new Set<string>(),
       now_ms = milliTimestamp();
     for (const machine of machines) {
@@ -2367,6 +2371,15 @@ export class Controller {
           if (folded) continue;
         }
         const rows = this.machineAgents(ws.id, machine);
+        if (this.agent_recency) {
+          for (const { entry, start } of rows) {
+            const checkout = worktreeAgents.listedWorktree(ws.worktrees, entry.target, entry.cwd);
+            const placed = agentRows.qualify(entry, machine.id);
+            placed.worktree = checkout === null ? null : { workspace, path: checkout, ghost: false };
+            recent.push({ entry: placed, workspace, checkout, at: entry.last_message_at || start });
+          }
+          continue;
+        }
         if (!sectioned) {
           const placed = rows.map(({ entry }) => {
             const checkout = worktreeAgents.listedWorktree(ws.worktrees, entry.target, entry.cwd);
@@ -2419,9 +2432,18 @@ export class Controller {
           .map(ws => ({ workspace: this.workspaceRef(ws.id, machine), groups: ws.agent_groups })),
       );
     const groupRows = (rows: Entry[]) => agentGroupRows.arrange(rows, groupWorkspaces, unfolded);
+    const label = (ref: viewerRef.Workspace, checkout: string | null) => {
+      const owner = this.rowOf(ref)!;
+      const name = this.checkoutLabel(owner.id, checkout, all, owner.machine);
+      return all && this.machineLabels() ? `${owner.machine.name} · ${name}` : name;
+    };
+    if (this.agent_recency) {
+      const working = (row: agentSections.Placed) => Number(row.entry.starting || row.entry.state === "working");
+      recent.sort((a, b) => working(b) - working(a) || b.at - a.at);
+      return groupRows(agentSections.labelled(recent, null, all, label));
+    }
     if (!sectioned) return groupRows(entries);
     this.agent_since.place(items, held);
-    const all = this.prefs.agents === "all";
     agentGroupRows.alignSections(items, groupWorkspaces);
     return groupRows(
       agentSections.arrange(items, {
@@ -2430,11 +2452,7 @@ export class Controller {
         workspaces: machines.flatMap(machine =>
           machine.runtime.workspaces.items.map(ws => this.workspaceRef(ws.id, machine)),
         ),
-        label: (ref, checkout) => {
-          const owner = this.rowOf(ref)!;
-          const name = this.checkoutLabel(owner.id, checkout, all, owner.machine);
-          return all && this.machineLabels() ? `${owner.machine.name} · ${name}` : name;
-        },
+        label,
       }),
     );
   }
@@ -4269,6 +4287,13 @@ export class Controller {
         break;
       case "toggle-agent-scope":
         this.setAgentScope(this.prefs.agents === "workspace" ? "all" : "workspace");
+        break;
+      case "toggle-agent-recency":
+        this.agent_recency = !this.agent_recency;
+        this.agent_drag = null;
+        this.agentOffset().set(0);
+        this.sidebar_rows.discard();
+        this.dirty = true;
         break;
       case "toggle-chat-archive":
         this.showChatArchive(!this.agent_archive);
@@ -10276,7 +10301,7 @@ export class Controller {
                     y,
                     target.workspace,
                     this.current().id,
-                    this.prefs.agentSort(),
+                    this.agent_recency ? "recent" : this.prefs.agentSort(),
                   );
               }
               break;
@@ -10331,7 +10356,15 @@ export class Controller {
               if (at !== null && view.offset === side.offset) {
                 const owner = this.agentWorkspace(target);
                 if (owner !== null)
-                  this.agent_drag = AgentDrag.init(view, at, x, y, owner, this.current().id, this.prefs.agentSort());
+                  this.agent_drag = AgentDrag.init(
+                    view,
+                    at,
+                    x,
+                    y,
+                    owner,
+                    this.current().id,
+                    this.agent_recency ? "recent" : this.prefs.agentSort(),
+                  );
               }
             }
             break;

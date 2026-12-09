@@ -2219,6 +2219,31 @@ const savedChat = (session: string, name: string) => ({
   last_message_at: 50,
 });
 
+test("Cmd+Shift+E puts working agents first, sorts by recency, and restores the previous order", async () => {
+  const s = controller();
+  const snapshot = pair();
+  Object.assign(snapshot.panes[0].agent, { last_message_at: 100 });
+  Object.assign(snapshot.panes[1].agent, { last_message_at: 300 });
+  Object.assign(snapshot.panes[2].agent, { last_message_at: 200, state: "working" });
+  s.prefs.agents = "all";
+  s.receiveSnapshot(snapshot);
+  s.input_state.attached = true;
+  const agents = () =>
+    s
+      .agentEntries()
+      .filter((entry: sidebar.Entry) => sidebar.isAgent(entry.target))
+      .map((entry: sidebar.Entry) => entry.name);
+  try {
+    expect(agents()).toEqual(["agent 1", "agent 2", "agent 3"]);
+    await s.input(bytes("\x1b[101;10u"));
+    expect(agents()).toEqual(["agent 3", "agent 2", "agent 1"]);
+    await s.input(bytes("\x1b[101;10u"));
+    expect(agents()).toEqual(["agent 1", "agent 2", "agent 3"]);
+  } finally {
+    viewer.close(s);
+  }
+});
+
 test("archive view replaces live chats and stays within the current workspace even in all scope", async () => {
   const snapshot: any = pair();
   snapshot.panes.forEach((p: any) => {

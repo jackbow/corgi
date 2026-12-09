@@ -40,7 +40,7 @@ export class Drag {
     public start_y: number,
     public workspace: viewerRef.Workspace,
     public current: number,
-    public sort: Sort = "manual",
+    public sort: Sort | "recent" = "manual",
   ) {
     this.cols = view.cols;
     this.rows = view.rows;
@@ -73,7 +73,7 @@ export class Drag {
     y: number,
     workspace: viewerRef.Workspace,
     current: number,
-    sort?: Sort,
+    sort?: Sort | "recent",
   ) {
     return new Drag(view, source, x, y, workspace, current, sort);
   }
@@ -128,7 +128,7 @@ export class Drag {
     }
     if (edge !== 0) y = Math.max(view.middle() + 2, Math.min(y, view.listEnd() - 1));
     drop = view.agentDrop(x, y);
-    if (!drop) return;
+    if (!drop || this.sort === "recent") return;
     if (isSubgroup(this.target) && view.entries[drop.index]?.subgroup !== undefined) {
       const group = view.entries[drop.index].subgroup;
       let at = drop.index;

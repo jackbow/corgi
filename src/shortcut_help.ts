@@ -153,6 +153,7 @@ export function navigation(c: Column) {
   c.action(i18n.t`Find`, act("find-agent"), 4);
   c.action(i18n.t`Choose`, act("choose-agent"), 4);
   c.action(i18n.t`Workspace / all`, act("toggle-agent-scope"), 4);
+  c.action(i18n.t`Sort agents by recent activity`, act("toggle-agent-recency"), 4);
   c.pair(i18n.t`Next / previous`, act("next-agent"), act("prev-agent"), 4);
   c.action(i18n.t`Last visited`, act("last-agent"), 4);
   c.group(i18n.t`Manage`);

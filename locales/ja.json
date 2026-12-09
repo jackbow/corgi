@@ -1003,6 +1003,7 @@
   "Some checks have not passed": "未通過のチェックあり",
   "Some pane or tab details couldn't be read": "一部のペインやタブの詳細を読み取れませんでした",
   "Sort": "並べ替え",
+  "Sort agents by recent activity": "最近のアクティビティ順に並べ替え",
   "Sort, reverse": "並べ替え・逆順",
   "Source control": "バージョン管理",
   "Split": "分割",

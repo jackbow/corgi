@@ -336,6 +336,18 @@ test("leaving a grouping target clears it, and stale rows cancel the drop", () =
   expect(drag.grouping).toBeNull();
 });
 
+test("recent activity order allows grouping without changing manual order", () => {
+  const entries = [1, 2].map(id => row(viewerRef.pane(0, id), null));
+  const view = View.init(100, 36, true, 0, entries.length).withEntries(entries);
+  const drag = Drag.init(view, 0, 12, yOf(view, 0), viewerRef.workspace(0, 1), 1, "recent");
+  drag.dragging = true;
+  drag.update(view, 1, 12, bodyY(view, 1), 1000);
+  expect(drag.grouping).toBe(entries[1].target);
+  drag.update(view, 1, 12, bodyY(view, 1) + 1, 1100);
+  expect(drag.grouping).toBeNull();
+  expect(drag.drop).toBeNull();
+});
+
 test("members of the same subgroup reorder; its header accepts other agents", () => {
   const workspace = viewerRef.workspace(0, 1),
     entries = [

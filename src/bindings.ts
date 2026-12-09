@@ -690,6 +690,12 @@ for (const [preset, list] of Object.entries(tables)) {
   });
   list.push({ key: 98, mods: { super: true, shift: true }, prefixed: false, action: { name: "review" } });
   list.push({ key: 97, mods: { super: true, shift: true }, prefixed: false, action: { name: "toggle-agent-scope" } });
+  list.push({
+    key: 101,
+    mods: { super: true, shift: true },
+    prefixed: false,
+    action: { name: "toggle-agent-recency" },
+  });
   if (preset !== "cmux")
     list.push({ key: 13, mods: { super: true, shift: true }, prefixed: false, action: { name: "zoom" } });
 }
