@@ -20,7 +20,7 @@ test("ribbon pages expose every tool at narrow widths and hit the rendered label
 });
 test("popup uses matching row bounds for clicks and selected jobs", () => {
   const popup = new Popup();
-  popup.jobs = ["Meeting prep", "Daily review", "Strategy brief"].map((name, i) => ({
+  popup.jobs = ["Meeting prep", "Daily review", "Strategy brief", "Wiki cleanup"].map((name, i) => ({
     name,
     status: "ready",
     last: "Wed",

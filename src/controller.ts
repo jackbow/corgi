@@ -8342,7 +8342,7 @@ export class Controller {
     if (this.automations) {
       if (byte === 27) this.closeMenu();
       else if (byte === 13) await this.openBrief(this.automations.selected);
-      else if (byte >= 49 && byte <= 51) await this.openBrief(byte - 49);
+      else if (byte >= 49 && byte <= 57 && byte - 49 < this.automations.jobs.length) await this.openBrief(byte - 49);
       else if (byte === 9 || byte === 14) this.automations.move(1);
       else if (byte === 16) this.automations.move(-1);
       this.dirty = true;

@@ -64,14 +64,14 @@ export class Popup {
   }
   bounds(width: number, height: number) {
     const w = Math.min(90, Math.max(0, width - 2)),
-      h = Math.max(0, Math.min(19, height - 2));
+      h = Math.max(0, Math.min(Math.max(19, 5 + this.jobs.length * 4), height - 2));
     return new Rect(Math.floor((width - w) / 2), Math.floor((height - h) / 2), w, h);
   }
   stride(b: Rect) {
-    return Math.max(1, Math.floor((b.h - 5) / 3));
+    return Math.max(1, Math.floor((b.h - 5) / Math.max(1, this.jobs.length)));
   }
   hit(b: Rect, x: number, y: number) {
-    const i = b.h < 14 ? this.selected : Math.floor((y - b.y - 3) / this.stride(b));
+    const i = this.stride(b) < 3 ? this.selected : Math.floor((y - b.y - 3) / this.stride(b));
     return y >= b.y + 3 && x > b.x && x < b.x + b.w - 1 && y < b.y + b.h - 2 && i >= 0 && i < this.jobs.length
       ? i
       : null;
@@ -94,7 +94,7 @@ export class Popup {
     };
     put(2, 1, "Automations", "strong", true);
     if (b.w >= 32) put(b.w - 12, 1, "esc  close", "faint");
-    const compact = b.h < 14,
+    const compact = this.stride(b) < 3,
       stride = compact ? Math.max(1, b.h - 5) : this.stride(b);
     this.jobs.forEach((job, i) => {
       if (compact && i !== this.selected) return;
