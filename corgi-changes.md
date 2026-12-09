@@ -6,7 +6,7 @@ Application changes added during development.
 
 - The top tab bar and its add button are removed, giving terminal and chat panes the full height. Use the sidebar or existing keyboard shortcuts to select conversations and create tabs. Mouse input on the first row belongs to the pane; split docking continues to use pane edges.
 - Cmd+T Resume hides helpers Corgi knows were launched by another agent. Ctrl+G in the expanded Resume list toggles their inclusion for that launcher session.
-- Workspace rows show CPU and memory beside agent status and omit tool totals.
+- Workspace rows show CPU and memory values beside agent status, without letter prefixes or tool totals.
 - Cmd+Shift+E toggles recent activity ordering in the sidebar. Working agents come first, followed by the most recent conversations. Toggling again restores the previous ordering.
 
 ## Code colors
@@ -29,7 +29,7 @@ Application changes added during development.
 
 - Moving a conversation keeps hidden helpers out of the list while the viewer refreshes.
 
-- Subgroups use rounded boxes with the name, fold chevron, and newest message age in the top border, matching the repository groups in Conversation PRs. Folding and unfolding update immediately without fading or sliding the list.
+- Subgroups use rounded boxes with the name, fold chevron, and newest message age in the top border, matching the repository groups in Conversation PRs. The age follows the same color scale as individual conversations. Folding and unfolding update immediately without fading or sliding the list.
 - Dragging keeps conversations stationary: a white highlighted bottom separator marks a move, and a highlighted conversation name or subgroup header marks grouping. Release snaps into place without a hover delay. Group headers can be dragged to move the whole group, folded or expanded; clicking still folds. Members of the same subgroup always reorder. Right-click subgroup headers to rename, fold, or ungroup them without stopping processes.
 - Conversation order within a split tab persists after a drop without rearranging the terminal splits.
 - Terminal splits, including Cmd+D, automatically group the source and new pane, reusing the source's existing subgroup. New shells appear in the agent list once they start an agent. Groups retain names, membership, and folded state across recovery and live handoff, and show the newest child message's age.

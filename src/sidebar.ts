@@ -2188,19 +2188,19 @@ export class View {
     const selected = e.focused || sameTarget(this.grouping, e.target);
     const ink = (text: string, token: palette.Token, bold = false) =>
       new Style({ fg: token, bg: selected ? "selected" : "surface", bold }).sgr() + text;
-    const age = messageAge(e.last_message_at, now_ms)?.text ?? "";
-    const age_room = Math.min(displayWidth(age), Math.max(0, width - 12));
+    const age = messageAge(e.last_message_at, now_ms);
+    const age_room = Math.min(displayWidth(age?.text ?? ""), Math.max(0, width - 12));
     const label = ellipsis(
       ` ${e.group.folded ? "▸" : "▾"} ${e.name} `,
       Math.max(0, width - 4 - age_room - Number(age_room > 0)),
     );
-    const timestamp = age_room > 0 ? ellipsis(age, age_room) + " " : "";
+    const timestamp = age && age_room > 0 ? ellipsis(age.text, age_room) + " " : "";
     w.write(
       w.cup(y + 1, 1) +
         ink("╭─", "line") +
         ink(label, "strong", true) +
         ink("─".repeat(Math.max(0, width - 3 - displayWidth(label) - displayWidth(timestamp))), "line") +
-        ink(timestamp, "muted") +
+        (age && timestamp ? fgRgb(age.color) + timestamp : "") +
         ink("╮", "line") +
         "\x1b[0m",
     );
@@ -2455,8 +2455,8 @@ function workspaceStatus(v: View, ws: WorkspaceEntry) {
   const work = ws.resources;
   const readings = v.resources.enabled
     ? [
-        { label: work.cpu === null ? "" : "C" + cpuText(work.cpu), warm: work.cpu_pressure },
-        { label: work.memory === null ? "" : "M" + memoryText(work.memory), warm: false },
+        { label: cpuText(work.cpu), warm: work.cpu_pressure },
+        { label: memoryText(work.memory), warm: false },
         { label: !v.gpus || !work.gpu_shown || work.gpu === null ? "" : "G" + cpuText(work.gpu), warm: false },
       ].filter(r => r.label)
     : [];

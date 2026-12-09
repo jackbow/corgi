@@ -48,13 +48,14 @@ feature list and behavior changes.
   expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
   and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
-  Workspace status and resource readings share one line. Cmd+Shift+E toggles
-  recent activity sorting with working agents first.
+  Workspace status and unlabeled CPU and memory readings share one line.
+  Cmd+Shift+E toggles recent activity sorting with working agents first.
   Drag conversations or group headers using stationary drop highlights:
   white separators move, conversation names group, and release snaps into place.
   Hidden helpers stay out of the list while conversations move.
-  Named subgroups use rounded boxes with instant folding. Their context menu
-  can move the whole subgroup to another workspace.
+  Named subgroups use rounded boxes with instant folding and the same age colors
+  as conversations. Their context menu can move the whole subgroup to another
+  workspace.
   Live and Archive tabs switch the chat list; archive or restore chats from
   their menus. Archives stay within the workspace and survive closed panes.
   Terminal splits reuse their source's group. Group timestamps follow the newest

@@ -344,7 +344,7 @@ test("ghost workspace cards keep readings and move their connection indicator to
   expect(ghost[4]).toContain("▶2");
   expect(ghost[4]).not.toMatch(/work|↔|×/);
   expect(ghost[4]).toBe(live[4]);
-  expect(ghost[4]).toContain("C17% M12M");
+  expect(ghost[4]).toContain("17% 12M");
   row.connecting = true;
   row.connection_status = { label: "connecting", seconds: 4, color: "warm" };
   expect(screen(side, [row]).split("\n")[2]).toContain("connecting 4s");

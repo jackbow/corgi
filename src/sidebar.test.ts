@@ -140,16 +140,17 @@ test("status row packs attention, unread and resources together", () => {
   const plain = hostText(frame).split("\n");
   expect(view.workspaceRows()).toBe(2);
   expect(plain[3]).toContain("▶1 ●2 3↗");
-  expect(plain[3]).toContain("C182% M3.0G");
-  expect(frame).toContain(fg("warm") + "C182%");
+  expect(plain[3]).toContain("182% 3.0G");
+  expect(plain[3]).not.toMatch(/C182%|M3\.0G/);
+  expect(frame).toContain(fg("warm") + "182%");
   expect(plain.join("\n")).not.toContain("⚒");
   expect(view.unreadHit(ws, view.unreadRange(ws).start, 3)).toBe(true);
   expect(resourceAt(view, [ws], 3, 3)).toBeNull();
-  expect(resourceAt(view, [ws], plain[3].indexOf("C182%"), 3)).toBe(ws);
-  expect(resourceAt(view, [ws], plain[3].indexOf("C182%"), 4)).toBeNull();
+  expect(resourceAt(view, [ws], plain[3].indexOf("182%"), 3)).toBe(ws);
+  expect(resourceAt(view, [ws], plain[3].indexOf("182%"), 4)).toBeNull();
   const zeros = { ...ws, resources: work({ id: 1, known: true, cpu: 0, memory: 0n }) };
-  expect(hostText(draw(view, [], [zeros])).split("\n")[3]).toContain("C0% M0M");
-  expect(hostText(draw(view, [], [{ ...ws, resources: work({ id: 1 }) }]))).not.toContain("C182%");
+  expect(hostText(draw(view, [], [zeros])).split("\n")[3]).toContain("0% 0M");
+  expect(hostText(draw(view, [], [{ ...ws, resources: work({ id: 1 }) }]))).not.toContain("182%");
 });
 
 test("readings off keeps the compact row and its separator", () => {
@@ -1723,7 +1724,7 @@ test("GPU readings share the status row when space allows", () => {
     active: false,
     resources: work({ ...hot, gpu: 150, gpu_shown: true }),
   });
-  expect(hostText(draw(view, [], [ws])).split("\n")[3]).toContain("C182% M3.0G G150%");
+  expect(hostText(draw(view, [], [ws])).split("\n")[3]).toContain("182% 3.0G G150%");
   expect(hostText(draw(Object.assign(view.clone(), { gpus: false }), [], [ws]))).not.toContain("G150%");
 });
 
@@ -2505,5 +2506,24 @@ test("folded and empty subgroups keep their own rounded bottom border", () => {
     expect(View.height(header)).toBe(2);
     expect(lines[top + 1][left]).toBe("╰");
     expect(lines[top + 2]).toContain("Outside");
+  }
+});
+
+test("subgroup and conversation timestamps use the same colors at each age", () => {
+  const now = 1_800_000_000_000;
+  for (const minutes of [2, 30, 120, 480, 3000]) {
+    const stamp = now - minutes * 60_000;
+    const entries = [
+      entry({
+        target: { subgroup: 1, workspace: viewerRef.workspace(0, 1) },
+        name: "Feature",
+        last_message_at: stamp,
+        group: { agents: 1, working: 0, attention: 0, folded: true, current: false },
+      }),
+      entry({ target: viewerRef.pane(0, 2), name: "Conversation", state: "idle", last_message_at: stamp }),
+    ];
+    const view = View.init(100, 40, true, 0, entries.length).withEntries(entries);
+    const age = messageAge(stamp, now)!;
+    expect(count(draw(view, entries, [], now), fgRgb(age.color) + age.text)).toBe(2);
   }
 });
