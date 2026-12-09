@@ -251,6 +251,7 @@ export interface Ui {
   dialog: Dialog | null;
   archive_dialog: workspaceArchive.Dialog | null;
   handoff: handoffDialog.View | null;
+  reading_dormant: number | null;
   /** The sidebar row being renamed in place. */
   inline_rename: RenameState | null;
   sidebar_open: boolean;
@@ -361,6 +362,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     dialog: null,
     archive_dialog: null,
     handoff: null,
+    reading_dormant: null,
     inline_rename: null,
     sidebar_open: true,
     sidebar_band: 0,
@@ -977,7 +979,7 @@ export function frame(
       w.write(forwarded && hovered !== null ? pointLink(rows, p.id, hovered, forwarded.uri, forwarded.local) : rows);
     }
     w.write("\x1b[0m");
-    if (p.restoring.length > 0 || p.dormant) {
+    if (p.restoring.length > 0 || (p.dormant && u.reading_dormant !== p.id)) {
       const id = p.id;
       drawRestoring(
         w,

@@ -3482,6 +3482,48 @@ test("selecting an expired sidebar pane puts the summary over the selected chat 
   }
 });
 
+test("a handoff leaves sidebar chats one click away and a sleeping preview waits for Continue", async () => {
+  const { s, sent, typed, rect, press } = renaming();
+  const note = { at: 1000, expires: 1801000, text: "Review the parser", generated: true };
+  const saved = spyOn(chatHandoff, "saved").mockReturnValue(note);
+  try {
+    Object.assign(s.pane(2).agent, { session: "sleeping", last_message_at: note.at });
+    s.pane(2).dormant = true;
+    const select = async (agent: number) => {
+      const at = rect({ agent });
+      await press(at.x, at.y);
+    };
+    await select(2);
+    expect(s.handoff?.note.text).toBe(note.text);
+    await s.expireInput();
+    await select(1);
+    expect(s.focused().id).toBe(1);
+    expect(s.handoff).toBeNull();
+    await select(2);
+    const box = s.handoffView().box;
+    const pane = s
+      .layoutView()
+      .placements(s.area())
+      .find((p: any) => p.id === 2);
+    await press(pane.rect.x + pane.rect.w - 1, box.y - 1);
+    expect(s.handoff).toBeNull();
+    expect(s.focused().id).toBe(2);
+    await s.expireInput();
+    expect(sent).toEqual([]);
+    expect(typed).toEqual([]);
+    expect(s.frame()).not.toContain("Resume with corgi pane wake 2");
+    await select(1);
+    await select(2);
+    await s.input(bytes("\r"));
+    await s.wakeFocused();
+    await s.settle();
+    expect(sent).toContainEqual({ "pane.wake": { target: 2 } });
+  } finally {
+    saved.mockRestore();
+    viewer.close(s);
+  }
+});
+
 test("expired Resume entries show their handoff before opening either conversation", async () => {
   const { s, sent } = recording(folders("/src/app"));
   const entry = {

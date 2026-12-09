@@ -560,6 +560,7 @@ export class Controller {
     pressed: handoffDialog.Choice | null;
     original?: () => void;
   } | null = null;
+  private reading_dormant: number | null = null;
   private openingOriginal = false;
   private previewHandoff(
     entry: { provider: Provider | null; session: string; account: string; cwd: string },
@@ -594,18 +595,43 @@ export class Controller {
       this.layoutView()
         .placements(area)
         .find(p => p.id === this.focused()?.id)?.rect ?? area;
-    const bounds = pane.w >= 38 && pane.h >= 9 ? pane : new Rect(0, 0, this.width, this.height);
+    const bounds = pane.w >= 38 && pane.h >= 9 ? pane : area;
     return new handoffDialog.View(this.handoff.note.text, bounds, this.handoff.scroll);
   }
   private handoffInput(input: Input) {
     const card = this.handoff;
-    if (!card) return;
+    if (!card) return false;
     const view = this.handoffView()!;
     let choice: handoffDialog.Choice | null = null;
     let delta = 0;
     if (input.kind === "mouse") {
       const { x, y, button, release } = input.mouse;
+      // Finish the sidebar gesture that opened the handoff.
+      if (this.ui_mouse_down) return false;
       this.pointer = { x, y };
+      if (!release && !view.box.contains(x, y) && (button === 0 || button === 64 || button === 65)) {
+        this.handoff = null;
+        this.dirty = true;
+        const side = this.sidebarFrame();
+        if (
+          this.agent_launcher &&
+          side.contains(x, y) &&
+          !this.agent_launcher.bounds(this.width, this.height, side).contains(x, y)
+        )
+          this.closeLauncher();
+        // A press on the conversation just uncovers it. Sidebar clicks and scrolling keep their normal target.
+        if (
+          button === 0 &&
+          !this.agent_launcher &&
+          this.layoutView()
+            .placements(side.area())
+            .some(p => p.id === this.focused()?.id && p.rect.contains(x, y))
+        ) {
+          this.ui_mouse_down = true;
+          return true;
+        }
+        return false;
+      }
       const hit = view.hit(x, y);
       if (button === 0 && !release) card.pressed = hit;
       if (release) {
@@ -648,6 +674,7 @@ export class Controller {
       );
     }
     this.dirty = true;
+    return true;
   }
   tab_menu: TabMenu | null = null;
   /** An agent menu waiting on the daemon's say about rename and fork. */
@@ -1109,6 +1136,8 @@ export class Controller {
   /** Closes what names the shown machine's ids, which a switch or a replaced
    * daemon leaves meaning nothing. */
   closeMachineUi(): void {
+    this.handoff = null;
+    this.reading_dormant = null;
     this.signin?.abandon();
     this.signin = null;
     this.closeMenu();
@@ -1769,19 +1798,37 @@ export class Controller {
   }
   focusPane(id: number, remember = true): void {
     const pane = this.pane(id);
-    if (pane && this.focused()?.id !== id && ["idle", "done"].includes(pane.agent.state))
-      this.previewHandoff(
-        {
-          provider: pane.agent.provider,
-          session: pane.agent.session,
-          account: pane.account,
-          cwd: pane.agent.cwd || pane.cwd,
-        },
-        pane.agent.last_message_at,
-        this.runtime.workspaces.owner(id)?.id ?? this.current().id,
-      );
+    const changed = this.focused()?.id !== id;
+    if (changed) this.handoff = null;
+    const preview = pane && changed && (pane.dormant || ["idle", "done"].includes(pane.agent.state));
     this.closeWorktreeCard();
     this.updatePaneFocus(id, remember);
+    if (preview) {
+      const wake = this.wake_pending,
+        unarchive = this.unarchive_pending;
+      if (
+        this.previewHandoff(
+          {
+            provider: pane.agent.provider,
+            session: pane.agent.session,
+            account: pane.account,
+            cwd: pane.agent.cwd || pane.cwd,
+          },
+          pane.agent.last_message_at,
+          this.current().id,
+          () => {
+            if (this.focused()?.id !== id) return;
+            this.reading_dormant = null;
+            this.wake_pending = wake;
+            this.unarchive_pending = unarchive;
+          },
+        )
+      ) {
+        this.reading_dormant = pane.dormant ? id : null;
+        this.wake_pending = null;
+        this.unarchive_pending = null;
+      }
+    }
   }
   /** Focus restored by attachment or scrolling leaves open cards alone. */
   updatePaneFocus(id: number, remember = true): void {
@@ -4136,6 +4183,7 @@ export class Controller {
     const p = this.focused();
     const id = p?.id ?? null;
     if (id === this.selected_pane) return;
+    this.reading_dormant = null;
     this.selected_pane = id;
     this.wake_pending = p?.dormant ? id : null;
   }
@@ -9082,10 +9130,7 @@ export class Controller {
     if (data.length) cl.active = true;
     for (let i = 0; i < data.length; i++) {
       if (!active()) return;
-      if (this.handoff) {
-        this.handoffInput(data[i]);
-        continue;
-      }
+      if (this.handoff && this.handoffInput(data[i])) continue;
       let input = data[i],
         steps = 1;
       if (input.kind === "mouse" && !input.mouse.release && i + 1 < data.length && this.canCoalesceMouse()) {
@@ -12715,6 +12760,7 @@ export class Controller {
         dialog: this.name_dialog,
         archive_dialog: this.archive_dialog,
         handoff: this.handoffView(),
+        reading_dormant: this.reading_dormant,
         inline_rename: this.inline_rename,
         sidebar_open: this.sidebar_open,
         sidebar_band: this.sidebarBand(),
