@@ -678,7 +678,7 @@ const tables: Record<Preset, Binding[]> = {
   ],
 };
 for (const [preset, list] of Object.entries(tables)) {
-  list.push({ key: 97, mods: { super: true }, prefixed: false, action: { name: "automations" } });
+  list.push({ key: 97, mods: { super: true, alt: true }, prefixed: false, action: { name: "automations" } });
   list.push({ key: 47, mods: { super: true, shift: true }, prefixed: false, action: { name: "tool-ribbon" } });
   list.push({ key: 9, mods: { ctrl: true }, prefixed: false, action: { name: "next" } });
   list.push({ key: 9, mods: { ctrl: true, shift: true }, prefixed: false, action: { name: "prev" } });

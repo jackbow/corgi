@@ -16,7 +16,7 @@ test("ribbon pages expose every tool at narrow widths and hit the rendered label
     start = nextPage(page);
   } while (start !== 0);
   expect(seen.size).toBe(8);
-  expect(items(160, 0, "cmux")[0].key).toBe("⌘A");
+  expect(items(160, 0, "cmux")[0].key).toBe("⌘⌥A");
 });
 test("popup uses matching row bounds for clicks and selected jobs", () => {
   const popup = new Popup();

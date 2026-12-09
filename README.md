@@ -46,7 +46,7 @@ feature list and behavior changes.
   cleanup and reconnect after live reload. Interrupting a wait leaves work running.
 - **Compact viewer:** conversations start directly beside or below the sidebar
   without a tab bar. Switch through the sidebar or existing keyboard shortcuts.
-- The clickable bottom ribbon opens viewer tools. Cmd+Shift+/ toggles it. Cmd+A opens **Automations** anywhere to check schedules or open a brief.
+- The clickable bottom ribbon opens viewer tools. Cmd+Shift+/ toggles it. Cmd+Option+A opens **Automations** anywhere to check schedules or open a brief.
 - **Conversation handoffs:** Claude and Codex save a side-chat recap with decisions, rationale, verification and next steps before idle cache expiry. Opening an expired chat with a summary shows a dialog with clickable actions to continue or start fresh. Click another sidebar chat to switch, or click the conversation behind the dialog to read it. Excerpt-only chats open directly.
 - **Resume search:** agent-launched helpers are hidden by default. In the
   expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
