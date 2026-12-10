@@ -344,7 +344,6 @@ export class Worker implements Observer {
           generation: 0n,
         });
       else this.requests.push(paneRequest(p, prefix, title.revision));
-      if (this.requests.length === 64) break;
     }
     const actors = runtime.conversations.items,
       shown = (actor: (typeof actors)[number]) => panes.find(p => !p.terminal.exited && p.attachment.actor === actor);
@@ -357,8 +356,7 @@ export class Worker implements Observer {
       }
       return "";
     };
-    for (let offset = 0; offset < actors.length && this.requests.length < 64; offset++) {
-      const actor = actors[(this.cursor + offset) % actors.length];
+    for (const actor of actors) {
       if (
         actor.state.provider !== "codex" ||
         actor.state.session.len !== 36 ||
@@ -374,17 +372,19 @@ export class Worker implements Observer {
         generation: 0n,
       });
     }
-    if (actors.length) this.cursor = (this.cursor + 1) % actors.length;
   }
   async run() {
     if (this.running || this.stopping || !this.requests.length) return;
     this.running = true;
+    const count = Math.min(64, this.requests.length);
+    const batch = Array.from({ length: count }, (_, i) => this.requests[(this.cursor + i) % this.requests.length]);
+    this.cursor = (this.cursor + count) % this.requests.length;
     let client: Client | null = null;
     try {
       try {
         client = await Client.open(this.socket);
       } catch (error) {
-        for (const req of this.requests) {
+        for (const req of batch) {
           const local = await this.local.read(req);
           if (local) this.results.push(local);
           else if (errors.is(error, "ConnectFailed") && !req.actor) this.miss(req);
@@ -401,7 +401,7 @@ export class Worker implements Observer {
         },
         "TooManyThreads",
       );
-      for (const req of [...this.requests]) {
+      for (const req of batch) {
         if (this.stopping) return;
         const session = req.actor ? req.prefix.text() : unique(ids, req.prefix);
         if (!session) {

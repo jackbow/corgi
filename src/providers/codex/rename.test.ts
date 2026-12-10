@@ -77,6 +77,12 @@ test("only Codex's empty input box reads as empty", () => {
     screen(t, "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m", "\x1b[1m?\x1b[0m for shortcuts");
     expect(rename.empty(t)).toBe(true);
     expect(rename.holds(t, "Ask Codex to do anything")).toBe(false);
+    screen(
+      t,
+      "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m",
+      "status\r\n  wrapped status\r\n  ← for agents · ? for shortcuts",
+    );
+    expect(rename.empty(t)).toBe(true);
     for (const [input, footer] of [
       ["\x1b[1m›\x1b[0m Ask Codex to do anything", ""],
       ["\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m", "\x1b[1m?\x1b[0m / \x1b[1mesc\x1b[0m close"],

@@ -187,6 +187,30 @@ test("with no Codex daemon to ask, pane requests are missed and conversation req
   expect(worker.takeMissed()).toEqual([]);
   expect(worker.take()).toEqual([]);
 });
+test("Codex polls panes beyond the first batch even when requests refresh between polls", async () => {
+  const worker = new Worker();
+  worker.socket = path.join(tmpdir(), `corgi-no-codex-${process.pid}.sock`);
+  const panes = Array.from({ length: 75 }, (_, i) => ({
+    id: i + 1,
+    agent: () => ({ provider: "codex" }),
+    account: () => "",
+    detection: { pid: 42 },
+    attachment: { generation: 1n },
+    terminal: { titleInfo: () => ({ pid: 42, revision: 1n, text: "01901234-1234-1234-1234-123456789abc" }) },
+  }));
+  const seen: number[] = [];
+  worker.local.read = async request => {
+    seen.push(request.pane);
+    return null;
+  };
+  for (let i = 0; i < 2; i++) {
+    worker.reconcile({ panes, conversations: { items: [] } } as any);
+    await worker.run();
+    if (i === 0) expect(seen).toHaveLength(64);
+  }
+  expect(new Set(seen).size).toBe(panes.length);
+});
+
 test("a turn's evidence leads with the latest agent message", () => {
   const text = evidence({
     items: [

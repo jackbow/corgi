@@ -69,7 +69,7 @@ function input(t: Terminal) {
     text_end: 2 + visibleWidth(text),
     cursor: cursor.x,
     below: surface.lines
-      .slice(cursor.y + 1, cursor.y + 4)
+      .slice(cursor.y + 1)
       .join("\n")
       .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, ""),
   };
