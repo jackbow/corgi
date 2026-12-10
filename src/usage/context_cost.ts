@@ -28,10 +28,9 @@ export function inputCost(model: string, tokens: number): string {
 export function handoffFigures(provider: "claude" | "codex", model: string, total: number, summary: string) {
   const base = baseline(provider);
   const fresh = Math.ceil(Buffer.byteLength(summary) / 4);
-  const figure = (label: string, cost: string, tokens: string) =>
-    [label, cost, tokens && "· " + tokens + " tokens"].filter(Boolean).join(" ");
-  return [
-    figure("Resume", inputCost(model, total), total > 0 ? Math.max(0, total - base).toLocaleString("en-US") : "—"),
-    figure("Fresh", inputCost(model, base + fresh), "~" + fresh.toLocaleString("en-US")),
-  ];
+  const figure = (cost: string, tokens: string) => [cost, tokens + " tokens"].filter(Boolean).join(" · ");
+  return {
+    resume: figure(inputCost(model, total), total > 0 ? Math.max(0, total - base).toLocaleString("en-US") : "—"),
+    fresh: figure(inputCost(model, base + fresh), "~" + fresh.toLocaleString("en-US")),
+  };
 }

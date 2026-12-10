@@ -4,23 +4,18 @@ import { Rect } from "./layout";
 import { Style, keycap } from "./palette";
 import { Writer, displayWidth, ellipsis, wrap } from "./text";
 
-const actions = [
-  { choice: "dismiss", key: "↵/Esc", label: "Dismiss" },
-  { choice: "continue", key: "R", label: "Resume chat" },
-  { choice: "fresh", key: "F", label: "Start fresh" },
-  { choice: "clear", key: "C", label: "Clear" },
-] as const;
-export type Choice = (typeof actions)[number]["choice"];
+export type Choice = "dismiss" | "continue" | "fresh" | "clear";
+type FooterItem = { choice: Choice | null; key: string; label: string };
 
 export class View {
   box: Rect;
-  buttons: { rect: Rect; action: (typeof actions)[number] }[];
+  buttons: { rect: Rect; action: FooterItem }[];
   lines: markdown.Seg[][];
   offset: number;
   maxScroll: number;
   constructor(
     body: { text: string; partial: boolean },
-    figures: string[],
+    figures: { resume: string; fresh: string },
     area: Rect,
     scroll: number,
     canResume: boolean,
@@ -28,21 +23,23 @@ export class View {
     const width = Math.min(Math.max(72, Math.round((area.w * 2) / 3)), Math.max(0, area.w - 2));
     const room = Math.max(1, width - 6);
     const muted = new Style({ fg: "muted", bg: "surface" }).sgr();
-    const header = displayWidth(figures.join("    ")) <= room ? [figures.join("    ")] : figures;
-    const lines = [
-      ...header.map(text => [{ text: ellipsis(text, room), style: muted }]),
-      [],
-      ...markdown
-        .lines(body, room)
-        .flatMap(line =>
-          "segs" in line
-            ? [line.segs]
-            : line.conversations.flatMap(text => wrap(text, room).map(text => [{ text, style: muted }])),
-        ),
-    ];
+    const lines = markdown
+      .lines(body, room)
+      .flatMap(line =>
+        "segs" in line
+          ? [line.segs]
+          : line.conversations.flatMap(text => wrap(text, room).map(text => [{ text, style: muted }])),
+      );
     let x = 0,
       row = 0;
-    const available = canResume ? actions : actions.filter(action => action.choice !== "continue");
+    const available: FooterItem[] = [
+      canResume
+        ? { choice: "continue", key: "R", label: "Resume " + figures.resume }
+        : { choice: null, key: "", label: "Current chat " + figures.resume },
+      { choice: "fresh", key: "F", label: "Start fresh " + figures.fresh },
+      { choice: "dismiss", key: "↵/Esc", label: "Dismiss" },
+      { choice: "clear", key: "C", label: "Clear" },
+    ];
     this.buttons = available.map(action => {
       const w = Math.min(room, displayWidth(action.key + action.label) + 4);
       if (x && x + w > room) {
@@ -93,13 +90,13 @@ export class View {
       line(3 + this.lines.length, "↑↓ Scroll", new Style({ fg: "muted", bg: "surface" }));
     for (const { rect, action } of this.buttons) {
       if (rect.y <= b.y || rect.y >= b.y + b.h - 1) continue;
-      const hover = !!pointer && rect.contains(pointer.x, pointer.y);
+      const hover = !!action.choice && !!pointer && rect.contains(pointer.x, pointer.y);
       const style = new Style({
         fg: hover || action.choice === "dismiss" ? "strong" : "text",
         bg: hover ? "selected" : "surface",
         bold: hover || action.choice === "dismiss",
       });
-      const cap = " " + action.key + " ";
+      const cap = action.key ? " " + action.key + " " : "";
       w.write(
         w.cup(rect.y + 1, rect.x + 1) +
           keycap +

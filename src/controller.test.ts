@@ -3568,8 +3568,8 @@ test("selecting an expired sidebar pane puts the summary over the selected chat 
     expect(popup).toContain("Investigate reconnects");
     expect(popup).not.toContain("## Investigate");
     expect(popup).not.toContain("**Inspect**");
-    expect(popup).toContain("Resume $0.64 · 58,800 tokens");
-    expect(popup).toContain("Fresh $0.17");
+    expect(popup).toContain("Current chat $0.64 · 58,800 tokens");
+    expect(popup).toContain("Start fresh $0.17");
     const view = s.handoffView();
     expect(view.box.w).toBeGreaterThan(72);
     expect(view.box.w).toBeLessThan(s.width);
@@ -3689,8 +3689,16 @@ test("expired Resume entries show their handoff before opening either conversati
       const frame = s.frame();
       expect(frame).toContain("Conversation handoff");
       expect(frame).toContain(note.text);
-      const button = s.handoffView().buttons.find((b: any) => b.action.choice === choice).rect;
-      const mouse = "\x1b[<0;" + (button.x + 1) + ";" + (button.y + 1);
+      const view = s.handoffView();
+      expect(
+        view.lines
+          .flat()
+          .map((segment: any) => segment.text)
+          .join(""),
+      ).toBe(note.text);
+      const button = view.buttons.find((b: any) => b.action.choice === choice).rect;
+      expect(button.y).toBeGreaterThan(view.box.y + 3);
+      const mouse = "\x1b[<0;" + (button.x + button.w) + ";" + (button.y + 1);
       await s.input(bytes(mouse + "M" + mouse + "m"));
       expect(s.handoff).toBeNull();
       if (choice === "dismiss") expect(sent).toHaveLength(0);

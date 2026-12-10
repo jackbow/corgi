@@ -589,7 +589,7 @@ export class Controller {
     chat: chatHandoff.Chat;
     note: chatHandoff.Note;
     body: { text: string; partial: boolean };
-    figures: string[];
+    figures: ReturnType<typeof handoffFigures>;
     workspace: number;
     scroll: number;
     pressed: handoffDialog.Choice | null;
