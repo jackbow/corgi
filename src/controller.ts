@@ -1,5 +1,6 @@
 import * as automationsPopup from "./automations_popup";
 import * as toolRibbon from "./tool_ribbon";
+import { handoffFigures } from "./usage/context_cost";
 import * as handoffDialog from "./handoff_dialog";
 import * as chatHandoff from "./chat_handoff";
 import * as workspaceArchive from "./workspace_archive";
@@ -587,6 +588,8 @@ export class Controller {
     socket: string;
     chat: chatHandoff.Chat;
     note: chatHandoff.Note;
+    body: { text: string; partial: boolean };
+    figures: string[];
     workspace: number;
     scroll: number;
     pressed: handoffDialog.Choice | null;
@@ -618,7 +621,16 @@ export class Controller {
       chatHandoff.cleared(socket, chat, note.at)
     )
       return false;
-    this.handoff = { socket, chat, note, workspace, scroll: 0, pressed: null, original };
+    const pane = this.runtime.panes.find(
+      p => p.account === chat.account && p.agent.session === chat.session && p.agent.provider === chat.provider,
+    );
+    const current = pane && this.runtime.conversations.find(c => c.id === pane.agent.conversation);
+    const model = (typeof note.model === "string" && note.model) || current?.model || "";
+    const tokens =
+      Number.isSafeInteger(note.tokens) && note.tokens! > 0 ? note.tokens! : Number(current?.context.used ?? 0);
+    const figures = handoffFigures(chat.provider, model, tokens, note.text);
+    const body = { text: note.text.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, " "), partial: false };
+    this.handoff = { socket, chat, note, body, figures, workspace, scroll: 0, pressed: null, original };
     this.dirty = true;
     return true;
   }
@@ -630,7 +642,13 @@ export class Controller {
         .placements(area)
         .find(p => p.id === this.focused()?.id)?.rect ?? area;
     const bounds = pane.w >= 38 && pane.h >= 9 ? pane : area;
-    return new handoffDialog.View(this.handoff.note.text, bounds, this.handoff.scroll, !!this.handoff.original);
+    return new handoffDialog.View(
+      this.handoff.body,
+      this.handoff.figures,
+      bounds,
+      this.handoff.scroll,
+      !!this.handoff.original,
+    );
   }
   private handoffInput(input: Input) {
     const card = this.handoff;

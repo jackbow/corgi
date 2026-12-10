@@ -1,3 +1,4 @@
+import * as markdown from "./prompt_markdown";
 import { drawBox } from "./dialog_box";
 import { Rect } from "./layout";
 import { Style, keycap } from "./palette";
@@ -14,13 +15,31 @@ export type Choice = (typeof actions)[number]["choice"];
 export class View {
   box: Rect;
   buttons: { rect: Rect; action: (typeof actions)[number] }[];
-  lines: string[];
+  lines: markdown.Seg[][];
   offset: number;
   maxScroll: number;
-  constructor(summary: string, area: Rect, scroll: number, canResume: boolean) {
-    const width = Math.min(72, Math.max(0, area.w - 2));
+  constructor(
+    body: { text: string; partial: boolean },
+    figures: string[],
+    area: Rect,
+    scroll: number,
+    canResume: boolean,
+  ) {
+    const width = Math.min(Math.max(72, Math.round((area.w * 2) / 3)), Math.max(0, area.w - 2));
     const room = Math.max(1, width - 6);
-    const lines = wrap(summary.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, " "), room);
+    const muted = new Style({ fg: "muted", bg: "surface" }).sgr();
+    const header = displayWidth(figures.join("    ")) <= room ? [figures.join("    ")] : figures;
+    const lines = [
+      ...header.map(text => [{ text: ellipsis(text, room), style: muted }]),
+      [],
+      ...markdown
+        .lines(body, room)
+        .flatMap(line =>
+          "segs" in line
+            ? [line.segs]
+            : line.conversations.flatMap(text => wrap(text, room).map(text => [{ text, style: muted }])),
+        ),
+    ];
     let x = 0,
       row = 0;
     const available = canResume ? actions : actions.filter(action => action.choice !== "continue");
@@ -59,9 +78,17 @@ export class View {
     drawBox(w, b);
     const line = (row: number, value: string, style: Style) =>
       w.write(w.cup(b.y + row + 1, b.x + 4) + style.sgr() + ellipsis(value, b.w - 6));
-    const panel = new Style({ fg: "text", bg: "surface" });
     line(1, "Conversation handoff", new Style({ fg: "strong", bg: "surface", bold: true }));
-    this.lines.forEach((value, i) => line(i + 3, value, panel));
+    this.lines.forEach((segments, i) => {
+      w.write(w.cup(b.y + i + 4, b.x + 4));
+      let room = b.w - 6;
+      for (const seg of segments) {
+        if (room <= 0) break;
+        const text = ellipsis(seg.text, room);
+        w.write(seg.style + text);
+        room -= displayWidth(text);
+      }
+    });
     if (this.maxScroll && this.lines.length)
       line(3 + this.lines.length, "↑↓ Scroll", new Style({ fg: "muted", bg: "surface" }));
     for (const { rect, action } of this.buttons) {

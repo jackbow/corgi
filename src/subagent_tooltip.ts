@@ -6,6 +6,7 @@ import { microTimestamp, milliTimestamp } from "./clock";
 import { Provider, byProvider, adapter } from "./providers";
 import { View as UsageView, Tokens } from "./usage/live";
 import { View as ContextView } from "./usage/context_window";
+import { baseline, inputCost } from "./usage/context_cost";
 import * as prices from "./usage/prices";
 import { Window, expired, resetCountdown } from "./usage/account";
 import * as spend from "./usage/spend";
@@ -1506,7 +1507,16 @@ export function draw(
   const subtitle =
     account === null ? model_line : [model_line, account.name].filter(part => part.length > 0).join(" · ");
   const metered = root_agent.state !== "done" && root.context.band() !== null;
-  const meter_space = metered ? " ".repeat(card.meterWidth(root.context)) : "";
+  const providerId = root_agent.provider;
+  const used = Number(root.context.used);
+  const cost = inputCost(root.model, used);
+  const contextDetail =
+    (providerId === "claude" || providerId === "codex") && used > 0
+      ? [compact(Math.max(0, used - baseline(providerId))) + " tok", cost && cost + " cold"].filter(Boolean).join(" · ")
+      : "";
+  const meter_space =
+    (contextDetail ? contextDetail + (metered ? "  " : "") : "") +
+    (metered ? " ".repeat(card.meterWidth(root.context)) : "");
   card.line(top + 1, subtitle, meter_space, "muted", "muted");
   // The email gives way before the name it follows.
   const email_room = sat(card.leftRoom(meter_space.length), displayWidth(subtitle));

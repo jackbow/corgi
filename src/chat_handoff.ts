@@ -16,7 +16,8 @@ const exec = promisify(execFile);
 const log = getLogger("chat_handoff");
 export type Provider = "claude" | "codex";
 export type Chat = { provider: Provider; session: string; account: string; cwd: string };
-export type Note = { at: number; expires: number; text: string; generated: boolean };
+type Usage = { tokens?: number; model?: string };
+export type Note = Usage & { at: number; expires: number; text: string; generated: boolean };
 const minute = 60_000;
 export const lifetime = (provider: Provider) => (provider === "claude" ? 60 : 30) * minute;
 export function due(now: number, at: number, expires: number, high: boolean) {
@@ -147,7 +148,7 @@ async function side(chat: Chat, expires: number) {
 export class Worker {
   private readonly tracked = new Map<
     string,
-    { chat: Chat; at: number; path: string; high: boolean; attempted: boolean }
+    { chat: Chat; usage: Usage; at: number; path: string; high: boolean; attempted: boolean }
   >();
   private last = 0;
   constructor(
@@ -176,6 +177,7 @@ export class Worker {
       this.tracked.set(key, {
         chat: { provider, account, session, cwd: actor.state.directory() || pane.cwd },
         at,
+        usage: { tokens: Number(actor.context.used), model: actor.model.id.text() },
         path: actor.state.transcriptPath(),
         high: actor.context.view(runtime.conversations.compaction_points).band() === "high",
         attempted: false,
@@ -192,13 +194,21 @@ export class Worker {
       item.attempted = true;
       if (saved(this.socket, chat)?.at === at) continue;
       const current = () => this.tracked.get(key) === item;
-      void this.capture(chat, at, expires, due(now, at, expires, high), path, current, !visible.has(key)).catch(() =>
-        log.info("Could not save conversation handoff", { provider: chat.provider }),
-      );
+      void this.capture(
+        chat,
+        item.usage,
+        at,
+        expires,
+        due(now, at, expires, high),
+        path,
+        current,
+        !visible.has(key),
+      ).catch(() => log.info("Could not save conversation handoff", { provider: chat.provider }));
     }
   }
   private async capture(
     chat: Chat,
+    usage: Usage,
     at: number,
     expires: number,
     warm: boolean,
@@ -214,13 +224,13 @@ export class Worker {
     const text = await fallback(path);
     if (!current()) return;
     const dst = file(this.socket, chat);
-    atomicWrite(dst, JSON.stringify({ at, expires, text, generated: false }));
+    atomicWrite(dst, JSON.stringify({ ...usage, at, expires, text, generated: false }));
     if (!warm || Date.now() >= expires) return;
     const summary = await this.summarize(chat, expires).catch(() => {
       log.info("Side conversation failed; keeping local excerpt", { provider: chat.provider });
       return "";
     });
     if (summary && current() && saved(this.socket, chat)?.at === at)
-      atomicWrite(dst, JSON.stringify({ at, expires, text: summary, generated: true }));
+      atomicWrite(dst, JSON.stringify({ ...usage, at, expires, text: summary, generated: true }));
   }
 }

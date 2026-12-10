@@ -37,9 +37,10 @@ test("the observer forks once per idle period and keeps its handoff across a res
     const now = Date.now(),
       at = now - lifetime("codex") + 55_000;
     const chat = { provider: "codex" as const, session: "example", account: "", cwd: dir };
-    const context = { at, view: () => ({ band: () => "calm" }) };
+    const context = { at, used: 80_000n, view: () => ({ band: () => "calm" }) };
     const actor = {
       parent: null,
+      model: { id: { text: () => "gpt-6.2-astra" } },
       context,
       last_message_at: at,
       provider: () => chat.provider,
@@ -62,6 +63,7 @@ test("the observer forks once per idle period and keeps its handoff across a res
     worker.observe(runtime, now + 2001);
     for (let i = 0; i < 100 && !saved(dir, chat)?.generated; i++) await Bun.sleep(5);
     expect(saved(dir, chat)?.text).toBe("Review the patch.");
+    expect(saved(dir, chat)).toMatchObject({ tokens: 80_000, model: "gpt-6.2-astra" });
     new Worker(dir, summarize).observe(runtime, now + 4000);
     expect(calls).toBe(1);
     context.at = now - lifetime("codex") - 10000;

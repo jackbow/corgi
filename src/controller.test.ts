@@ -3549,16 +3549,29 @@ test.each(["\x1b[H", "\x1b[F"])("explicit launcher selection survives discovery 
 
 test("selecting an expired sidebar pane puts the summary over the selected chat and skips excerpts", async () => {
   const { s } = recording(folders("/first", "/second"));
-  const note = { at: 1000, expires: 1801000, text: "Investigate reconnects", generated: true };
+  const note = {
+    at: 1000,
+    expires: 1801000,
+    text: "## Investigate reconnects\n\n- **Inspect** logs",
+    generated: true,
+    tokens: 80000,
+    model: "gpt-6.2-astra",
+  };
   const saved = spyOn(chatHandoff, "saved").mockReturnValue(note);
   try {
-    s.width = 110;
+    s.width = 260;
     s.height = 30;
     Object.assign(s.pane(2).agent, { provider: "codex", session: "second", state: "idle", last_message_at: note.at });
     s.selectAgent(viewerRef.pane(s.machine.id, 2));
     expect(s.focused().id).toBe(2);
-    expect(s.frame()).toContain(note.text);
+    const popup = s.frame();
+    expect(popup).toContain("Investigate reconnects");
+    expect(popup).not.toContain("## Investigate");
+    expect(popup).not.toContain("**Inspect**");
+    expect(popup).toContain("Resume $0.64 · 58,800 tokens");
+    expect(popup).toContain("Fresh $0.17");
     const view = s.handoffView();
+    expect(view.box.w).toBeGreaterThan(72);
     expect(view.box.w).toBeLessThan(s.width);
     expect(view.box.h).toBeLessThan(s.height);
     await s.input(bytes("\x1b[27u"));

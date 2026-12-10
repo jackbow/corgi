@@ -1246,6 +1246,8 @@ test("the subtitle pairs provider and model with the context meter, and activity
   let subtitle = lineWith(lines, "Codex · GPT-6 Astra")!;
   expect(lines[subtitle]).toContain("context ━━━━━");
   expect(lines[subtitle]).toContain("33%");
+  expect(lines[subtitle]).toContain("$0.85 cold");
+  expect(lines[subtitle]).toContain("64.2k tok");
   expect(lines[subtitle + 1]).toContain(activity_text);
   expect(lines[subtitle + 2]).toContain("Tokens");
 
