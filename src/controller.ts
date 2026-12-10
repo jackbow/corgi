@@ -593,6 +593,7 @@ export class Controller {
     workspace: number;
     scroll: number;
     pressed: handoffDialog.Choice | null;
+    visitIndex?: number;
     original?: () => void;
   } | null = null;
   private reading_dormant: number | null = null;
@@ -3026,8 +3027,23 @@ export class Controller {
     if (!entry?.machine) return;
     const machine = this.machines_by_id.get(entry.machine.id);
     if (!machine || (machine !== this.machine && !machine.presence().online)) return;
-    this.chat_visits.go(index);
+    this.handoff = null;
     this.closeMenu();
+    const pane = machine.runtime.panes.find(
+      p => p.agent.provider === entry.provider && p.agent.session === entry.session,
+    );
+    if (pane) {
+      this.chat_visits.go(index);
+      return this.selectAgent(viewerRef.pane(machine.id, pane.id));
+    }
+    if (machine === this.machine) {
+      const workspace = workspaceFor(this.runtime.workspaces.items, entry.cwd, this.current().id)!;
+      if (this.previewHandoff(entry, entry.updated_at * 1000, workspace, () => void this.goToVisit(index))) {
+        this.handoff!.visitIndex = index;
+        return;
+      }
+    }
+    this.chat_visits.go(index);
     await this.showConversation(this.visitEntry(entry));
   }
   private navigateAgent(next: boolean | null): void {
@@ -5114,7 +5130,9 @@ export class Controller {
       case "chat-back":
       case "chat-forward":
         this.rememberViewedChat();
-        await this.goToVisit(this.chat_visits.cursor + (act.name === "chat-back" ? -1 : 1));
+        await this.goToVisit(
+          (this.handoff?.visitIndex ?? this.chat_visits.cursor) + (act.name === "chat-back" ? -1 : 1),
+        );
         break;
       case "find-conversation": {
         this.rememberViewedChat();
@@ -9343,9 +9361,16 @@ export class Controller {
     if (data.length) cl.active = true;
     for (let i = 0; i < data.length; i++) {
       if (!active()) return;
-      if (this.handoff && this.handoffInput(data[i])) continue;
       let input = data[i],
         steps = 1;
+      if (this.handoff) {
+        const action = input.kind === "key" && bindings.chord(this.prefs.bindings(), false, input.key);
+        if (action && (action.name === "chat-back" || action.name === "chat-forward")) {
+          await this.invoke(action);
+          continue;
+        }
+        if (this.handoffInput(input)) continue;
+      }
       if (input.kind === "mouse" && !input.mouse.release && i + 1 < data.length && this.canCoalesceMouse()) {
         const { button, x, y } = input.mouse;
         if (button === 35 && !this.clicks.pending(milliTimestamp())) {

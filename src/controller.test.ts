@@ -359,6 +359,53 @@ test("Cmd+arrows and Cmd+K Viewed share browser order across workspaces", async 
   }
 });
 
+test("Cmd+arrows focus the visited chat behind its handoff and preserve forward history", async () => {
+  const { s } = recording(folders("/a", "/b", "/c"));
+  const note = { at: 1000, expires: 1801000, text: "Old chat", generated: true };
+  const saved = spyOn(chatHandoff, "saved").mockImplementation((_socket, chat) => (chat.session === "2" ? note : null));
+  try {
+    for (const id of [1, 2, 3]) {
+      Object.assign(s.pane(id).agent, {
+        provider: "codex",
+        session: String(id),
+        state: "idle",
+        last_message_at: note.at,
+      });
+      s.focusPane(id);
+      s.frame();
+    }
+    const back = bytes("\x1b[57350;9u"),
+      forward = bytes("\x1b[57351;9u");
+    await s.input(back);
+    expect(s.focused().id).toBe(2);
+    expect(s.handoff?.chat.session).toBe("2");
+    await s.input(back);
+    expect(s.focused().id).toBe(1);
+    await s.input(forward);
+    expect(s.handoff?.chat.session).toBe("2");
+    await s.input(bytes("\x1b[27u"));
+    s.frame();
+    await s.input(forward);
+    expect(s.focused().id).toBe(3);
+    s.pane(2).agent.session = "another";
+    await s.input(back);
+    expect(s.focused().id).toBe(3);
+    expect(s.handoff?.chat.session).toBe("2");
+    await s.input(back);
+    expect(s.focused().id).toBe(1);
+    await s.input(forward);
+    await s.input(bytes("\x1b[27u"));
+    expect(s.focused().id).toBe(1);
+    await s.input(forward);
+    expect(s.handoff?.chat.session).toBe("2");
+    await s.input(forward);
+    expect(s.focused().id).toBe(3);
+  } finally {
+    saved.mockRestore();
+    viewer.close(s);
+  }
+});
+
 test("PR search finds conversations across workspaces from typed numbers and pasted links", async () => {
   const s = controller(),
     snapshot = folders("/a", "/b"),
