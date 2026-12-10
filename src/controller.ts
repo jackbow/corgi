@@ -584,6 +584,7 @@ export class Controller {
   /** Why a paste brought no image, over the pane it was meant for. */
   paste_card: PasteCard | null = null;
   private handoff: {
+    socket: string;
     chat: chatHandoff.Chat;
     note: chatHandoff.Note;
     workspace: number;
@@ -607,15 +608,17 @@ export class Controller {
     )
       return false;
     const chat: chatHandoff.Chat = { ...entry, provider: entry.provider };
-    const note = chatHandoff.saved(this.connection.daemon?.socket ?? socketPath(), chat);
+    const socket = this.connection.daemon?.socket ?? socketPath();
+    const note = chatHandoff.saved(socket, chat);
     if (
       note?.generated !== true ||
       !note.text.trim() ||
       note.at + 1000 < at ||
-      Date.now() < Math.max(at, note.at) + chatHandoff.lifetime(chat.provider)
+      Date.now() < Math.max(at, note.at) + chatHandoff.lifetime(chat.provider) ||
+      chatHandoff.cleared(socket, chat, note.at)
     )
       return false;
-    this.handoff = { chat, note, workspace, scroll: 0, pressed: null, original };
+    this.handoff = { socket, chat, note, workspace, scroll: 0, pressed: null, original };
     this.dirty = true;
     return true;
   }
@@ -627,7 +630,7 @@ export class Controller {
         .placements(area)
         .find(p => p.id === this.focused()?.id)?.rect ?? area;
     const bounds = pane.w >= 38 && pane.h >= 9 ? pane : area;
-    return new handoffDialog.View(this.handoff.note.text, bounds, this.handoff.scroll);
+    return new handoffDialog.View(this.handoff.note.text, bounds, this.handoff.scroll, !!this.handoff.original);
   }
   private handoffInput(input: Input) {
     const card = this.handoff;
@@ -673,12 +676,33 @@ export class Controller {
     } else if (input.kind === "key" || input.kind === "text" || input.kind === "sequence") {
       const raw = Buffer.from(input.bytes).toString();
       const key = input.kind === "key" ? String.fromCodePoint(input.key.codepoint) : raw;
-      choice = key === "\r" ? "continue" : key.toLowerCase() === "f" ? "fresh" : key === "\x1b" ? "back" : null;
+      switch (key.toLowerCase()) {
+        case "\r":
+        case "\x1b":
+          choice = "dismiss";
+          break;
+        case "c":
+          choice = "clear";
+          break;
+        case "r":
+          if (card.original) choice = "continue";
+          break;
+        case "f":
+          choice = "fresh";
+          break;
+      }
       const arrow = keys.parse(raw);
       delta = key === "j" || arrow === "down" ? 1 : key === "k" || arrow === "up" ? -1 : 0;
     }
     card.scroll = Math.max(0, Math.min(view.maxScroll, view.offset + delta));
-    if (choice === "back") this.handoff = null;
+    if (choice === "clear") {
+      try {
+        chatHandoff.clear(card.socket, card.chat, card.note.at);
+        this.handoff = null;
+      } catch {
+        this.notice(i18n.t`Could not save. Check folder or capacity.`);
+      }
+    } else if (choice === "dismiss") this.handoff = null;
     else if (choice === "continue") {
       this.handoff = null;
       this.openingOriginal = true;
@@ -1847,12 +1871,14 @@ export class Controller {
           },
           pane.agent.last_message_at,
           this.current().id,
-          () => {
-            if (this.focused()?.id !== id) return;
-            this.reading_dormant = null;
-            this.wake_pending = wake;
-            this.unarchive_pending = unarchive;
-          },
+          wake !== null || unarchive !== null
+            ? () => {
+                if (this.focused()?.id !== id) return;
+                this.reading_dormant = null;
+                this.wake_pending = wake;
+                this.unarchive_pending = unarchive;
+              }
+            : undefined,
         )
       ) {
         this.reading_dormant = pane.dormant ? id : null;

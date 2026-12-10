@@ -4,9 +4,10 @@ import { Style, keycap } from "./palette";
 import { Writer, displayWidth, ellipsis, wrap } from "./text";
 
 const actions = [
-  { choice: "continue", key: "↵", label: "Continue chat" },
+  { choice: "dismiss", key: "↵/Esc", label: "Dismiss" },
+  { choice: "continue", key: "R", label: "Resume chat" },
   { choice: "fresh", key: "F", label: "Start fresh" },
-  { choice: "back", key: "esc", label: "Back" },
+  { choice: "clear", key: "C", label: "Clear" },
 ] as const;
 export type Choice = (typeof actions)[number]["choice"];
 
@@ -16,13 +17,14 @@ export class View {
   lines: string[];
   offset: number;
   maxScroll: number;
-  constructor(summary: string, area: Rect, scroll: number) {
+  constructor(summary: string, area: Rect, scroll: number, canResume: boolean) {
     const width = Math.min(72, Math.max(0, area.w - 2));
     const room = Math.max(1, width - 6);
     const lines = wrap(summary.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, " "), room);
     let x = 0,
       row = 0;
-    this.buttons = actions.map(action => {
+    const available = canResume ? actions : actions.filter(action => action.choice !== "continue");
+    this.buttons = available.map(action => {
       const w = Math.min(room, displayWidth(action.key + action.label) + 4);
       if (x && x + w > room) {
         row++;
@@ -66,9 +68,9 @@ export class View {
       if (rect.y <= b.y || rect.y >= b.y + b.h - 1) continue;
       const hover = !!pointer && rect.contains(pointer.x, pointer.y);
       const style = new Style({
-        fg: hover || action.choice === "continue" ? "strong" : "text",
+        fg: hover || action.choice === "dismiss" ? "strong" : "text",
         bg: hover ? "selected" : "surface",
-        bold: hover || action.choice === "continue",
+        bold: hover || action.choice === "dismiss",
       });
       const cap = " " + action.key + " ";
       w.write(

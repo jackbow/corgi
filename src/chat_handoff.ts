@@ -1,6 +1,6 @@
 //! A short, private continuation note for a conversation whose prompt cache is about to expire.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -42,6 +42,15 @@ export function saved(socket: string, chat: Chat): Note | null {
   } catch {
     return null;
   }
+}
+function clearMarker(socket: string, chat: Chat, at: number) {
+  return file(socket, chat) + "." + at + ".cleared";
+}
+export function clear(socket: string, chat: Chat, at: number) {
+  atomicWrite(clearMarker(socket, chat, at), "");
+}
+export function cleared(socket: string, chat: Chat, at: number) {
+  return existsSync(clearMarker(socket, chat, at));
 }
 function clean(value: string) {
   return value

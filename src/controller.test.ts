@@ -3573,6 +3573,38 @@ test("selecting an expired sidebar pane puts the summary over the selected chat 
   }
 });
 
+test.each(["c", "C", "click"])(
+  "clearing a sidebar handoff via %s survives reopening until a newer summary",
+  async key => {
+    using folder = accountsFolder("corgi-clear-handoff-", base => ({ XDG_STATE_HOME: base }));
+    const { s } = recording(folders("/first", "/second"));
+    const note = { at: 1000, expires: 1801000, text: "Review the parser", generated: true };
+    const saved = spyOn(chatHandoff, "saved").mockReturnValue(note);
+    try {
+      Object.assign(s.pane(2).agent, { provider: "codex", session: "second", state: "idle", last_message_at: note.at });
+      s.focusPane(2);
+      expect(s.frame()).toContain("Dismiss");
+      expect(s.frame()).not.toContain("Resume chat");
+      if (key === "click") {
+        const { rect } = s.handoffView().buttons.find((b: any) => b.action.choice === "clear");
+        const mouse = "\x1b[<0;" + (rect.x + 1) + ";" + (rect.y + 1);
+        await s.input(bytes(mouse + "M" + mouse + "m"));
+      } else await s.input(bytes(key));
+      expect(s.handoff).toBeNull();
+      s.focusPane(1);
+      s.focusPane(2);
+      expect(s.handoff).toBeNull();
+      saved.mockReturnValue({ ...note, at: note.at + 1 });
+      s.focusPane(1);
+      s.focusPane(2);
+      expect(s.handoff?.note.at).toBe(note.at + 1);
+    } finally {
+      saved.mockRestore();
+      viewer.close(s);
+    }
+  },
+);
+
 test("a handoff leaves sidebar chats one click away and a sleeping preview waits for Continue", async () => {
   const { s, sent, typed, rect, press } = renaming();
   const note = { at: 1000, expires: 1801000, text: "Review the parser", generated: true };
@@ -3605,7 +3637,15 @@ test("a handoff leaves sidebar chats one click away and a sleeping preview waits
     expect(s.frame()).not.toContain("Resume with corgi pane wake 2");
     await select(1);
     await select(2);
-    await s.input(bytes("\r"));
+    for (const key of ["\r", "\x1b[27u"]) {
+      await s.input(bytes(key));
+      expect(s.handoff).toBeNull();
+      await s.wakeFocused();
+      expect(sent).toEqual([]);
+      await select(1);
+      await select(2);
+    }
+    await s.input(bytes("r"));
     await s.wakeFocused();
     await s.settle();
     expect(sent).toContainEqual({ "pane.wake": { target: 2 } });
@@ -3631,7 +3671,7 @@ test("expired Resume entries show their handoff before opening either conversati
   const note = { at: 1000, expires: 1801000, text: "Review the parser tests", generated: true };
   const saved = spyOn(chatHandoff, "saved").mockReturnValue(note);
   try {
-    for (const choice of ["back", "continue", "fresh"] as const) {
+    for (const choice of ["dismiss", "continue", "fresh"] as const) {
       s.resumeEntry(entry, 1);
       const frame = s.frame();
       expect(frame).toContain("Conversation handoff");
@@ -3640,11 +3680,11 @@ test("expired Resume entries show their handoff before opening either conversati
       const mouse = "\x1b[<0;" + (button.x + 1) + ";" + (button.y + 1);
       await s.input(bytes(mouse + "M" + mouse + "m"));
       expect(s.handoff).toBeNull();
-      if (choice === "back") expect(sent).toHaveLength(0);
+      if (choice === "dismiss") expect(sent).toHaveLength(0);
       if (choice === "continue") expect(sent.at(-1)["agent.resume"].session).toBe(entry.session);
       if (choice === "fresh") expect(sent.at(-1)["agent.create"].initial_prompt).toContain(note.text);
     }
-    for (const key of ["\x1b[27u", "\r", "f"]) {
+    for (const key of ["\x1b[27u", "\r", "r", "f"]) {
       s.resumeEntry(entry, 1);
       await s.input(bytes(key));
       expect(s.handoff).toBeNull();
