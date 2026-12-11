@@ -40,6 +40,8 @@ is attention, not readiness. The launch task remains inspectable if startup
 fails. Agent tasks complete from Corgi's existing lifecycle receipts, with their
 evidence source included; process exit is interruption, not successful work.
 
+`corgi message --fork TARGET "question" --wait` opens a separate conversation and prints its `pane:ID`. Send follow-ups with `corgi message pane:ID "follow-up"`. The question waits until the fork has its own provider session. A `PROVIDER:SESSION` from `corgi grep` can identify a saved conversation. If the source is closed and appears in provider history, Corgi opens its pane asleep and starts only the fork.
+
 Tracked messaging defaults to rejecting busy targets. `--busy queue` stores a
 FIFO in the daemon, independent of the caller connection. `--busy steer`
 requires provider support for the current turn and reports `joined: true`;

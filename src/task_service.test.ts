@@ -527,3 +527,40 @@ test("hidden commands retain output, exit status and CLI targeting without enter
     r.destroy();
   }
 });
+
+test("fork messages wait for a distinct child session, follow-ups reuse it, and a fork can branch again", async () => {
+  const { r, pane } = fixture(),
+    source = pane("source"),
+    child = pane("source"),
+    grandchild = pane("grandchild");
+  const fork = spyOn(r, "forkAgent").mockResolvedValueOnce(child.id).mockResolvedValueOnce(grandchild.id);
+  const channel = spyOn(adapter("claude").message!, "channel").mockResolvedValue(null);
+  try {
+    const task = await service.forkMessage(r, ctx, message(source.id, "question", "reject", source.id), () => {});
+    service.tick(r);
+    expect(task.delivered).toBe(false);
+    expect(() => service.message(r, message(child.id, "too early", "queue"))).toThrow("AgentBusy");
+    await expect(service.forkMessage(r, ctx, message(child.id, "too early"), () => {})).rejects.toThrow("AgentBusy");
+    const actor = r.conversations.get("claude", "child");
+    actor.state.state = "idle";
+    child.attachment.select(actor);
+    service.tick(r);
+    await until(() => task.delivery !== null);
+    expect(task.identity?.session).toBe("child");
+    actor.state.beginTurn("answer");
+    service.tick(r);
+    actor.state.endTurn("answer", "completed", "protocol", Date.now() * 1000);
+    service.tick(r);
+    expect(task.state).toBe("completed");
+    expect(r.tasks.notes.every(n => n.delivery === "suppressed")).toBe(true);
+    const follow = service.message(r, message(child.id, "follow up", "queue"));
+    expect(follow.identity?.session).toBe("child");
+    expect(fork).toHaveBeenCalledTimes(1);
+    const nested = await service.forkMessage(r, ctx, message(child.id, "branch again"), () => {});
+    expect(nested.pane).toBe(grandchild.id);
+    expect(nested.fork_source?.session).toBe("child");
+  } finally {
+    channel.mockRestore();
+    r.destroy();
+  }
+});

@@ -10,6 +10,8 @@ Terminal multiplexer for humans (and agents). Powered by
 
 ## How this fork differs from upstream
 
+`corgi message --fork pane:ID "question" --wait` asks in a separate conversation and reports its pane for follow-ups.
+
 This fork extends [tals/corgi:main](https://github.com/tals/corgi/tree/main)
 with the workflows below. See [corgi-changes.md](corgi-changes.md) for the detailed
 feature list and behavior changes.

@@ -1,4 +1,4 @@
-import { Args, conversationTarget, messaged } from "./cli";
+import { Args, conversationTarget, messaged, openConversation } from "./cli";
 import * as cli_session from "./cli_session";
 import * as agentOrder from "./agent_order";
 import * as rpc from "./rpc";
@@ -12,7 +12,7 @@ type Common = { json: boolean; timeout: number; workspace: number; caller: numbe
 type Invocation = Common &
   (
     | { op: "start"; request: RequestInput<"task.start">; bg: boolean }
-    | { op: "message"; request: RequestInput<"task.message">; wait: boolean }
+    | { op: "message"; request: RequestInput<"task.message">; fork: boolean; wait: boolean }
     | { op: "wait"; target: string; children: "any" | "all" | null; output: string | null }
     | { op: "get" | "cancel"; target: string }
     | { op: "list" }
@@ -23,6 +23,7 @@ export function handles(words: string[]): boolean {
   if (words[0] !== "message") return false;
   const args = new Args(words.slice(1));
   return (
+    args.options.has("fork") ||
     args.options.has("busy") ||
     args.options.has("wait") ||
     args.options.has("workspace") ||
@@ -80,6 +81,7 @@ export async function parse(words: string[], caller = 0, input = () => Bun.stdin
         ...common,
         op: "message",
         request: { target, text, busy: busy as tasks.Busy, caller, workspace: common.workspace },
+        fork: args.flag("fork"),
         wait: args.flag("wait"),
       };
       break;
@@ -267,7 +269,8 @@ async function wait(daemon: Daemon, inv: Invocation): Promise<void> {
       inv.op === "start"
         ? (conn: rpc.Connection) => conn.call("task.start", { ...inv.request, wait: token })
         : inv.op === "message"
-          ? (conn: rpc.Connection) => conn.call("task.message", { ...inv.request, wait: token })
+          ? (conn: rpc.Connection) =>
+              conn.call(inv.fork ? "task.fork" : "task.message", { ...inv.request, wait: token })
           : null;
   const stop = (reason: typeof stopped) => {
     if (stopped) return;
@@ -371,7 +374,18 @@ export async function run(daemon: Daemon, words: string[]): Promise<void> {
     inv.op === "message" || inv.op === "get" || inv.op === "cancel" || (inv.op === "wait" && !inv.children);
   if (targeted) {
     const target = inv.op === "message" ? inv.request.target! : "target" in inv ? inv.target : "";
-    if (target !== "parent" && !/^task:[1-9][0-9]*$/.test(target)) {
+    const address = inv.op === "message" && inv.fork ? conversationTarget(target)?.conversation : null;
+    if (inv.op === "message" && address) {
+      const source = await openConversation(
+        daemon,
+        { ...address, workspace: inv.workspace || null, viewer: null },
+        null,
+        true,
+      );
+      if (!source.workspace || (inv.workspace && source.workspace !== inv.workspace)) throw Error("NoSession");
+      inv.workspace = inv.request.workspace = source.workspace;
+      inv.request.target = `${address.provider}:${address.session}`;
+    } else if (target !== "parent" && !/^task:[1-9][0-9]*$/.test(target)) {
       const catalog = await cli_session.load(daemon);
       let session: cli_session.Session | null = null;
       try {
@@ -392,7 +406,7 @@ export async function run(daemon: Daemon, words: string[]): Promise<void> {
       if (session) {
         inv.workspace = session.workspace;
         if (session.pane === null) {
-          if (inv.op !== "message" || new Args(words.slice(1)).options.has("busy") || inv.wait)
+          if (inv.op !== "message" || inv.fork || new Args(words.slice(1)).options.has("busy") || inv.wait)
             throw Error("PaneRequired");
           const destination = agentOrder.parse(session.target)!;
           const reply = await daemon.call("session.command", {
@@ -427,7 +441,7 @@ export async function run(daemon: Daemon, words: string[]): Promise<void> {
     const reply =
         inv.op === "start"
           ? await daemon.call("task.start", inv.request)
-          : await daemon.call("task.message", inv.request),
+          : await daemon.call(inv.fork ? "task.fork" : "task.message", inv.request),
       task = tasks.decodeTask(reply.task);
     process.stdout.write(inv.json ? json.stringify({ ok: true, task }) + "\n" : label(task) + "\n");
     return;

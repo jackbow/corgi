@@ -1,10 +1,10 @@
 import { join } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Runtime, EXE } from "./runtime";
 import { registerCase, run, shellJoin } from "./support";
 import { ORDINARY_PROVIDER, write_executable } from "./provider_sim";
 
-class Orchestration extends Runtime {
+class OrchestrationBase extends Runtime {
   async configure() {
     mkdirSync(this.env.CLAUDE_CONFIG_DIR!, { recursive: true });
   }
@@ -14,6 +14,95 @@ class Orchestration extends Runtime {
   async task(id: number) {
     return (await this.rpc({ op: "task.get", target: `task:${id}` })).task;
   }
+}
+class ForkMessage extends OrchestrationBase {
+  readonly sourceId = "11111111-1111-4111-8111-111111111111";
+  async configure() {
+    await super.configure();
+    const history = join(this.env.CLAUDE_CONFIG_DIR!, "projects", "-example");
+    mkdirSync(history, { recursive: true });
+    writeFileSync(
+      join(history, this.sourceId + ".jsonl"),
+      JSON.stringify({ type: "user", cwd: this.temp.name, message: { content: "original context" } }) + "\n",
+    );
+    this.env.CORGI_CLAUDE_BIN = write_executable(
+      join(this.temp.name, "claude"),
+      ORDINARY_PROVIDER.replace(
+        "const transcript=",
+        `const idx=process.argv.indexOf('--session-id'); const sessionId=idx>=0 ? process.argv[idx+1] : '${this.sourceId}'; const transcript=`,
+      )
+        .replaceAll("'ordinary-'+provider", "sessionId")
+        .replace(
+          "const command=line.trim();",
+          `const command=line.trim(); appendFileSync(join(process.env.HOME,sessionId+'.input'),command+'\\n'); if(command==='question') { event('UserPromptSubmit'); console.log('Working (esc to interrupt)'); await new Promise(resolve=>setTimeout(resolve,250)); console.log('side answer'); event('Stop'); continue; }`,
+        ),
+    );
+  }
+  async test_fork_saved_session_by_id_leaves_source_asleep_and_wait_returns_the_answer() {
+    const file = join(this.env.CLAUDE_CONFIG_DIR!, "projects", "-example", this.sourceId + ".jsonl"),
+      before = readFileSync(file, "utf8");
+    const reply = await this.cli([
+      "message",
+      "--fork",
+      `claude:${this.sourceId}`,
+      "question",
+      "--workspace",
+      "1",
+      "--wait",
+      "--timeout",
+      "10",
+      "--json",
+    ]);
+    this.assertEqual(reply.code, 0, reply.stderr + reply.stdout);
+    const [task] = JSON.parse(reply.stdout).tasks;
+    this.assertIn("side answer", task.output);
+    this.assertTrue(task.identity.session !== this.sourceId);
+    const source = (await this.panes()).find((p: any) => p.agent.session === this.sourceId);
+    this.assertTrue(source.dormant && source.id !== task.pane);
+    this.assertEqual(readFileSync(file, "utf8"), before);
+  }
+  async test_fork_message_targets_child_and_ordinary_follow_up_reuses_it() {
+    const sourceId = this.sourceId,
+      executable = this.env.CORGI_CLAUDE_BIN!;
+    const source = (
+      await this.rpc({
+        op: "session.command",
+        command: { "pane.create": { workspace: 1, command: shellJoin([executable]) } },
+      })
+    ).result.pane;
+    await this.until(async () =>
+      (await this.panes()).some(
+        (p: any) => p.id === source && p.agent.session === sourceId && p.agent.state === "idle",
+      ),
+    );
+    const reply = await this.cli(["message", "--fork", `claude:${sourceId}`, "work", "--json"]);
+    this.assertEqual(reply.code, 0, reply.stderr);
+    const { task } = JSON.parse(reply.stdout);
+    this.assertTrue(task.pane !== source && task.pane > 0);
+    await this.until(
+      async () =>
+        (await this.task(task.id)).delivered &&
+        (await this.panes()).some((p: any) => p.id === task.pane && p.agent.state === "working"),
+      10,
+    );
+    const sessionId = (await this.task(task.id)).identity.session;
+    this.assertTrue(sessionId !== sourceId);
+    await this.rpc({
+      op: "session.command",
+      command: { "pane.send": { target: task.pane, text: "stop", enter: true } },
+    });
+    await this.until(async () => (await this.task(task.id)).state === "completed");
+    const follow = await this.cli(["message", `pane:${task.pane}`, "follow-up", "--json"]);
+    this.assertEqual(follow.code, 0, follow.stderr);
+    await this.until(async () =>
+      readFileSync(join(this.env.HOME!, sessionId + ".input"), "utf8").includes("follow-up"),
+    );
+    this.assertEqual(readFileSync(join(this.env.HOME!, sessionId + ".input"), "utf8").trim(), "work\nstop\nfollow-up");
+    this.assertEqual(await Bun.file(join(this.env.HOME!, sourceId + ".input")).exists(), false);
+  }
+}
+registerCase("ForkMessage", ForkMessage, { inherited: false });
+class Orchestration extends OrchestrationBase {
   async test_task_listing_works_outside_a_pane_with_optional_workspace_filter() {
     const empty = await this.cli(["task", "list"]);
     this.assertEqual(empty.code, 0, empty.stderr);

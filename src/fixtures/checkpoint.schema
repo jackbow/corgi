@@ -532,6 +532,9 @@ $.tasks?.tasks[].id: u64
 $.tasks?.tasks[].kind: enum command agent
 $.tasks?.tasks[].launched: optional
 $.tasks?.tasks[].launched?: bool
+$.tasks?.tasks[].fork_source: optional
+$.tasks?.tasks[].fork_source?.provider: provider
+$.tasks?.tasks[].fork_source?.session: string
 $.tasks?.tasks[].workspace: u32
 $.tasks?.tasks[].pane: u32
 $.tasks?.tasks[].name: string

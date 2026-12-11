@@ -1,5 +1,7 @@
 # Corgi changes
 
+- `corgi message --fork TARGET "question"` forks an agent pane, waits for a distinct provider session before delivering the first question, and reports the child pane for ordinary follow-ups. Add `--wait` to collect the response.
+
 Application changes added during development.
 
 ## Compact viewer

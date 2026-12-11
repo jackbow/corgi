@@ -20,6 +20,10 @@ corgi wait --children all
 corgi task get task:123
 ```
 
+Ask a side question with `corgi message --fork pane:31 "Why did we choose this?" --wait`.
+The result identifies the new pane. Send follow-ups to that pane with ordinary `corgi message`.
+Use `--fork` again only to branch another conversation. A `PROVIDER:SESSION` from `corgi grep` also works. For a closed conversation in provider history, Corgi opens its source pane asleep.
+
 Named subgroups organize agents within a workspace. Create a group and add
 yourself, then helper runs inherit it automatically:
 

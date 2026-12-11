@@ -200,3 +200,25 @@ test("local metadata survives migration to and from the upstream state format", 
   expect(state_formats.history.down(upgraded, parent)).toEqual(metadata);
   expect(state_formats.history.up({ runtime: {} }, parent)).toEqual({ runtime: {} });
 });
+
+test("downgrading interrupts an unbound fork before an older daemon can deliver its question", () => {
+  const tasks = [
+    { state: "starting", identity: null, prompt: "question", fork_source: { provider: "pi", session: "source" } },
+    {
+      state: "running",
+      identity: { session: "child" },
+      prompt: "",
+      fork_source: { provider: "pi", session: "source" },
+    },
+  ];
+  expect(state_formats.history.down({ runtime: { tasks: { tasks } } }, "7a581dc83991")).toEqual({
+    runtime: {
+      tasks: {
+        tasks: [
+          { state: "interrupted", identity: null, prompt: "", reason: "fork_unconfirmed" },
+          { state: "running", identity: { session: "child" }, prompt: "" },
+        ],
+      },
+    },
+  });
+});

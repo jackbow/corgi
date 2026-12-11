@@ -22,6 +22,7 @@ export type Task = {
   id: bigint;
   kind: "command" | "agent";
   launched?: boolean;
+  fork_source?: { provider: Provider; session: string };
   workspace: number;
   pane: number;
   name: string;
@@ -170,6 +171,9 @@ export class Registry {
   readonly waiting = new Map<string, bigint>();
   helpers: Helper[] = [];
   notes: Note[] = [];
+  awaitingFork(pane: number): boolean {
+    return this.tasks.some(task => task.pane === pane && task.fork_source && !task.identity && !settled(task.state));
+  }
   add(
     q: Pick<Task, "kind" | "workspace"> &
       Partial<Pick<Task, "pane" | "name" | "parent" | "notify" | "prompt" | "busy" | "identity" | "launched">>,

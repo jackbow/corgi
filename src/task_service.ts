@@ -1,6 +1,6 @@
 //! Daemon orchestration over ordinary panes and the existing agent observers.
 import { Runtime, Launch, type Pane, type Create } from "./runtime";
-import { adapter } from "./providers";
+import { adapter, Provider } from "./providers";
 import * as launcher from "./launcher_config";
 import * as agentMessage from "./agent_message";
 import * as agentGroups from "./agent_groups";
@@ -9,6 +9,7 @@ import * as integration from "./integration";
 import * as os from "./os";
 import * as errors from "./errors";
 import * as tasks from "./task_registry";
+import * as session from "./session";
 import type { Terminal } from "./pane/terminal";
 import type { Server } from "./server";
 import type { Requests } from "./protocol";
@@ -238,12 +239,55 @@ function canPrompt(r: Runtime, pane: Pane): boolean {
         adapter(provider).message?.ready?.(pane.terminal) !== false))
   );
 }
+export async function forkMessage(r: Runtime, ctx: Context, q: Requests["task.fork"], retain: (id: bigint) => void) {
+  if (!q.text.trim()) throw Error("InvalidMessage");
+  const separator = q.target.indexOf(":"),
+    provider = separator > 0 && Provider.parse(q.target.slice(0, separator));
+  let source: Pane;
+  if (provider) {
+    const workspace = context(r, q.caller, q.workspace).workspace,
+      sessionId = q.target.slice(separator + 1);
+    const matches = r.panes.filter(
+      p =>
+        r.workspaces.owner(p.id)?.id === workspace &&
+        p.agent().provider === provider &&
+        p.agent().sessionId() === sessionId,
+    );
+    if (matches.length !== 1) throw Error(matches.length ? "AmbiguousTarget" : "NoConversation");
+    source = matches[0];
+  } else source = target(r, q.target, q.workspace, q.caller);
+  if (r.tasks.awaitingFork(source.id)) throw Error("AgentBusy");
+  const from = identity(source);
+  if (!from?.session) throw Error("NoConversation");
+  const task = r.tasks.add({
+    kind: "agent",
+    launched: true,
+    workspace: r.workspaces.owner(source.id)!.id,
+    parent: identity(r.pane(q.caller)),
+    notify: false,
+    prompt: q.text,
+    busy: q.busy,
+  });
+  task.fork_source = { provider: from.provider, session: from.session };
+  retain(task.id);
+  try {
+    const result = await session.execute(r, ctx, { "agent.fork": { target: source.id, name: null, check: false } });
+    task.pane = result.pane;
+    r.tasks.changed(task);
+    return task;
+  } catch (error) {
+    task.prompt = "";
+    r.tasks.set(task, "failed", errors.name(error) ?? "ForkFailed");
+    throw error;
+  }
+}
 export function message(r: Runtime, q: Requests["task.message"]): tasks.Task {
   if (!q.text.trim()) throw Error("InvalidMessage");
   const pane = target(r, q.target, q.workspace, q.caller),
     agent = pane.agent(),
     binding = identity(pane);
   if (!binding || pane.dormant || pane.terminal.exited || pane.idleShell()) throw Error("NoAgent");
+  if (r.tasks.awaitingFork(pane.id)) throw Error("AgentBusy");
   const pending = r.tasks.tasks.some(t => t.pane === pane.id && !tasks.settled(t.state));
   if (q.busy === "reject" && (!canPrompt(r, pane) || pending)) throw Error("AgentBusy");
   if (
@@ -339,10 +383,23 @@ function advance(r: Runtime, task: tasks.Task): void {
     return;
   }
   if (!task.delivered) {
-    if (task.state === "starting" && Date.now() - task.created > 60_000) {
+    if ((task.state === "starting" || (task.fork_source && !task.identity)) && Date.now() - task.created > 60_000) {
       task.prompt = "";
       r.tasks.set(task, "failed", "startup_timeout");
       return;
+    }
+    if (task.fork_source && !task.identity) {
+      const child = identity(pane);
+      if (
+        pane.ghost ||
+        pane.pending_fork ||
+        !child?.session ||
+        child.provider !== task.fork_source.provider ||
+        child.session === task.fork_source.session
+      )
+        return;
+      task.identity = child;
+      r.tasks.changed(task);
     }
     if (task.state === "starting" && agent.state === "blocked") {
       r.tasks.set(task, "blocked", "startup_blocked");

@@ -448,6 +448,10 @@
     "target": "pane:1",
     "text": "hello"
   },
+  "task.fork": {
+    "target": "pane:1",
+    "text": "side question"
+  },
   "task.get": {
     "target": "task:1"
   },

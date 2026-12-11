@@ -952,6 +952,16 @@ export class Server {
         this.dirty = true;
         await this.saveWorkspaces();
         return;
+      case "task.fork": {
+        const task = await taskService.forkMessage(this.runtime, this.context(), request.payload, id =>
+          this.holdTaskWait(cl, request.payload.wait, id),
+        );
+        this.bindPanes();
+        this.dirty = true;
+        await this.saveWorkspaces();
+        reply.ok({ task });
+        return;
+      }
       case "task.message": {
         const task = taskService.message(this.runtime, request.payload);
         this.holdTaskWait(cl, request.payload.wait, task.id);

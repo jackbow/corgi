@@ -158,3 +158,13 @@ test("hidden runs keep visibility separate from background waiting", async () =>
   });
   expect(await parse(["run", "--agent", "codex", "work"])).toMatchObject({ request: { hidden: false } });
 });
+
+test("fork is a per-message option and works before the target or with stdin", async () => {
+  expect(handles(["message", "--fork", "pane:3", "question"])).toBe(true);
+  expect(await parse(["message", "--fork", "pane:3", "--wait", "--stdin"], 1, async () => "question")).toMatchObject({
+    fork: true,
+    wait: true,
+    request: { target: "pane:3", text: "question" },
+  });
+  expect(handles(["message", "pane:4", "--", "--fork"])).toBe(false);
+});

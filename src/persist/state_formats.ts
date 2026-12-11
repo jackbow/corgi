@@ -42,6 +42,7 @@ import * as r_6c2c28a4b6d1 from "./revisions/20261209_010753_6c2c28a4b6d1_reques
 import * as r_0a015b06dd9f from "./revisions/20261209_012229_0a015b06dd9f_add_the_subgroup_transfer_command";
 import * as r_9917d88f72fb from "./revisions/20261209_012909_9917d88f72fb_preserve_paused_turns_and_recovery_events_across";
 import * as r_7a581dc83991 from "./revisions/20261209_015320_7a581dc83991_preserve_active_task_waits_during_live_handoff";
+import * as r_5a7b20b69bc1 from "./revisions/20261211_212220_5a7b20b69bc1_guard_pending_fork_messages_during_live_handoff";
 
 export const revisions = [
   r_1dfaa1773956.revision,
@@ -86,9 +87,10 @@ export const revisions = [
   r_0a015b06dd9f.revision,
   r_9917d88f72fb.revision,
   r_7a581dc83991.revision,
+  r_5a7b20b69bc1.revision,
 ];
 export const heads = {
-  state: r_7a581dc83991.revision.id,
+  state: r_5a7b20b69bc1.revision.id,
   checkpoint: r_1dfaa1773956.revision.id,
   handoff: r_3a005bd21b0d.revision.id,
   workspaces: r_f4c12b1642bd.revision.id,

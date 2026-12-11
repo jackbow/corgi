@@ -121,7 +121,7 @@ export function commands(): string {
     "  corgi wait --children any|all [--timeout SECONDS] [--json]",
     "    any returns unseen news, or exits 0 with no tasks when there is no pending work.",
     "    Timeout (124) and Ctrl+C (130) leave accepted work in place.",
-    "  corgi message NAME|parent|pane:ID TEXT|--stdin [--busy reject|queue|steer] [--wait]",
+    "  corgi message [--fork] NAME|parent|pane:ID|PROVIDER:SESSION TEXT|--stdin [--busy reject|queue|steer] [--wait]",
     "  corgi task list [--workspace ID] [--json]",
     "  corgi task get TASK|NAME|pane:ID [--workspace ID] [--json]",
     "  corgi task cancel TASK|NAME|pane:ID [--workspace ID] [--json]",

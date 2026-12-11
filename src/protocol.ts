@@ -113,6 +113,14 @@ export type Result = {
   queued?: boolean;
 };
 export const emptyResult = (): Result => ({ pane: 0, tab: 0, workspace: 0, text: null, closed_panes: [] });
+const taskMessageFields = {
+  wait: ["string", ""],
+  target: "string",
+  text: "string",
+  busy: ["reject|queue|steer", "reject"],
+  caller: ["u32", 0],
+  workspace: ["u32", 0],
+} as const;
 export const operations = [
   "hello",
   "link.open",
@@ -132,6 +140,7 @@ export const operations = [
   "session.subscribe",
   "task.start",
   "task.message",
+  "task.fork",
   "task.get",
   "task.list",
   "task.cancel",
@@ -269,6 +278,7 @@ export function once(op: Op): boolean {
   switch (op) {
     case "task.start":
     case "task.message":
+    case "task.fork":
     case "task.cancel":
     case "account.restore":
     case "account.remove":
@@ -323,7 +333,7 @@ export function id(value: any, field: string): number {
   return n;
 }
 export function exclusion(op: string): "none" | "layout" | "import" | "push" | "reload" | "shutdown" {
-  if (op === "session.command" || op === "task.start" || op === "task.message") return "layout";
+  if (op === "session.command" || op === "task.start" || op === "task.message" || op === "task.fork") return "layout";
   if (op === "onboarding.handoff" || op === "onboarding.copy") return "import";
   if (op === "git.push") return "push";
   if (op === "server.reload") return "reload";
@@ -797,14 +807,8 @@ const requests = {
     prompt: ["string", ""],
     argv: ["[]string", []],
   },
-  "task.message": {
-    wait: ["string", ""],
-    target: "string",
-    text: "string",
-    busy: ["reject|queue|steer", "reject"],
-    caller: ["u32", 0],
-    workspace: ["u32", 0],
-  },
+  "task.message": taskMessageFields,
+  "task.fork": taskMessageFields,
   "task.get": { target: "string", caller: ["u32", 0], workspace: ["u32", 0] },
   "task.cancel": { target: "string", caller: ["u32", 0], workspace: ["u32", 0] },
   "task.list": { workspace: ["u32", 0], caller: ["u32", 0] },
@@ -1099,6 +1103,7 @@ type ViewerInfo = { id: number; pid: number; active: number; workspace: number; 
 export interface ReplyPayloads {
   "task.start": Ok & { task: import("./task_registry").Task };
   "task.message": Ok & { task: import("./task_registry").Task };
+  "task.fork": Ok & { task: import("./task_registry").Task };
   "task.get": Ok & { task: import("./task_registry").Task };
   "task.cancel": Ok & { task: import("./task_registry").Task };
   "task.list": Ok & { snapshot: import("./task_registry").Snapshot };

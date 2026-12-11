@@ -1325,6 +1325,9 @@ $.replies.task.start.task.id: u64
 $.replies.task.start.task.kind: enum command agent
 $.replies.task.start.task.launched: optional
 $.replies.task.start.task.launched?: bool
+$.replies.task.start.task.fork_source: optional
+$.replies.task.start.task.fork_source?.provider: provider
+$.replies.task.start.task.fork_source?.session: string
 $.replies.task.start.task.workspace: u32
 $.replies.task.start.task.pane: u32
 $.replies.task.start.task.name: string
@@ -1369,6 +1372,9 @@ $.replies.task.message.task.id: u64
 $.replies.task.message.task.kind: enum command agent
 $.replies.task.message.task.launched: optional
 $.replies.task.message.task.launched?: bool
+$.replies.task.message.task.fork_source: optional
+$.replies.task.message.task.fork_source?.provider: provider
+$.replies.task.message.task.fork_source?.session: string
 $.replies.task.message.task.workspace: u32
 $.replies.task.message.task.pane: u32
 $.replies.task.message.task.name: string
@@ -1413,6 +1419,9 @@ $.replies.task.get.task.id: u64
 $.replies.task.get.task.kind: enum command agent
 $.replies.task.get.task.launched: optional
 $.replies.task.get.task.launched?: bool
+$.replies.task.get.task.fork_source: optional
+$.replies.task.get.task.fork_source?.provider: provider
+$.replies.task.get.task.fork_source?.session: string
 $.replies.task.get.task.workspace: u32
 $.replies.task.get.task.pane: u32
 $.replies.task.get.task.name: string
@@ -1457,6 +1466,9 @@ $.replies.task.cancel.task.id: u64
 $.replies.task.cancel.task.kind: enum command agent
 $.replies.task.cancel.task.launched: optional
 $.replies.task.cancel.task.launched?: bool
+$.replies.task.cancel.task.fork_source: optional
+$.replies.task.cancel.task.fork_source?.provider: provider
+$.replies.task.cancel.task.fork_source?.session: string
 $.replies.task.cancel.task.workspace: u32
 $.replies.task.cancel.task.pane: u32
 $.replies.task.cancel.task.name: string
@@ -1503,6 +1515,9 @@ $.replies.task.list.snapshot.tasks[].id: u64
 $.replies.task.list.snapshot.tasks[].kind: enum command agent
 $.replies.task.list.snapshot.tasks[].launched: optional
 $.replies.task.list.snapshot.tasks[].launched?: bool
+$.replies.task.list.snapshot.tasks[].fork_source: optional
+$.replies.task.list.snapshot.tasks[].fork_source?.provider: provider
+$.replies.task.list.snapshot.tasks[].fork_source?.session: string
 $.replies.task.list.snapshot.tasks[].workspace: u32
 $.replies.task.list.snapshot.tasks[].pane: u32
 $.replies.task.list.snapshot.tasks[].name: string
@@ -1578,6 +1593,9 @@ $.replies.task.subscribe.snapshot.tasks[].id: u64
 $.replies.task.subscribe.snapshot.tasks[].kind: enum command agent
 $.replies.task.subscribe.snapshot.tasks[].launched: optional
 $.replies.task.subscribe.snapshot.tasks[].launched?: bool
+$.replies.task.subscribe.snapshot.tasks[].fork_source: optional
+$.replies.task.subscribe.snapshot.tasks[].fork_source?.provider: provider
+$.replies.task.subscribe.snapshot.tasks[].fork_source?.session: string
 $.replies.task.subscribe.snapshot.tasks[].workspace: u32
 $.replies.task.subscribe.snapshot.tasks[].pane: u32
 $.replies.task.subscribe.snapshot.tasks[].name: string
@@ -1715,3 +1733,56 @@ $.snapshot.workspaces[].agent_groups[].members[]|headless: u32
 $.requests|task.start.wait: string
 $.requests|task.message.wait: string
 $.requests|task.subscribe.wait: string
+$.requests|task.fork.target: string
+$.requests|task.fork.text: string
+$.requests|task.fork.busy: enum reject queue steer
+$.requests|task.fork.caller: u32
+$.requests|task.fork.workspace: u32
+$.replies.task.fork.task.id: u64
+$.replies.task.fork.task.kind: enum command agent
+$.replies.task.fork.task.launched: optional
+$.replies.task.fork.task.launched?: bool
+$.replies.task.fork.task.fork_source: optional
+$.replies.task.fork.task.fork_source?.provider: provider
+$.replies.task.fork.task.fork_source?.session: string
+$.replies.task.fork.task.workspace: u32
+$.replies.task.fork.task.pane: u32
+$.replies.task.fork.task.name: string
+$.replies.task.fork.task.state: enum starting queued running blocked completed failed interrupted unknown cancelled
+$.replies.task.fork.task.prompt: string
+$.replies.task.fork.task.busy: enum reject queue steer
+$.replies.task.fork.task.created: u64
+$.replies.task.fork.task.updated: u64
+$.replies.task.fork.task.notify: bool
+$.replies.task.fork.task.delivered: bool
+$.replies.task.fork.task.delivery: optional
+$.replies.task.fork.task.delivery?: enum message typed
+$.replies.task.fork.task.joined: bool
+$.replies.task.fork.task.completed: u64
+$.replies.task.fork.task.turn: string
+$.replies.task.fork.task.epoch: u32
+$.replies.task.fork.task.saw_work: bool
+$.replies.task.fork.task.source: enum unknown screen hook transcript protocol
+$.replies.task.fork.task.reason: string
+$.replies.task.fork.task.exit_code: optional
+$.replies.task.fork.task.exit_code?: u32
+$.replies.task.fork.task.signal: optional
+$.replies.task.fork.task.signal?: u32
+$.replies.task.fork.task.output: custom bounded_text.BoundedText(262144)
+$.replies.task.fork.task.output_start: u64
+$.replies.task.fork.task.output_end: u64
+$.replies.task.fork.task.truncated: bool
+$.replies.task.fork.task.parent: optional
+$.replies.task.fork.task.parent?.pane: u32
+$.replies.task.fork.task.parent?.generation: u64
+$.replies.task.fork.task.parent?.provider: provider
+$.replies.task.fork.task.parent?.session: string
+$.replies.task.fork.task.identity: optional
+$.replies.task.fork.task.identity?.pane: u32
+$.replies.task.fork.task.identity?.generation: u64
+$.replies.task.fork.task.identity?.provider: provider
+$.replies.task.fork.task.identity?.session: string
+$.replies.task.fork.task.decoder.escape: enum text escape csi string string_escape
+$.replies.task.fork.task.decoder.pending[]: u8
+$.replies.task.fork.task.receipt: string
+$.requests|task.fork.wait: string

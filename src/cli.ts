@@ -66,6 +66,7 @@ const flags = new Set([
   "wait",
   "no-parent",
   "no-notify",
+  "fork",
 ]);
 const options = new Set([
   "group",
@@ -650,12 +651,12 @@ export function workspaceFor(
 /** Shows a conversation in a viewer: the pane already showing it, else a new
  * tab resuming it where its folder belongs. `viewer` falls back to
  * `default_viewer`, then to the only viewer attached. */
-export async function openConversation(conn: Call, q: Open, default_viewer: number | null) {
+export async function openConversation(conn: Call, q: Open, default_viewer: number | null, asleep = false) {
   const snapshot: any = await conn.call("session.list"),
     workspaces: any[] = snapshot.result?.workspaces ?? [],
     viewers: any[] = snapshot.viewers ?? [],
-    viewer = q.viewer ?? default_viewer ?? (viewers.length === 1 ? viewers[0].id : null),
-    shown = viewers.find(v => v.id === viewer)?.workspace ?? null,
+    viewer = asleep ? null : (q.viewer ?? default_viewer ?? (viewers.length === 1 ? viewers[0].id : null)),
+    shown = viewers.find(v => v.id === viewer)?.workspace ?? (viewers.length === 1 ? viewers[0].workspace : null),
     owner = (pane: number) =>
       workspaces.find(w => (w.model?.tabs ?? []).some((t: any) => cli_list.panes(w.model.nodes, t.root).includes(pane)))
         ?.id ?? null;
@@ -679,6 +680,7 @@ export async function openConversation(conn: Call, q: Open, default_viewer: numb
           cwd: e.cwd,
           provider: e.provider,
           session: e.session,
+          ...(asleep ? { asleep: true } : {}),
           ...(e.account ? { account: e.account } : {}),
         },
       },

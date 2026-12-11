@@ -29,7 +29,7 @@ export function enter(t: Terminal) {
 function live(r: Runtime, target: { pane: number }): Pane {
   const pane = r.pane(target.pane);
   if (!pane) throw Error("NoAgent");
-  if (pane.pending_fork) throw Error("AgentBusy");
+  if (pane.pending_fork || r.tasks.awaitingFork(pane.id)) throw Error("AgentBusy");
   if (!pane.agent().provider) throw Error("NoAgent");
   if (pane.dormant || pane.terminal.exited) throw Error("AgentNotRunning");
   // A shell back at its prompt would run the message as a command.
