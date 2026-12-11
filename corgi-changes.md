@@ -19,7 +19,7 @@ Application changes added during development.
 - Viewer revision `2de8732b5be8` adds the preferences; older readers ignore the config keys and missing or unknown values default to Dark+ with its background enabled.
 - [Verification notes](docs/code-highlighting.md) record latency, scrolling, memory and binary-size measurements, offline checks, and outstanding visual checks.
 
-The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/ toggles the ribbon. Cmd+Option+A opens a centered Automations popup with upcoming runs, recent results, and the latest conversations in briefs. The popup fits the available jobs, including the Friday wiki cleanup.
+The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/ toggles the ribbon. Cmd+Option+A opens a centered Automations popup with upcoming runs, recent results, and the latest conversations in briefs. The popup fits the available jobs, including the Friday wiki cleanup. Standalone Codex tasks such as automated PR reviews default to “Approve for me” unless their launcher selects a permission mode or profile.
 
 ## Conversation archive
 

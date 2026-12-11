@@ -128,7 +128,7 @@ export const adapter: Adapter = {
       // Its hooks report a run that never asks as bypassing permissions,
       // sandboxed or not, so approval and sandbox options it kept win.
       ...(s.permissions === "bypass" &&
-      !s.args.some(w => /^(-a|--ask-for-approval|-s|--sandbox|--full-auto)(=|$)/.test(w))
+      !s.args.some(w => /^(-a|--ask-for-approval|-s|--sandbox|--full-auto|--approve-for-me)(=|$)/.test(w))
         ? [vocabulary.yolo]
         : []),
       ...(s.model ? ["--model", s.model] : []),

@@ -95,6 +95,18 @@ export async function configured(root: string): Promise<boolean> {
     return false;
   }
 }
+/** A launcher's explicit permission settings take precedence over task defaults. */
+export function explicitPermissions(args: string[]): boolean {
+  return args.some(
+    arg =>
+      /^--(ask-for-approval|sandbox|profile|approve-for-me|full-auto|yolo|dangerously-bypass-approvals-and-sandbox)(=|$)/.test(
+        arg,
+      ) ||
+      /^-[asp]/.test(arg) ||
+      /^(?:-c=?|--config=)?(?:approval_policy|approvals_reviewer|sandbox_mode|default_permissions)\s*=/.test(arg),
+  );
+}
+
 /** What a resume or fork keeps of a typed `codex` command. Approval and
  * sandbox options stay, since its hooks can't tell them apart. */
 export const keeping: Keeping = {
@@ -113,6 +125,7 @@ export const keeping: Keeping = {
     "-h",
   ],
   flags: [
+    "--approve-for-me",
     "--dangerously-bypass-approvals-and-sandbox",
     "--yolo",
     "--full-auto",

@@ -1,5 +1,29 @@
 import { test, expect } from "bun:test";
 import * as codex from "./index";
+import { explicitPermissions } from "./info";
+
+test("standalone task defaults respect explicit Codex permission flags and profiles", () => {
+  for (const args of [
+    ["-s", "read-only"],
+    ["--ask-for-approval=never"],
+    ["--approve-for-me"],
+    ["--yolo"],
+    ["-c", 'sandbox_mode="read-only"'],
+    ["--config=approval_policy=never"],
+    ["-pwork"],
+  ])
+    expect(explicitPermissions(args)).toBe(true);
+  expect(explicitPermissions(["-c", 'model_reasoning_effort="high"'])).toBe(false);
+});
+
+test("a resumed automatic review launch keeps its permission mode and drops the old session", () => {
+  const args = ["codex", "--approve-for-me", "resume", "old"];
+  const kept = codex.adapter.launch.keep!({ args, cwd: "/", env: [], flagged: false });
+  expect(codex.adapter.launch.start({ args: kept.args, model: null, permissions: "bypass" })).toEqual([
+    "--approve-for-me",
+  ]);
+});
+
 test("rollout lines decode their envelope and payload kind", () => {
   const rollout = codex.Rollout.decode({
     type: "event_msg",

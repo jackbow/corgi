@@ -2,6 +2,7 @@
 import { Runtime, Launch, type Pane, type Create } from "./runtime";
 import { adapter, Provider } from "./providers";
 import * as launcher from "./launcher_config";
+import * as codex from "./providers/codex/info";
 import * as agentMessage from "./agent_message";
 import * as agentGroups from "./agent_groups";
 import * as accountLock from "./account_lock";
@@ -167,6 +168,10 @@ export async function start(
     launch = chosen.provider
       ? Launch.in(chosen.provider, chosen.account, chosen.yolo, chosen.options)
       : new Launch(undefined, r.agent_commands[Number(chosen.agent.split("/")[1]) - 1].command);
+    if (chosen.provider === "codex" && !q.caller && q.parent === null && !chosen.yolo) {
+      const args = launch.agent?.args ?? [];
+      if (!codex.explicitPermissions(args)) launch = launch.withArgs(["--approve-for-me"], dir);
+    }
   }
   const task = r.tasks.add({
     kind: launch ? "agent" : "command",

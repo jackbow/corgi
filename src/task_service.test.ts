@@ -41,6 +41,21 @@ async function until(check: () => boolean, tick = () => {}) {
 const message = (target: number, text: string, busy = "reject", caller = 0) =>
   protocol.decode("task.message", { target: `pane:${target}`, workspace: 1, caller, text, busy });
 
+test.each([0, 1])("standalone Codex tasks default to automatic review (caller %i)", async caller => {
+  const { r, pane } = fixture();
+  pane("parent");
+  const create = spyOn(r, "create").mockRejectedValue(Error("CapturedLaunch"));
+  try {
+    await expect(
+      service.start(r, ctx, protocol.decode("task.start", { workspace: 1, caller, agent: "codex", prompt: "work" })),
+    ).rejects.toThrow("CapturedLaunch");
+    expect(create.mock.calls[0][0].command?.includes("--approve-for-me")).toBe(!caller);
+  } finally {
+    create.mockRestore();
+    r.destroy();
+  }
+});
+
 test("helper launches respect provider account locks", async () => {
   const { r } = fixture(),
     release = accountLock.take("codex", "");
