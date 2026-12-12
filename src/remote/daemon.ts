@@ -23,7 +23,25 @@ const number = (value: unknown): number => {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw Error("InvalidSnapshot");
   return value;
 };
+function lastMessageAt(source: unknown): number | undefined {
+  const stamp = field(source, "last_message_at");
+  return typeof stamp === "number" && Number.isSafeInteger(stamp) && stamp > 0 ? stamp : undefined;
+}
 export function snapshot(value: unknown): Snapshot {
+  const membership = new Map<number, NonNullable<Pane["subgroup"]>>();
+  for (const workspace of rows(field(value, "workspaces"))) {
+    for (const group of rows(field(workspace, "agent_groups"))) {
+      const subgroup = {
+        id: number(field(group, "id")),
+        name: str(group, "name"),
+        folded: field(group, "folded") === true,
+      };
+      for (const member of rows(field(group, "members"))) {
+        const pane = field(member, "pane");
+        if (typeof pane === "number") membership.set(pane, subgroup);
+      }
+    }
+  }
   return {
     server: number(field(value, "server_pid")),
     workspaces: rows(field(value, "workspaces")).map((w, order) => ({
@@ -33,7 +51,16 @@ export function snapshot(value: unknown): Snapshot {
       archived: field(w, "archived") === true,
       archivedChats: rows(field(w, "archived_chats")).flatMap(chat => {
         const selected = provider(str(chat, "provider"));
-        return selected ? [{ provider: selected, conversation: str(chat, "session"), name: str(chat, "name") }] : [];
+        return selected
+          ? [
+              {
+                provider: selected,
+                conversation: str(chat, "session"),
+                name: str(chat, "name"),
+                lastMessageAt: lastMessageAt(chat),
+              },
+            ]
+          : [];
       }),
     })),
     panes: rows(field(value, "panes"))
@@ -52,6 +79,8 @@ export function snapshot(value: unknown): Snapshot {
           name: str(agent, "name") || str(p, "name") || `Pane ${field(p, "id")}`,
           state: str(agent, "state"),
           activity: str(agent, "recent_activity"),
+          lastMessageAt: lastMessageAt(agent),
+          subgroup: membership.get(number(field(p, "id"))),
           binding: String(binding),
           exited: field(p, "exited") === true,
           dormant: field(p, "dormant") === true,

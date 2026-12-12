@@ -217,3 +217,57 @@ it("groups by status across workspaces, keeps workspace context and remembers th
   expect(screen.getAllByRole("region")).toHaveLength(1);
   expect(screen.getByRole("button", { name: /Add transcription demo/ })).toBeTruthy();
 });
+
+it("shows one oldest-first list across workspaces and statuses, then updates as messages arrive", async () => {
+  const p = props(),
+    times = [200, 300, undefined, 100];
+  const data = {
+    ...p.data,
+    panes: p.data.panes.map((pane, i) => ({
+      ...pane,
+      lastMessageAt: times[i],
+      subgroup: i === 0 ? { id: 1, name: "Inbox", folded: true } : undefined,
+    })),
+  };
+  const { rerender, unmount } = render(<Home {...p} data={data} />);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Sort by stale time" }));
+  const ordered = () => Array.from(document.querySelectorAll(".agent-name"), el => el.textContent);
+  const names = data.panes.map(pane => pane.name);
+  expect(ordered()).toEqual([names[3], names[0], names[1], names[2]]);
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(screen.getByText("corgi / Inbox")).toBeTruthy();
+  expect(screen.getByText("Message age unknown")).toBeTruthy();
+  rerender(
+    <Home
+      {...p}
+      data={{ ...data, panes: data.panes.map(pane => (pane.id === 4 ? { ...pane, lastMessageAt: 400 } : pane)) }}
+    />,
+  );
+  expect(ordered()).toEqual([names[0], names[1], names[3], names[2]]);
+  unmount();
+  render(<Home {...p} data={data} />);
+  expect(ordered()).toEqual([names[3], names[0], names[1], names[2]]);
+});
+
+it("keeps subgroup members together and reveals matches in folded groups", async () => {
+  const p = props(),
+    subgroup = { id: 1, name: "Inbox", folded: true };
+  render(
+    <Home
+      {...p}
+      data={{
+        ...p.data,
+        panes: p.data.panes.map(pane => (pane.id === 1 || pane.id === 3 ? { ...pane, subgroup } : pane)),
+      }}
+    />,
+  );
+  const details = screen.getByText(/Inbox/, { selector: "summary" }).closest("details")!;
+  expect(details.open).toBe(false);
+  expect(Array.from(details.querySelectorAll(".agent-name"), el => el.textContent)).toEqual([
+    p.data.panes[0].name,
+    p.data.panes[2].name,
+  ]);
+  await userEvent.type(screen.getByRole("textbox", { name: "Search agents" }), "Inbox");
+  expect(screen.getByText(/Inbox/, { selector: "summary" }).closest("details")!.open).toBe(true);
+  expect(screen.queryByText(p.data.panes[1].name)).toBeNull();
+});

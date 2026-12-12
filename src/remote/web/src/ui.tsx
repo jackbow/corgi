@@ -89,12 +89,30 @@ type HomeView = "live" | "chats" | "workspaces";
 function rememberedHome() {
   try {
     const value = JSON.parse(sessionStorage.getItem("corgi-home-view") ?? "null");
-    return { status: value?.status === true, grouped: value?.grouped !== false };
+    return { stale: value?.stale === true, status: value?.status === true, grouped: value?.grouped !== false };
   } catch {
-    return { status: false, grouped: true };
+    return { stale: false, status: false, grouped: true };
   }
 }
-function AgentRow({ pane: p, open, workspace }: { pane: Pane; open: (id: number) => void; workspace?: string }) {
+function messageAge(stamp?: number) {
+  if (!stamp) return "Message age unknown";
+  const minutes = Math.max(0, Math.floor((Date.now() - stamp) / 60000));
+  if (!minutes) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
+  return `${Math.floor(minutes / 1440)}d ago`;
+}
+function AgentRow({
+  pane: p,
+  open,
+  workspace,
+  showAge,
+}: {
+  pane: Pane;
+  open: (id: number) => void;
+  workspace?: string;
+  showAge?: boolean;
+}) {
   const body = (
     <>
       <StatusIcon pane={p} />
@@ -109,7 +127,8 @@ function AgentRow({ pane: p, open, workspace }: { pane: Pane; open: (id: number)
         </div>
         <div className="activity">
           <Status pane={p} />
-          {workspace && <span className="truncate">{workspace}</span>}
+          {workspace && <span className="truncate">{[workspace, p.subgroup?.name].filter(Boolean).join(" / ")}</span>}
+          {showAge && <span>{messageAge(p.lastMessageAt)}</span>}
           <span className="truncate">{p.activity}</span>
         </div>
         {p.dormant && <p className="muted">Resume on your Mac to open this chat.</p>}
@@ -124,6 +143,39 @@ function AgentRow({ pane: p, open, workspace }: { pane: Pane; open: (id: number)
       <ChevronRight size={16} className="row-chevron" />
     </button>
   );
+}
+function WorkspaceAgents({
+  panes,
+  open,
+  searching,
+}: {
+  panes: Pane[];
+  open: (id: number) => void;
+  searching: boolean;
+}) {
+  const members = new Map<number, Pane[]>();
+  for (const pane of panes) {
+    if (!pane.subgroup) continue;
+    const group = members.get(pane.subgroup.id);
+    if (group) group.push(pane);
+    else members.set(pane.subgroup.id, [pane]);
+  }
+  return panes.map(pane => {
+    if (!pane.subgroup) return <AgentRow key={pane.id} pane={pane} open={open} />;
+    const group = pane.subgroup,
+      children = members.get(group.id)!;
+    if (pane !== children[0]) return null;
+    return (
+      <details key={`group-${group.id}-${searching}`} open={searching || !group.folded}>
+        <summary className="status-heading">
+          {group.name} <span className="muted">{children.length}</span>
+        </summary>
+        {children.map(child => (
+          <AgentRow key={child.id} pane={child} open={open} />
+        ))}
+      </details>
+    );
+  });
 }
 export function Home({
   data,
@@ -163,7 +215,7 @@ export function Home({
             p.workspace === w.id &&
             p.provider !== null &&
             (view === "workspaces" || (view === "chats" ? p.archived : !p.archived)) &&
-            matches(`${w.name} ${p.name} ${p.branch} ${p.provider}`),
+            matches(`${w.name} ${p.name} ${p.branch} ${p.provider} ${p.subgroup?.name ?? ""}`),
         )
         .sort(
           (a, b) => (options.status ? states.indexOf(state(a)) - states.indexOf(state(b)) : 0) || a.order - b.order,
@@ -189,12 +241,16 @@ export function Home({
   const closedRow = (
     chat: NonNullable<Snapshot["workspaces"][number]["archivedChats"]>[number],
     workspace?: string,
+    showAge = false,
   ) => (
     <div className="agent-row" key={`${chat.provider}:${chat.conversation}`}>
       <CircleStop className="status status-icon" size={22} aria-hidden="true" />
       <div className="row-body">
         <div className="agent-name">{chat.name || "Untitled chat"}</div>
-        <div className="activity">Closed chat{workspace && ` · ${workspace}`}</div>
+        <div className="activity">
+          Closed chat{workspace && ` · ${workspace}`}
+          {showAge && ` · ${messageAge(chat.lastMessageAt)}`}
+        </div>
         <p className="response-preview">Open in Corgi on your Mac to resume.</p>
       </div>
     </div>
@@ -248,8 +304,16 @@ export function Home({
             <label>
               <input
                 type="checkbox"
-                checked={options.status || !options.grouped}
-                disabled={!options.grouped}
+                checked={options.stale}
+                onChange={e => setOptions({ ...options, stale: e.target.checked })}
+              />
+              Sort by stale time
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={!options.stale && (options.status || !options.grouped)}
+                disabled={options.stale || !options.grouped}
                 onChange={e => setOptions({ ...options, status: e.target.checked })}
               />
               Sort by status
@@ -257,7 +321,8 @@ export function Home({
             <label>
               <input
                 type="checkbox"
-                checked={options.grouped}
+                checked={!options.stale && options.grouped}
+                disabled={options.stale}
                 onChange={e => setOptions({ ...options, grouped: e.target.checked })}
               />
               Group by workspace
@@ -265,91 +330,107 @@ export function Home({
           </div>
         </search>
         <div className="eyebrow">
-          {titles[view]} <span>{count} agents</span>
+          {view === "live" && options.stale ? "Oldest message first" : titles[view]} <span>{count} agents</span>
         </div>
         <div className="home-overview" aria-label="Agent overview">
           <Overview panes={panes} />
         </div>
-        {options.grouped
-          ? groups.map(w => {
-              const expanded = !(search ? searchCollapsed : collapsed).has(w.id),
-                contentId = `workspace-agents-${w.id}`;
-              return (
-                <section className="workspace" key={w.id} aria-label={w.name}>
-                  <h2>
-                    <button
-                      className="workspace-toggle"
-                      aria-label={`${expanded ? "Collapse" : "Expand"} ${w.name}`}
-                      aria-expanded={expanded}
-                      aria-controls={contentId}
-                      aria-describedby={`workspace-overview-${w.id}`}
-                      onClick={() => {
-                        const toggle = (prior: Set<number>) => {
-                          const next = new Set(prior);
-                          if (next.has(w.id)) next.delete(w.id);
-                          else next.add(w.id);
-                          return next;
-                        };
-                        (search ? setSearchCollapsed : setCollapsed)(toggle);
-                      }}
-                    >
-                      <span className="workspace-body">
-                        <span className="workspace-name" title={w.name}>
-                          {w.name}
-                          {w.archived && " · Archived"}
-                        </span>
-                        <span className="workspace-overview" id={`workspace-overview-${w.id}`}>
-                          <span>
-                            {w.panes.length + w.closed.length}{" "}
-                            {w.panes.length + w.closed.length === 1 ? "agent" : "agents"}
-                          </span>
-                          <Overview panes={w.panes} />
-                          {!!w.closed.length && <span>{w.closed.length} closed</span>}
-                        </span>
+        {options.stale ? (
+          <div className="workspace-agents">
+            {groups
+              .flatMap(w => [
+                ...w.panes.map(p => ({
+                  stamp: p.lastMessageAt,
+                  row: <AgentRow key={p.id} pane={p} open={open} workspace={w.name} showAge />,
+                })),
+                ...w.closed.map(chat => ({
+                  stamp: chat.lastMessageAt,
+                  row: <div key={`${w.id}:${chat.provider}:${chat.conversation}`}>{closedRow(chat, w.name, true)}</div>,
+                })),
+              ])
+              .sort((a, b) => (a.stamp ?? Infinity) - (b.stamp ?? Infinity))
+              .map(item => item.row)}
+          </div>
+        ) : options.grouped ? (
+          groups.map(w => {
+            const expanded = !(search ? searchCollapsed : collapsed).has(w.id),
+              contentId = `workspace-agents-${w.id}`;
+            return (
+              <section className="workspace" key={w.id} aria-label={w.name}>
+                <h2>
+                  <button
+                    className="workspace-toggle"
+                    aria-label={`${expanded ? "Collapse" : "Expand"} ${w.name}`}
+                    aria-expanded={expanded}
+                    aria-controls={contentId}
+                    aria-describedby={`workspace-overview-${w.id}`}
+                    onClick={() => {
+                      const toggle = (prior: Set<number>) => {
+                        const next = new Set(prior);
+                        if (next.has(w.id)) next.delete(w.id);
+                        else next.add(w.id);
+                        return next;
+                      };
+                      (search ? setSearchCollapsed : setCollapsed)(toggle);
+                    }}
+                  >
+                    <span className="workspace-body">
+                      <span className="workspace-name" title={w.name}>
+                        {w.name}
+                        {w.archived && " · Archived"}
                       </span>
-                      <ChevronDown size={16} className={`workspace-chevron ${expanded ? "expanded" : ""}`} />
-                    </button>
-                  </h2>
-                  <div id={contentId} hidden={!expanded} className="workspace-agents">
-                    {w.panes.map(p => (
-                      <AgentRow key={p.id} pane={p} open={open} />
-                    ))}
-                    {w.closed.map(chat => closedRow(chat))}
-                    {!w.panes.length && !w.closed.length && (
-                      <p className="muted empty-workspace">No agents in this workspace.</p>
-                    )}
-                  </div>
-                </section>
-              );
-            })
-          : states.map(status => {
-              const matching = panes.filter(p => state(p) === status);
-              const closed =
-                status === "ended"
-                  ? groups.flatMap(w => w.closed.map(chat => ({ chat, workspace: w.name, id: w.id })))
-                  : [];
-              if (!matching.length && !closed.length) return null;
-              return (
-                <section className="workspace" key={status} aria-label={labels[status]}>
-                  <h2 className="status-heading">
-                    {labels[status]} <span className="muted">{matching.length + closed.length}</span>
-                  </h2>
-                  <div className="workspace-agents">
-                    {matching.map(p => (
-                      <AgentRow
-                        key={p.id}
-                        pane={p}
-                        open={open}
-                        workspace={groups.find(w => w.id === p.workspace)?.name}
-                      />
-                    ))}
-                    {closed.map(({ chat, workspace, id }) => (
-                      <div key={`${id}:${chat.provider}:${chat.conversation}`}>{closedRow(chat, workspace)}</div>
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
+                      <span className="workspace-overview" id={`workspace-overview-${w.id}`}>
+                        <span>
+                          {w.panes.length + w.closed.length}{" "}
+                          {w.panes.length + w.closed.length === 1 ? "agent" : "agents"}
+                        </span>
+                        <Overview panes={w.panes} />
+                        {!!w.closed.length && <span>{w.closed.length} closed</span>}
+                      </span>
+                    </span>
+                    <ChevronDown size={16} className={`workspace-chevron ${expanded ? "expanded" : ""}`} />
+                  </button>
+                </h2>
+                <div id={contentId} hidden={!expanded} className="workspace-agents">
+                  <WorkspaceAgents panes={w.panes} open={open} searching={!!search} />
+                  {w.closed.map(chat => closedRow(chat))}
+                  {!w.panes.length && !w.closed.length && (
+                    <p className="muted empty-workspace">No agents in this workspace.</p>
+                  )}
+                </div>
+              </section>
+            );
+          })
+        ) : (
+          states.map(status => {
+            const matching = panes.filter(p => state(p) === status);
+            const closed =
+              status === "ended"
+                ? groups.flatMap(w => w.closed.map(chat => ({ chat, workspace: w.name, id: w.id })))
+                : [];
+            if (!matching.length && !closed.length) return null;
+            return (
+              <section className="workspace" key={status} aria-label={labels[status]}>
+                <h2 className="status-heading">
+                  {labels[status]} <span className="muted">{matching.length + closed.length}</span>
+                </h2>
+                <div className="workspace-agents">
+                  {matching.map(p => (
+                    <AgentRow
+                      key={p.id}
+                      pane={p}
+                      open={open}
+                      workspace={groups.find(w => w.id === p.workspace)?.name}
+                    />
+                  ))}
+                  {closed.map(({ chat, workspace, id }) => (
+                    <div key={`${id}:${chat.provider}:${chat.conversation}`}>{closedRow(chat, workspace)}</div>
+                  ))}
+                </div>
+              </section>
+            );
+          })
+        )}
         {!groups.length && (
           <Empty
             title={
@@ -364,7 +445,9 @@ export function Home({
             }
           />
         )}
-        {!options.grouped && groups.length > 0 && !count && <Empty title="No agents" text="No chats in this view." />}
+        {(options.stale || !options.grouped) && groups.length > 0 && !count && (
+          <Empty title="No agents" text="No chats in this view." />
+        )}
       </main>
       <footer className="home-footer">
         {!readOnly && (

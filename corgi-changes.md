@@ -153,7 +153,7 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 ## Phone controls and notifications
 
 - The embedded phone app provides paired, authenticated access over Tailscale, with collapsible workspaces, conversation reading, terminal interaction, and Codex/Claude launches.
-- The phone home separates Live, Archived chats, and Archived workspaces. Archives retain closed and sleeping chats; those chats resume from the Mac. Sort by status within workspaces, or turn off Group by workspace for top-level Needs input, Working, Ready, Sleeping, and Ended sections with workspace names on each chat. Layout preferences persist for the browser tab.
+- The phone home separates Live, Archived chats, and Archived workspaces. Archives retain closed and sleeping chats; those chats resume from the Mac. Sort by status within workspaces, or turn off Group by workspace for top-level Needs input, Working, Ready, Sleeping, and Ended sections with workspace names on each chat. Workspaces show collapsible subgroups. Sort by stale time shows one list across workspaces, oldest last message first, with workspace and subgroup labels. Chats without a known message time appear last. Layout preferences persist for the browser tab.
 - Conversations read a bounded recent window (20 messages), reuse cached reads, and process appended records without indexing the full transcript. Drafts survive navigation and failed sends.
 - Home Screen support includes a local app icon, an OLED black setting, and integrated web push for completion and permission requests. Permission notifications open the conversation needing attention.
 - Phone controls also include agent management, saved launch profiles, slash commands, conversation archives, and local build updates.

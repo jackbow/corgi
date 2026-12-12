@@ -288,3 +288,22 @@ test("phone snapshots omit hidden helper panes", () => {
   const state = snapshot({ server_pid: 42, panes: [pane, { ...pane, id: 2, hidden: true }] });
   expect(state.panes.map(p => p.id)).toEqual([1]);
 });
+
+test("phone exposes message times and the named subgroup of each visible pane", () => {
+  const data = snapshot({
+    server_pid: 1,
+    workspaces: [
+      {
+        id: 1,
+        name: "Work",
+        agent_groups: [{ id: 7, name: "Inbox", folded: true, members: [{ headless: 3 }, { pane: 2 }] }],
+        archived_chats: [{ provider: "codex", session: "closed", last_message_at: 99 }],
+      },
+    ],
+    panes: [2, 3].map(id => ({ id, workspace: 1, binding: id, agent: { last_message_at: id === 2 ? 123 : 0 } })),
+  });
+  expect(data.panes[0]).toMatchObject({ lastMessageAt: 123, subgroup: { id: 7, name: "Inbox", folded: true } });
+  expect(data.panes[1].subgroup).toBeUndefined();
+  expect(data.panes[1].lastMessageAt).toBeUndefined();
+  expect(data.workspaces[0].archivedChats?.[0].lastMessageAt).toBe(99);
+});

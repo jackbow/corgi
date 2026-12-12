@@ -10,6 +10,8 @@ export interface Pane {
   name: string;
   state: string;
   activity: string;
+  lastMessageAt?: number;
+  subgroup?: { id: number; name: string; folded: boolean };
   binding: string;
   exited: boolean;
   dormant?: boolean;
@@ -32,7 +34,7 @@ export interface Snapshot {
     name: string;
     order: number;
     archived?: boolean;
-    archivedChats?: { provider: Provider; conversation: string; name: string }[];
+    archivedChats?: { provider: Provider; conversation: string; name: string; lastMessageAt?: number }[];
   }[];
   panes: Pane[];
 }
