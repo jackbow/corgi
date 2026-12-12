@@ -144,6 +144,45 @@ function AgentRow({
     </button>
   );
 }
+function workspaceBlocks(panes: Pane[]): Pane[][] {
+  const blocks: Pane[][] = [],
+    groups = new Map<number, Pane[]>();
+  for (const pane of panes) {
+    const members = pane.subgroup && groups.get(pane.subgroup.id);
+    if (members) members.push(pane);
+    else {
+      const block = [pane];
+      blocks.push(block);
+      if (pane.subgroup) groups.set(pane.subgroup.id, block);
+    }
+  }
+  return blocks;
+}
+function staleBlock(members: Pane[], workspace: string, open: (id: number) => void) {
+  const newest = members.reduce((a, b) => ((b.lastMessageAt ?? 0) > (a.lastMessageAt ?? 0) ? b : a));
+  const group = newest.subgroup;
+  if (!group)
+    return {
+      stamp: newest.lastMessageAt,
+      row: <AgentRow key={newest.id} pane={newest} open={open} workspace={workspace} showAge />,
+    };
+  const rest = members
+    .filter(p => p !== newest)
+    .sort((a, b) => (a.lastMessageAt ?? Infinity) - (b.lastMessageAt ?? Infinity));
+  return {
+    stamp: newest.lastMessageAt,
+    row: (
+      <details key={`group-${newest.workspace}-${group.id}`} open>
+        <summary className="status-heading">
+          {workspace} / {group.name}
+        </summary>
+        {[newest, ...rest].map(pane => (
+          <AgentRow key={pane.id} pane={pane} open={open} showAge />
+        ))}
+      </details>
+    ),
+  };
+}
 function WorkspaceAgents({
   panes,
   open,
@@ -153,18 +192,10 @@ function WorkspaceAgents({
   open: (id: number) => void;
   searching: boolean;
 }) {
-  const members = new Map<number, Pane[]>();
-  for (const pane of panes) {
-    if (!pane.subgroup) continue;
-    const group = members.get(pane.subgroup.id);
-    if (group) group.push(pane);
-    else members.set(pane.subgroup.id, [pane]);
-  }
-  return panes.map(pane => {
-    if (!pane.subgroup) return <AgentRow key={pane.id} pane={pane} open={open} />;
-    const group = pane.subgroup,
-      children = members.get(group.id)!;
-    if (pane !== children[0]) return null;
+  return workspaceBlocks(panes).map(children => {
+    const pane = children[0],
+      group = pane.subgroup;
+    if (!group) return <AgentRow key={pane.id} pane={pane} open={open} />;
     return (
       <details key={`group-${group.id}-${searching}`} open={searching || !group.folded}>
         <summary className="status-heading">
@@ -339,10 +370,7 @@ export function Home({
           <div className="workspace-agents">
             {groups
               .flatMap(w => [
-                ...w.panes.map(p => ({
-                  stamp: p.lastMessageAt,
-                  row: <AgentRow key={p.id} pane={p} open={open} workspace={w.name} showAge />,
-                })),
+                ...workspaceBlocks(w.panes).map(members => staleBlock(members, w.name, open)),
                 ...w.closed.map(chat => ({
                   stamp: chat.lastMessageAt,
                   row: <div key={`${w.id}:${chat.provider}:${chat.conversation}`}>{closedRow(chat, w.name, true)}</div>,

@@ -271,3 +271,58 @@ it("keeps subgroup members together and reveals matches in folded groups", async
   expect(screen.getByText(/Inbox/, { selector: "summary" }).closest("details")!.open).toBe(true);
   expect(screen.queryByText(p.data.panes[1].name)).toBeNull();
 });
+
+it("places each subgroup at its newest chat, followed by its other members oldest first", async () => {
+  const p = props(),
+    group = { id: 1, name: "Inbox", folded: false };
+  const panes = [
+    [1, "Middle member", 20, group],
+    [1, "Newest member", 80, group],
+    [1, "Unknown member", undefined, group],
+    [1, "Oldest member", 10, group],
+    [2, "Other workspace group", 50, group],
+    [2, "Older single", 30, undefined],
+    [2, "Newer single", 90, undefined],
+  ] as const;
+  const data = {
+    ...p.data,
+    panes: panes.map(([workspace, name, lastMessageAt, subgroup], i) => ({
+      ...p.data.panes[0],
+      id: i + 1,
+      workspace,
+      name,
+      lastMessageAt,
+      subgroup,
+    })),
+  };
+  const { rerender } = render(<Home {...p} data={data} />);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Sort by stale time" }));
+  const ordered = () => Array.from(document.querySelectorAll(".agent-name"), el => el.textContent);
+  expect(ordered()).toEqual([
+    "Older single",
+    "Other workspace group",
+    "Newest member",
+    "Oldest member",
+    "Middle member",
+    "Unknown member",
+    "Newer single",
+  ]);
+  rerender(
+    <Home
+      {...p}
+      data={{
+        ...data,
+        panes: data.panes.map(pane => (pane.name === "Middle member" ? { ...pane, lastMessageAt: 100 } : pane)),
+      }}
+    />,
+  );
+  expect(ordered()).toEqual([
+    "Older single",
+    "Other workspace group",
+    "Newer single",
+    "Middle member",
+    "Oldest member",
+    "Newest member",
+    "Unknown member",
+  ]);
+});
