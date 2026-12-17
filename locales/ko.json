@@ -1040,7 +1040,6 @@
   "Split right": "오른쪽으로 분할",
   "Squash and merge": "스쿼시 병합",
   "Stack": "스택",
-  "Stack (${position}/${total})": "스택 (${position}/${total})",
   "Stack · base → dependent PRs": "스택 · 기반 → 종속 PR",
   "Staged the update from ${version}; automatic updates are off. Run corgi update to apply it.": "${version}에서 업데이트할 준비가 되었습니다. 자동 업데이트가 꺼져 있으니 corgi update로 적용하세요.",
   "Staging in ${path}": "${path}에서 설치 준비 중",

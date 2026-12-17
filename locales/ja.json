@@ -1040,7 +1040,6 @@
   "Split right": "右に分割",
   "Squash and merge": "スカッシュしてマージ",
   "Stack": "スタック",
-  "Stack (${position}/${total})": "スタック (${position}/${total})",
   "Stack · base → dependent PRs": "スタック · ベース → 依存PR",
   "Staged the update from ${version}; automatic updates are off. Run corgi update to apply it.": "${version}からの更新を準備しました。自動更新はオフです。corgi updateで適用できます。",
   "Staging in ${path}": "${path}で準備中",

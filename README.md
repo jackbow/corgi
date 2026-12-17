@@ -18,7 +18,8 @@ feature list and behavior changes.
 
 - **GitHub PR viewer:** click PR links for details or Option-click for a direct
   diff. Chat links prefetch basic metadata; the overview shows merge blockers,
-  while discussion, stack, and individual CI checks load when opened. Use the viewer to
+  and the Stack tab shows the current PR’s position, counting from the base.
+  Discussion and individual CI checks load when opened. Use the viewer to
   inspect checks, reviews, discussions, and stacked PRs, retry failed checks,
   and mark ready, approve (Shift+A), or merge. Reviewers shows your GitHub review first and
   disables approval once approved. Reply to review threads, post PR comments, and send

@@ -232,7 +232,9 @@ export class Panel {
     }
   }
   private async loadVisible(): Promise<void> {
-    if (this.tab !== "overview") await this.loadSection(this.tab);
+    // The stack position is visible on every tab.
+    if (this.tab === "stack" || !this.sectionErrors.has("stack")) void this.loadSection("stack");
+    if (this.tab === "discussion") await this.loadSection("discussion");
     if (this.tab === "overview" && this.checksOpen) await this.loadSection("checks");
   }
   private async loadSection(section: pr.Section): Promise<void> {
@@ -827,9 +829,8 @@ export class Panel {
     ];
     if (s?.stack.length) {
       const stack = pr.orderedStack(s),
-        position = stack.findIndex(p => p.url === s.ref.url) + 1,
-        total = stack.length;
-      tabs.push(["stack", i18n.t`Stack (${position}/${total})`]);
+        position = stack.findIndex(p => p.url === s.ref.url) + 1;
+      tabs.push(["stack", i18n.t`Stack` + ` (${position})`]);
     } else tabs.push(["stack", i18n.t`Stack`]);
     const tabWidths = tabs.map(([, label]) => tui.visibleWidth(label) + 2),
       spare = inner - tabWidths.reduce((total, width) => total + width, 0);

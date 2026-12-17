@@ -545,9 +545,12 @@ test("stack tab reports base-first position and stack merge confirmation warns a
     state: "OPEN" as const,
     draft: false,
   });
-  s.stack = [node(13, "child", s.headBranch), node(11, "parent", "main")];
+  expect(screen(p, 90, 50).join("\n")).not.toContain("Stack (");
+  s.stack = [node(13, "child", s.headBranch)];
+  expect(screen(p, 90, 50).join("\n")).toContain("Stack (1)");
+  s.stack.push(node(11, "parent", "main"));
   const rows = screen(p, 90, 50);
-  expect(click(p, rows, "Stack (2/3)")).toEqual({ name: "pull-request-tab", value: "stack" });
+  expect(click(p, rows, "Stack (2)")).toEqual({ name: "pull-request-tab", value: "stack" });
   p.requestConfirmation("merge");
   const text = screen(p, 90, 50).join("\n");
   expect(text).toContain("part of a stack of 3 PRs");
@@ -751,7 +754,7 @@ test("long pasted drafts scroll to the caret while keeping the posting controls 
   expect(p.compose?.area.position().row).toBe(28);
 });
 
-test("overview renders before readiness and loads only opened sections", async () => {
+test("overview loads stack position in the background and defers discussion and checks", async () => {
   const basic = { ...snapshot(), loaded: [] as ("discussion" | "checks" | "stack")[], statusFetched: undefined },
     cache = new Cache(),
     p = new Panel(cache),
@@ -769,7 +772,7 @@ test("overview renders before readiness and loads only opened sections", async (
   await p.show(basic.ref);
   expect(p.snapshot?.title).toBe(basic.title);
   expect(p.statusRefreshing).toBe(true);
-  expect(calls).toEqual([]);
+  expect(calls).toEqual(["stack"]);
   let text = screen(p, 90, 45).join("\n");
   expect(text).toContain("Approval pending");
   expect(text).not.toContain("0 passed");
@@ -779,12 +782,12 @@ test("overview renders before readiness and loads only opened sections", async (
   expect(text).toContain("Failed");
   expect(text).toContain("2 unresolved comments");
   p.toggleChecks();
-  expect(calls).toEqual(["checks"]);
+  expect(calls).toEqual(["stack", "checks"]);
   expect(screen(p).join("\n")).not.toContain("All checks passed");
   details.get("checks")!.resolve({ ...basic, loaded: ["checks"], checks: [{ title: "lint", state: "failed" }] });
   await Bun.sleep(0);
   p.selectTab("discussion");
-  expect(calls).toEqual(["checks", "discussion"]);
+  expect(calls).toEqual(["stack", "checks", "discussion"]);
   expect(screen(p).join("\n")).not.toContain("No comments");
   details.get("discussion")!.reject(Error("discussion offline"));
   await Bun.sleep(0);
@@ -792,18 +795,19 @@ test("overview renders before readiness and loads only opened sections", async (
   expect(p.error).toBe("");
   expect(p.key({ text: "d" })).toEqual({ name: "pull-request-diff" });
   p.selectTab("stack");
-  expect(calls).toEqual(["checks", "discussion", "stack"]);
+  expect(calls).toEqual(["stack", "checks", "discussion"]);
   expect(screen(p).join("\n")).not.toContain("No related PRs");
+  const previousStack = details.get("stack")!;
   const next = snapshot(13);
   cache.cached = async () => ({ ...next, loaded: [] });
   await p.show(next.ref);
-  details.get("stack")!.resolve({ ...basic, loaded: ["stack"] });
+  previousStack.resolve({ ...basic, loaded: ["stack"] });
   await Bun.sleep(0);
   expect(p.snapshot?.ref.url).toBe(next.ref.url);
 });
 
 test("a refresh reloads the open section after an older section request finishes", async () => {
-  const old = { ...snapshot(), loaded: [] as ("discussion" | "checks" | "stack")[] },
+  const old = { ...snapshot(), loaded: ["stack"] as ("discussion" | "checks" | "stack")[] },
     fresh = { ...old, fetched: old.fetched + 1 },
     p = new Panel(),
     pending = deferred<typeof old>();

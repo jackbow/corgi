@@ -1336,7 +1336,6 @@
   "Split right": "Разделить вправо",
   "Squash and merge": "Объединить коммиты и слить",
   "Stack": "Стек",
-  "Stack (${position}/${total})": "Стек (${position}/${total})",
   "Stack · base → dependent PRs": "Стек · база → зависимые PR",
   "Staged the update from ${version}; automatic updates are off. Run corgi update to apply it.": "Обновление с ${version} подготовлено; автообновления выключены. Выполните corgi update для установки.",
   "Staging in ${path}": "Подготовка в ${path}",
