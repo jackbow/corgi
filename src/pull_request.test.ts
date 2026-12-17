@@ -814,6 +814,32 @@ test("patches share in-flight reads, cache by both revisions and retry failures"
   expect(reads).toBe(4);
 });
 
+test("readiness keeps the signed-in approval after a later comment", async () => {
+  const s = snapshot();
+  const client = new Client(async args => {
+    expect(args.join(" ")).toContain("viewer { login }");
+    return JSON.stringify({
+      data: {
+        viewer: { login: "me" },
+        repository: {
+          pullRequest: {
+            headRefOid: s.head,
+            viewerLatestReview: { state: "COMMENTED" },
+            latestOpinionatedReviews: {
+              nodes: [
+                { viewerDidAuthor: false, state: "CHANGES_REQUESTED" },
+                { viewerDidAuthor: true, state: "APPROVED" },
+              ],
+            },
+            reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } },
+          },
+        },
+      },
+    });
+  });
+  expect((await client.status(s, false)).viewerReview).toEqual({ author: "me", state: "APPROVED" });
+});
+
 test("lightweight readiness paginates thread flags without loading their bodies or individual checks", async () => {
   const s = snapshot(),
     calls: string[][] = [];

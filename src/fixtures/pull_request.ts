@@ -15,6 +15,7 @@ export function snapshot(number = 12): Snapshot {
     base: "b".repeat(40),
     headBranch: "topic",
     baseBranch: "main",
+    viewerReview: { author: "me", state: "" },
     reviewers: ["reviewer"],
     reviews: [],
     labels: ["bug"],

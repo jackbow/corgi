@@ -64,6 +64,7 @@ export interface Snapshot {
   base: string;
   headBranch: string;
   baseBranch: string;
+  viewerReview?: Review;
   reviewers: string[];
   reviews: Review[];
   labels: string[];
@@ -490,14 +491,20 @@ export class Client {
       [owner, name] = ref.repo.split("/");
     let after = "",
       unresolved = 0,
+      viewerReview: Review | undefined,
       checkSummary: Snapshot["checkSummary"];
     do {
       const data = await this.graphql(
-        "query($owner:String!,$name:String!,$number:Int!,$after:String) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid commits(last:1) { nodes { commit { statusCheckRollup { state } } } } reviewThreads(first:100,after:$after) { nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }",
+        "query($owner:String!,$name:String!,$number:Int!,$after:String) { viewer { login } repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid viewerLatestReview { state } latestOpinionatedReviews(first:100) { nodes { viewerDidAuthor state } } commits(last:1) { nodes { commit { statusCheckRollup { state } } } } reviewThreads(first:100,after:$after) { nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }",
         { owner, name, number: ref.number, ...(after ? { after } : {}) },
       );
       const pr = object(object(data.repository).pullRequest);
       if (pr.headRefOid !== fresh.head) throw Error("PR changed while loading readiness; refresh to retry");
+      const author = string(object(data.viewer).login);
+      // A later comment does not revoke an approval.
+      const opinion = array(object(pr.latestOpinionatedReviews).nodes).find(r => object(r).viewerDidAuthor === true);
+      if (author)
+        viewerReview = { author, state: string(object(opinion).state) || string(object(pr.viewerLatestReview).state) };
       const rollup = object(object(object(array(object(pr.commits).nodes)[0]).commit).statusCheckRollup);
       switch (rollup.state) {
         case "SUCCESS":
@@ -521,7 +528,7 @@ export class Client {
       after = info.hasNextPage ? string(info.endCursor) : "";
       if (info.hasNextPage && !after) throw Error("GitHub returned an invalid threads cursor");
     } while (after);
-    return { ...fresh, checkSummary, unresolved, statusFetched: Date.now() };
+    return { ...fresh, viewerReview, checkSummary, unresolved, statusFetched: Date.now() };
   }
   diff(snapshot: Snapshot): Promise<string> {
     return this.execute([
@@ -784,6 +791,7 @@ export class Cache {
       !refresh && latest
         ? {
             ...latest,
+            viewerReview: fresh.viewerReview,
             checkSummary: fresh.checkSummary,
             unresolved: fresh.unresolved,
             statusFetched: fresh.statusFetched,
@@ -858,6 +866,8 @@ function validSnapshot(value: unknown, ref: Ref): value is Snapshot {
     typeof v.fetched === "number" &&
     Number.isFinite(v.fetched) &&
     ["reviewers", "labels"].every(key => Array.isArray(v[key]) && array(v[key]).every(s => typeof s === "string")) &&
+    (v.viewerReview === undefined ||
+      (typeof object(v.viewerReview).author === "string" && typeof object(v.viewerReview).state === "string")) &&
     Array.isArray(v.reviews) &&
     v.reviews.every(r => typeof object(r).author === "string" && typeof object(r).state === "string") &&
     Array.isArray(v.comments) &&

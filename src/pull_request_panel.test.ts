@@ -154,6 +154,27 @@ test("framed tabs, checks and discussion use mouse and keyboard actions", () => 
   p.key({ named: "tab" });
   expect(p.key({ named: "enter" })).toEqual({ name: "zoom" });
 });
+test("the viewer appears once and GitHub approval disables both approval paths", () => {
+  const p = new Panel(),
+    s = snapshot();
+  p.ref = s.ref;
+  p.snapshot = s;
+  s.reviewers = ["Me"];
+  s.reviews = [{ author: "me", state: "COMMENTED" }];
+  expect(screen(p, 90, 50).join("\n")).toContain("@me (you) · Review requested");
+  s.viewerReview = { author: "me", state: "APPROVED" };
+  const text = screen(p, 90, 50).join("\n");
+  expect(text).toContain("@me (you) · Approved");
+  expect(text.match(/@me/gi)).toHaveLength(1);
+  expect(text).toContain("[ Approve ]");
+  expect(p.rows(90).some(row => row.action?.name === "pull-request-approve")).toBe(false);
+  p.requestConfirmation("approve");
+  expect(p.confirmation).toBeNull();
+  s.viewerReview.state = "DISMISSED";
+  p.requestConfirmation("approve");
+  expect(p.confirmation?.kind).toBe("approve");
+});
+
 test("approval asks for confirmation on the displayed revision", () => {
   const p = new Panel(),
     s = snapshot();

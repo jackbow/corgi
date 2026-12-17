@@ -88,7 +88,7 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 
 ## GitHub PR viewer
 
-- Choose **Approve** or press Shift+A on an open, ready PR. Confirm the repository, PR number and revision with Enter, or cancel with Esc. Approval is bound to the displayed commit.
+- Choose **Approve** or press Shift+A on an open, ready PR. Confirm the repository, PR number and revision with Enter, or cancel with Esc. Approval is bound to the displayed commit. Reviewers lists your signed-in account first. An existing GitHub approval disables both the button and shortcut.
 
 - Option-click a GitHub PR link in chat to open its diff directly. Plain clicks open details; Cmd-click stays with the terminal’s browser handler. `corgi action pull-request-diff URL` also opens a linked diff directly.
 - Detected chat PR links prefetch basic metadata with two background requests at a time, sharing reads with the conversation list and viewer. Repeated mentions are deduplicated; open PR metadata is refreshed on access after one minute. Older cached entries are upgraded on demand to retain creation and update dates in the PR list.

@@ -69,10 +69,6 @@ export class Panel {
   private sectionErrors = new Map<pr.Section, string>();
   busy = false;
   error = "";
-  private approved?: Pick<pr.Snapshot, "ref" | "head">;
-  private approvedRevision(s: pr.Snapshot): boolean {
-    return this.approved?.ref.url === s.ref.url && this.approved.head === s.head;
-  }
   confirmation: { snapshot: pr.Snapshot; kind: "merge" | "enable-auto" | "approve" } | null = null;
   unresolvedOnly = false;
   checksOpen = false;
@@ -204,7 +200,12 @@ export class Panel {
       if (generation === this.generation) {
         this.refreshing = false;
         void this.loadVisible();
-        if (this.snapshot && (!this.snapshot.statusFetched || Date.now() - this.snapshot.statusFetched >= pr.stale_ms))
+        if (
+          this.snapshot &&
+          (!this.snapshot.viewerReview ||
+            !this.snapshot.statusFetched ||
+            Date.now() - this.snapshot.statusFetched >= pr.stale_ms)
+        )
           void this.refreshStatus(false);
         this.changed();
       }
@@ -277,7 +278,8 @@ export class Panel {
     this.changed();
     try {
       await this.cache.client.mutate(snapshot, mutation);
-      if (mutation.kind === "approve") this.approved = { ref: snapshot.ref, head: snapshot.head };
+      if (mutation.kind === "approve" && snapshot.viewerReview && this.snapshot === snapshot)
+        this.snapshot = { ...snapshot, viewerReview: { ...snapshot.viewerReview, state: "APPROVED" } };
       // Refresh the PR that changed even if the user navigated elsewhere.
       const fresh = await this.cache.refresh(snapshot.ref, true);
       if (this.ref?.url === fresh.ref.url) this.snapshot = fresh;
@@ -302,7 +304,7 @@ export class Panel {
       this.snapshot.draft
     )
       return;
-    if (kind === "approve" && this.approvedRevision(this.snapshot)) return;
+    if (kind === "approve" && (!this.snapshot.viewerReview || this.snapshot.viewerReview.state === "APPROVED")) return;
     this.confirmation = { snapshot: this.snapshot, kind };
     this.top = this.cursor = 0;
     this.selected = 6;
@@ -470,8 +472,9 @@ export class Panel {
       if (unresolved) button(i18n.t`${unresolved} unresolved comments →`, action("tab", "discussion"), "warm");
       if (s.state === "OPEN") {
         if (!s.draft) {
-          if (this.approvedRevision(s)) prose(i18n.t`You approved this revision`, "accent");
-          else if (actionable) button("[ " + i18n.t`Approve` + " · A ]", action("approve"), "accent");
+          if (actionable && s.viewerReview && s.viewerReview.state !== "APPROVED")
+            button("[ " + i18n.t`Approve` + " · A ]", action("approve"), "accent");
+          else prose("[ " + i18n.t`Approve` + " ]", "muted");
           if (actionable) button("[ " + i18n.t`Merge` + " · m ]", action("merge"));
           else prose("[ " + i18n.t`Merge` + " ]", "muted");
         }
@@ -524,10 +527,18 @@ export class Panel {
         }
       }
       section(i18n.t`Reviewers`);
-      if (!s.reviewers.length && !s.reviews.length) prose(i18n.t`none`, "muted");
-      for (const reviewer of s.reviewers) prose("○ @" + reviewer, "warm");
+      const viewer = s.viewerReview;
+      const isViewer = (login: string) => login.toLowerCase() === viewer?.author.toLowerCase();
+      if (viewer) {
+        const login = viewer.author;
+        const state =
+          human(viewer.state) || (s.reviewers.some(isViewer) ? i18n.t`Review requested` : i18n.t`Not reviewed`);
+        prose(i18n.t`@${login} (you) · ${state}`, viewer.state === "APPROVED" ? "accent" : "text");
+      } else if (!s.reviewers.length && !s.reviews.length) prose(i18n.t`none`, "muted");
+      for (const reviewer of s.reviewers) if (!isViewer(reviewer)) prose("○ @" + reviewer, "warm");
       for (const review of s.reviews)
-        prose("@" + review.author + " · " + human(review.state), review.state === "APPROVED" ? "accent" : "muted");
+        if (!isViewer(review.author))
+          prose("@" + review.author + " · " + human(review.state), review.state === "APPROVED" ? "accent" : "muted");
       if (s.labels.length) {
         section(i18n.t`Labels`);
         prose(s.labels.map(label => "[ " + label + " ]").join("  "), "muted");
