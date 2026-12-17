@@ -38,7 +38,11 @@ feature list and behavior changes.
   Resize, hide, search, expand, or collapse the file
   tree; use the draggable change minimap in full-file views. Fullscreen views capture
   mouse input, disable hidden workspace and agent hit targets, and suppress background hover cards. Tests start hidden
-  (`t` toggles them); `Z` toggles full-file context. PR diffs support refresh,
+  (`t` toggles them). **My files** (`m`) filters to your team. Both controls show
+  counts and **All files** shows how many files remain visible. Set
+  `~/.config/corgi/review-team.json` to
+  `{"team":"@org/team","workspace":"/path/to/checkouts"}` for local ownership
+  and PR diffs. `Z` toggles full-file context. PR diffs support refresh,
   stale indicators, and reopening with Cmd+Shift+B, retaining navigation and notes.
 - **CLI and task orchestration:** compact `list`/`ls` output, detailed
   `list --tree` and `get`, consistent session-name targeting, tracked command

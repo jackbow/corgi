@@ -52,6 +52,7 @@ function totals(value: any): service.Totals {
 function change(value: any): git.Change {
   return {
     path: str(value?.path),
+    ...(typeof value?.mine === "boolean" ? { mine: value.mine } : {}),
     from: strOrNull(value?.from),
     kind: kinds.find(k => k === value?.kind) ?? "modified",
     adds: numOrNull(value?.adds),

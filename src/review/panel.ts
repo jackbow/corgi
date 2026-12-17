@@ -153,6 +153,7 @@ const keyGroups = (): KeyGroup[] => [
       [i18n.t`Fold file`, "x"],
       ["Hunks / full file", "Z"],
       ["Show / hide tests", "t"],
+      [i18n.t`My files`, "m"],
       ["Fullscreen", "cmd+shift+enter"],
       [i18n.t`Wrap`, "w"],
       [i18n.t`Unified / split diff`, "S"],
@@ -187,6 +188,7 @@ export interface Saved {
   part: "tree" | "diff";
   split: boolean;
   hide_tests: boolean;
+  mine_only?: boolean;
   full_context: boolean;
   wrap: boolean;
   pick: string | null;
@@ -232,6 +234,7 @@ class Review {
   fullscreen = false;
   full_context = false;
   hide_tests = true;
+  mine_only = false;
   folder: string | null = null;
   folder_input: folders.Input | null = null;
   folder_error: string | null = null;
@@ -286,6 +289,9 @@ class Review {
   picker: { at: number; top: number } | null = null;
   find: Find | null = null;
   status: { text: string; warm: boolean } | null = null;
+}
+function allFiles(shown: number, total: number): string {
+  return i18n.t`All files (${shown} of ${total})`;
 }
 interface Listing {
   /** The first files the daemon lists; `totals` counts every one. */
@@ -810,6 +816,7 @@ export class Panel {
       part: r.part,
       split: r.split,
       hide_tests: r.hide_tests,
+      mine_only: r.mine_only,
       full_context: r.full_context,
       wrap: r.wrap,
       pick: r.pick,
@@ -944,7 +951,9 @@ export class Panel {
       ...listed,
       changes: listed.changes.filter(
         ch =>
-          (!prefix || inside(ch.path) || (!!ch.from && inside(ch.from))) && (!r.hide_tests || !test_path.test(ch.path)),
+          (!r.mine_only || ch.mine) &&
+          (!prefix || inside(ch.path) || (!!ch.from && inside(ch.from))) &&
+          (!r.hide_tests || !test_path.test(ch.path)),
       ),
     };
   }
@@ -1474,8 +1483,8 @@ export class Panel {
     r.landmark = null;
     void this.refresh();
   }
-  private toggleTests(r: Review): void {
-    r.hide_tests = !r.hide_tests;
+  private toggleFilter(r: Review, filter: "hide_tests" | "mine_only"): void {
+    r[filter] = !r[filter];
     r.landmark = null;
     r.tree_top = 0;
     r.find = null;
@@ -1844,8 +1853,11 @@ export class Panel {
       case "S":
         this.toggleSplit(r);
         break;
+      case "m":
+        this.toggleFilter(r, "mine_only");
+        break;
       case "t":
-        this.toggleTests(r);
+        this.toggleFilter(r, "hide_tests");
         break;
       case "v":
         r.part = "diff";
@@ -2043,6 +2055,7 @@ export class Panel {
   }
   private jumpToNote(r: Review, n: notes.Note): void {
     if (test_path.test(n.path)) r.hide_tests = false;
+    if (r.mine_only && !this.current()?.changes.some(ch => ch.path === n.path)) r.mine_only = false;
     const co = this.checkout();
     if (
       n.root &&
@@ -2688,19 +2701,45 @@ export class Panel {
     let dx = 1;
     for (const [part, fg] of parts) dx = c.text(dx, head, part, fg, null, false, room + 1 - dx);
     for (let i = 0; i < c.w; i++) c.put(i, head + 1, "─", colors.line);
-    c.text(1, head + 1, " r folder ", colors.muted);
-    c.hit(1, head + 1, 10, 1, { act: () => this.openFolder(r) });
-    const tests_label = r.hide_tests ? " t show tests " : " t hide tests ",
-      tests_end = c.text(11, head + 1, tests_label, r.hide_tests ? colors.strong : colors.muted, null, r.hide_tests);
-    c.hit(11, head + 1, tests_label.length, 1, { act: () => this.toggleTests(r) });
+    const allChanges = listed ? co.listings.get(sourceKey(listed.source))!.changes : [],
+      tests = allChanges.filter(ch => test_path.test(ch.path)).length,
+      mine = allChanges.filter(ch => ch.mine).length,
+      tests_label = ` t ${r.hide_tests ? "show" : "hide"} tests (${tests}) `,
+      mine_label = " m " + i18n.t`My files` + ` (${mine}) `,
+      sortWidth =
+        listed?.edited && !r.tree_hidden
+          ? displayWidth(i18n.t` sort: ` + i18n.t`name` + " ↑ · " + i18n.t`last edit`) + 4
+          : 0,
+      compact = 11 + tests_label.length + displayWidth(mine_label) + sortWidth > c.w,
+      folder = compact ? " r " : " r folder ";
+    const start = c.text(1, head + 1, folder, colors.muted);
+    c.hit(1, head + 1, folder.length, 1, { act: () => this.openFolder(r) });
+    const tests_end = c.text(
+      start,
+      head + 1,
+      tests_label,
+      r.hide_tests ? colors.strong : colors.muted,
+      null,
+      r.hide_tests,
+    );
+    c.hit(start, head + 1, tests_label.length, 1, { act: () => this.toggleFilter(r, "hide_tests") });
+    const filters_end = c.text(
+      tests_end,
+      head + 1,
+      mine_label,
+      r.mine_only ? colors.bg : colors.muted,
+      r.mine_only ? colors.accent : null,
+      r.mine_only,
+    );
+    c.hit(tests_end, head + 1, displayWidth(mine_label), 1, { act: () => this.toggleFilter(r, "mine_only") });
     const paths = listed?.changes.map(ch => ch.path) ?? [],
       directories = this.listRows(r, paths, listed?.edited ?? null).filter(row => row.kind === "dir"),
       expand = directories.some(row => !row.open),
       tree_label = expand ? i18n.t`Expand all` : i18n.t`Collapse all`,
-      controls_end = tests_end + (directories.length && !r.tree_hidden ? displayWidth(tree_label) + 3 : 0);
-    if (directories.length && !r.tree_hidden) {
-      c.text(tests_end + 1, head + 1, tree_label, colors.muted);
-      c.hit(tests_end + 1, head + 1, displayWidth(tree_label), 1, {
+      controls_end = filters_end + (directories.length && !r.tree_hidden ? displayWidth(tree_label) + 3 : 0);
+    if (directories.length && !r.tree_hidden && controls_end <= c.w) {
+      c.text(filters_end + 1, head + 1, tree_label, colors.muted);
+      c.hit(filters_end + 1, head + 1, displayWidth(tree_label), 1, {
         act: () => {
           r.toggled = new Set(
             tree
@@ -2721,14 +2760,7 @@ export class Panel {
       ];
       // Up is A to Z or oldest first; each sort starts the way it's most read.
       const arrow = (r.sort === "name") !== r.reversed ? " ↑" : " ↓";
-      let sx =
-        c.w -
-        2 -
-        sorts.reduce((s, [, label]) => s + displayWidth(label), 0) -
-        arrow.length -
-        displayWidth(i18n.t` sort: `) -
-        " · ".length -
-        1;
+      let sx = c.w - sortWidth + 1;
       if (sx > controls_end) {
         sx = c.text(sx, head + 1, i18n.t` sort: `, colors.faint);
         for (const [sort, label] of sorts) {
@@ -2750,22 +2782,32 @@ export class Panel {
       c.text(2, ty, r.scope === "commits" ? i18n.t`Pick a commit with g.` : i18n.t`Reading git…`, colors.muted);
       ty += 1;
     } else if (changes.length === 0) {
+      if (!r.tree_hidden) c.text(3, ty++, allFiles(0, listed.totals.files), colors.muted);
       c.text(
         2,
         ty,
-        r.hide_tests
-          ? "No changes match this view. t shows tests."
-          : r.scope === "all"
-            ? i18n.t`Nothing changed on ${name} yet.`
-            : r.scope === "uncommitted"
-              ? i18n.t`No uncommitted changes.`
-              : i18n.t`This commit changed nothing.`,
+        r.mine_only
+          ? "No matches. m shows all teams."
+          : r.hide_tests
+            ? "No changes match this view. t shows tests."
+            : r.scope === "all"
+              ? i18n.t`Nothing changed on ${name} yet.`
+              : r.scope === "uncommitted"
+                ? i18n.t`No uncommitted changes.`
+                : i18n.t`This commit changed nothing.`,
         colors.muted,
       );
       ty += 1;
     } else if (!r.tree_hidden && r.fullscreen && c.w >= 50 && c.h - ty > 2) {
       const max = c.w - 1 - min_width,
-        width = Math.min(max, r.tree_width ?? Math.min(38, Math.max(18, Math.floor(c.w * 0.28)))),
+        width = Math.min(
+          max,
+          r.tree_width ??
+            Math.min(
+              38,
+              Math.max(displayWidth(allFiles(changes.length, listed.totals.files)) + 3, Math.floor(c.w * 0.28)),
+            ),
+        ),
         height = c.h - ty - 1;
       this.tree_divider = { x: c.x + width, y: c.y + ty, h: height, left: c.x, max };
       const sidebar = c.view(0, ty, width, height);
@@ -2908,13 +2950,8 @@ export class Panel {
       const right: [string, palette.Rgb][] = [];
       if (row.kind === "all") {
         c.text(indent, y, "≡", on ? colors.strong : colors.muted, bg, true);
-        c.text(indent + 2, y, i18n.t`All files`, on ? colors.strong : colors.text, bg, on);
-        // Past the daemon's limit, the list holds the first files.
-        if (total > changes.length) {
-          const shown = changes.length.toLocaleString("en-US"),
-            all = total.toLocaleString("en-US");
-          right.push([i18n.t`first ${shown} of ${all}`, colors.faint]);
-        }
+        const label = allFiles(changes.length, total);
+        c.text(indent + 2, y, label, on ? colors.strong : colors.text, bg, on);
         c.hit(0, y, c.w, 1, {
           act: () => {
             r.part = "tree";

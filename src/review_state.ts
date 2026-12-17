@@ -48,6 +48,7 @@ function read(file: string): Record<string, State> {
         state.diff !== null &&
         (!nullableString(d.folder) ||
           !nullableString(d.path) ||
+          (d.mine_only !== undefined && typeof d.mine_only !== "boolean") ||
           !nullableString(d.pick) ||
           !["all", "uncommitted", "commits"].includes(String(d.scope)) ||
           !["tree", "diff"].includes(String(d.part)) ||

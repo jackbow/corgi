@@ -654,7 +654,7 @@ test("test filtering matches only test filenames and test folders and stays with
     expect(body()).toContain("t show tests");
     for (const file of hidden) expect(body()).not.toContain(file.split("/").pop()!);
     for (const file of kept) expect(body()).toContain(file.split("/").pop()!);
-    expect(screen(p, 40, 40).join("\n")).toContain("r folder  t show tests");
+    expect(screen(p, 40, 40).join("\n")).toContain("t show tests (5)  m My files (0)");
     key(p, "u");
     await settle(p);
     for (const file of hidden) expect(body()).not.toContain(file.split("/").pop()!);
@@ -2252,5 +2252,46 @@ test("find on all files reads past the window until every file is searched", asy
   } finally {
     p.hide();
     rmSync(join(root, "many"), { recursive: true, force: true });
+  }
+});
+
+test("My files and test filters compose, count the whole diff and recover from zero matches", () => {
+  const p = new panel.Panel(local());
+  const files = remote.files(
+    ["other.ts", "mine.ts", "unit.test.ts", "other.test.ts"]
+      .map(path => `diff --git a/${path} b/${path}\n@@ -1 +1 @@\n-old\n+new\n`)
+      .join(""),
+  );
+  files[1].change.mine = true;
+  files[2].change.mine = true;
+  p.showRemote("https://github.com/acme/app/pull/12", "PR", "b".repeat(40), "a".repeat(40), files, null);
+  try {
+    const rows = screen(p, 100, 40);
+    const y = rows.findIndex(row => row.includes("My files (2)"));
+    expect(rows[y]).toContain("show tests (2)");
+    expect(rows.join("\n")).toContain("All files (2 of 4)");
+    const x = rows[y].indexOf("My files");
+    p.mouse("press", x, y);
+    p.mouse("release", x, y);
+    const body = () => screen(p, 100, 40).join("\n");
+    expect(body()).toContain("All files (1 of 4)");
+    expect(body()).not.toContain("other.ts");
+    expect(p.review(-3).path).toBe("mine.ts");
+    expect(p.saved()?.mine_only).toBe(true);
+    key(p, "t");
+    expect(body()).toContain("hide tests (2)");
+    expect(body()).toContain("All files (2 of 4)");
+    expect(body()).toContain("unit.test.ts");
+    expect(body()).not.toContain("other.test.ts");
+    key(p, "m");
+    expect(body()).toContain("All files (4 of 4)");
+    files[1].change.mine = false;
+    key(p, "m");
+    key(p, "t");
+    expect(body()).toContain("All files (0 of 4)");
+    key(p, "m");
+    expect(body()).toContain("All files (2 of 4)");
+  } finally {
+    p.hide();
   }
 });

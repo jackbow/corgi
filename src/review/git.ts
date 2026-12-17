@@ -18,6 +18,7 @@ const max_running = 6;
 
 export type ChangeKind = "added" | "modified" | "deleted" | "renamed" | "untracked";
 export interface Change {
+  mine?: boolean;
   path: string;
   /** The path before a rename. */
   from: string | null;

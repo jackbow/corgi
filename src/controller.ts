@@ -97,6 +97,7 @@ import * as pullRequestPanel from "./pull_request_panel";
 import * as conversationPRPanel from "./conversation_pr_panel";
 import * as conversationPRSearch from "./conversation_pr_search";
 import * as remoteDiff from "./review/remote";
+import * as ownership from "./review/ownership";
 import * as reviewState from "./review_state";
 import * as fileAccess from "./file_access";
 import * as fileRef from "./file_ref";
@@ -5647,6 +5648,11 @@ export class Controller {
       if (generation !== this.pr_diff_generation || this.reviewOwner() !== owner || !p.open || p.ref?.url !== ref.url)
         return;
       const patch = await p.cache.diff(snapshot);
+      const files = remoteDiff.files(patch);
+      await ownership.markPR(
+        snapshot.ref.repo,
+        files.map(file => file.change),
+      );
       if (
         generation !== this.pr_diff_generation ||
         this.reviewOwner() !== owner ||
@@ -5654,7 +5660,6 @@ export class Controller {
         p.ref?.url !== snapshot.ref.url
       )
         return;
-      const files = remoteDiff.files(patch);
       const review = new panel.Panel(this.reviewing.get(this.machine)!.reader);
       review.changed = this.local_review.changed;
       review.summarized = this.local_review.summarized;
@@ -5743,6 +5748,10 @@ export class Controller {
       const snapshot = await this.pr_cache.refresh(source.snapshot.ref),
         patch = await this.pr_cache.diff(snapshot),
         files = remoteDiff.files(patch);
+      await ownership.markPR(
+        snapshot.ref.repo,
+        files.map(file => file.change),
+      );
       if (this.pr_diffs.get(owner) !== review || !review.remote || review.remote !== snapshot.ref.url) return;
       review.showRemote(
         snapshot.ref.url,

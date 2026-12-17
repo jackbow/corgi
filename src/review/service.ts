@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type * as protocol from "../protocol";
 import * as git from "./git";
+import * as ownership from "./ownership";
 
 /** Files a listing names at most; its totals count every one. */
 export const max_listed = 3000;
@@ -217,6 +218,11 @@ export async function read(request: ReadRequest): Promise<Read> {
   }
   const { root, checkout, hash } = await within(running);
   const same = hash === request.known;
+  if (!same && root && checkout)
+    await ownership.mark(
+      root,
+      checkout.listings.flatMap(l => l.changes),
+    );
   return { root, hash, same, checkout: same ? null : checkout };
 }
 

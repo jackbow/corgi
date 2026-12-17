@@ -55,7 +55,8 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 - Full-file views show a clickable, draggable minimap with red deletion marks, green addition marks, and a viewport indicator. Grabbing the viewport preserves its position under the pointer; dragging beyond either end clamps to the file's bounds. The map follows wrapped rows, comments, and unified or split layouts.
 - Local and PR diffs open fullscreen. Cmd+Shift+Enter toggles between fullscreen and a pane beside the agent. Fullscreen diffs and PR details capture mouse input, preventing hidden workspace/agent navigation and background hover cards. Hidden sidebar rows have no hit targets; a leftover sidebar cursor or drawer yields to file selection, while dialogs above the diff keep their mouse input.
 - Fullscreen diffs show a full-height file tree on the left; pane mode keeps the resizable tree above the diff. Narrow fullscreen windows also stack the tree to leave room for code.
-- Test files are hidden by default; `t` shows or hides them. Saved per-conversation choices are retained.
+- Test files start hidden. Click their count or press `t` to toggle them. Click **My files** or press `m` to filter by team. Both counts include hidden files. **All files (shown of total)** reflects the combined filters. Both choices are saved per conversation.
+- Configure `~/.config/corgi/review-team.json` with `{"team":"@org/team","workspace":"/path/to/checkouts"}`. The diff viewer matches team reviewers in root and nested CODEREVIEW.toml path scopes, falling back to CODEOWNERS when the root config is absent. PR views read the local workspace’s repo by name. Ownership is path-based and independent of whether approval is required.
 - The bottom hint ribbon shows the clickable `Z` shortcut for switching between hunks and full-file context, including PR diffs.
 
 ## Task waits
