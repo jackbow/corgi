@@ -421,6 +421,8 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Animal Style takes its colors from them."]': () => `Animal Style 使用终端的配色。`,
     '["Answers in ","."]': v0 => `响应耗时 ${v0}。`,
     '["Appended to Corgi\'s launch command. Quotes supported."]': () => `追加到 Corgi 的启动命令。支持引号。`,
+    '["Approve"]': () => `批准`,
+    '["Approve ","?"]': v0 => `批准 ${v0}？`,
     '["Archive ",""]': v0 => `归档 ${v0}`,
     '["Archive ","?"]': v0 => `归档 ${v0}？`,
     '["Archive chat"]': () => `归档对话`,
@@ -1282,6 +1284,7 @@ ${v1} 使用该账号。
     '["Worktrees: enlarge terminal · Esc to close"]': () => `工作树：请扩大终端 · Esc 关闭`,
     '["Wrap"]': () => `自动换行`,
     '["Yesterday"]': () => `昨天`,
+    '["You approved this revision"]': () => `你已批准此版本`,
     '["You last said"]': () => `你上次说`,
     '["You\'re ready to go"]': () => `一切就绪`,
     '["Your host terminal needs to forward these shortcuts."]': () => `宿主终端需要转发这些快捷键。`,
@@ -2049,6 +2052,8 @@ ${v1} 使用该账号。
     '["Answers in ","."]': v0 => `応答時間：${v0}。`,
     '["Appended to Corgi\'s launch command. Quotes supported."]': () =>
       `Corgiが使う起動コマンドに追加します。引用符も使えます。`,
+    '["Approve"]': () => `承認`,
+    '["Approve ","?"]': v0 => `${v0}を承認しますか？`,
     '["Archive ",""]': v0 => `アーカイブ ${v0}`,
     '["Archive ","?"]': v0 => `${v0} をアーカイブしますか？`,
     '["Archive chat"]': () => `チャットをアーカイブ`,
@@ -2936,6 +2941,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["Worktrees: enlarge terminal · Esc to close"]': () => `ワークツリー：端末を広げてください · Escで閉じる`,
     '["Wrap"]': () => `折り返し`,
     '["Yesterday"]': () => `昨日`,
+    '["You approved this revision"]': () => `このリビジョンを承認しました`,
     '["You last said"]': () => `最後の発言`,
     '["You\'re ready to go"]': () => `準備ができました`,
     '["Your host terminal needs to forward these shortcuts."]': () =>
@@ -3702,6 +3708,8 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Answers in ","."]': v0 => `응답 시간: ${v0}.`,
     '["Appended to Corgi\'s launch command. Quotes supported."]': () =>
       `Corgi 실행 명령 뒤에 추가합니다. 따옴표를 사용할 수 있습니다.`,
+    '["Approve"]': () => `승인`,
+    '["Approve ","?"]': v0 => `${v0}을(를) 승인하시겠습니까?`,
     '["Archive ",""]': v0 => `보관함 ${v0}`,
     '["Archive ","?"]': v0 => `${v0}을(를) 보관할까요?`,
     '["Archive chat"]': () => `채팅 보관`,
@@ -4587,6 +4595,7 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["Worktrees: enlarge terminal · Esc to close"]': () => `작업 트리: 터미널을 늘려 주세요 · Esc 닫기`,
     '["Wrap"]': () => `자동 줄 바꿈`,
     '["Yesterday"]': () => `어제`,
+    '["You approved this revision"]': () => `이 리비전을 승인했습니다`,
     '["You last said"]': () => `마지막으로 한 말`,
     '["You\'re ready to go"]': () => `준비가 끝났어요`,
     '["Your host terminal needs to forward these shortcuts."]': () =>
@@ -5774,6 +5783,8 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Answers in ","."]': v0 => `Ответ за ${v0}.`,
     '["Appended to Corgi\'s launch command. Quotes supported."]': () =>
       `Добавляется к команде запуска Corgi. Кавычки поддерживаются.`,
+    '["Approve"]': () => `Одобрить`,
+    '["Approve ","?"]': v0 => `Одобрить ${v0}?`,
     '["Archive ",""]': v0 => `Архив ${v0}`,
     '["Archive ","?"]': v0 => `Архивировать ${v0}?`,
     '["Archive chat"]': () => `Архивировать чат`,
@@ -6733,6 +6744,7 @@ ${v1}, чтобы использовать этот аккаунт.
     '["Worktrees: enlarge terminal · Esc to close"]': () => `Рабочие деревья: увеличьте терминал · Esc закрыть`,
     '["Wrap"]': () => `Перенос строк`,
     '["Yesterday"]': () => `Вчера`,
+    '["You approved this revision"]': () => `Вы одобрили эту версию`,
     '["You last said"]': () => `Ваше последнее сообщение`,
     '["You\'re ready to go"]': () => `Всё готово к работе`,
     '["Your host terminal needs to forward these shortcuts."]': () => `Ваш терминал должен передавать эти сочетания.`,

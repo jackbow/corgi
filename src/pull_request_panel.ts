@@ -69,7 +69,11 @@ export class Panel {
   private sectionErrors = new Map<pr.Section, string>();
   busy = false;
   error = "";
-  confirmation: { snapshot: pr.Snapshot; kind: "merge" | "enable-auto" } | null = null;
+  private approved?: Pick<pr.Snapshot, "ref" | "head">;
+  private approvedRevision(s: pr.Snapshot): boolean {
+    return this.approved?.ref.url === s.ref.url && this.approved.head === s.head;
+  }
+  confirmation: { snapshot: pr.Snapshot; kind: "merge" | "enable-auto" | "approve" } | null = null;
   unresolvedOnly = false;
   checksOpen = false;
   openThreads = new Set<string>();
@@ -273,6 +277,7 @@ export class Panel {
     this.changed();
     try {
       await this.cache.client.mutate(snapshot, mutation);
+      if (mutation.kind === "approve") this.approved = { ref: snapshot.ref, head: snapshot.head };
       // Refresh the PR that changed even if the user navigated elsewhere.
       const fresh = await this.cache.refresh(snapshot.ref, true);
       if (this.ref?.url === fresh.ref.url) this.snapshot = fresh;
@@ -285,7 +290,7 @@ export class Panel {
       this.changed();
     }
   }
-  requestMerge(kind: "merge" | "enable-auto"): void {
+  requestConfirmation(kind: "merge" | "enable-auto" | "approve"): void {
     if (
       !this.snapshot ||
       this.refreshing ||
@@ -297,6 +302,7 @@ export class Panel {
       this.snapshot.draft
     )
       return;
+    if (kind === "approve" && this.approvedRevision(this.snapshot)) return;
     this.confirmation = { snapshot: this.snapshot, kind };
     this.top = this.cursor = 0;
     this.selected = 6;
@@ -385,6 +391,15 @@ export class Panel {
       const c = this.confirmation;
       const target = `${c.snapshot.ref.repo} #${c.snapshot.ref.number}`,
         head = c.snapshot.head.slice(0, 12);
+      if (c.kind === "approve") {
+        section(i18n.t`Approve ${target}?`);
+        prose(i18n.t`Head: ${head}`, "muted");
+        space();
+        button(i18n.t`Approve`, action("confirm", "approve"), "accent");
+        button(i18n.t`Cancel`, action("cancel"), "muted");
+        endCard();
+        return rows;
+      }
       section(c.kind === "merge" ? i18n.t`Merge ${target}?` : i18n.t`Enable auto-merge for ${target}?`);
       prose(i18n.t`Head: ${head}`, "muted");
       if (c.snapshot.stack.length) {
@@ -455,6 +470,8 @@ export class Panel {
       if (unresolved) button(i18n.t`${unresolved} unresolved comments →`, action("tab", "discussion"), "warm");
       if (s.state === "OPEN") {
         if (!s.draft) {
+          if (this.approvedRevision(s)) prose(i18n.t`You approved this revision`, "accent");
+          else if (actionable) button("[ " + i18n.t`Approve` + " · A ]", action("approve"), "accent");
           if (actionable) button("[ " + i18n.t`Merge` + " · m ]", action("merge"));
           else prose("[ " + i18n.t`Merge` + " ]", "muted");
         }
@@ -677,6 +694,7 @@ export class Panel {
       o: action("browser"),
       v: action("ready"),
       u: action("filter"),
+      A: action("approve"),
       a: action("auto"),
       s: action("status"),
       m: action("merge"),

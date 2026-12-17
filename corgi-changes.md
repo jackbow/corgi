@@ -88,6 +88,8 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 
 ## GitHub PR viewer
 
+- Choose **Approve** or press Shift+A on an open, ready PR. Confirm the repository, PR number and revision with Enter, or cancel with Esc. Approval is bound to the displayed commit.
+
 - Option-click a GitHub PR link in chat to open its diff directly. Plain clicks open details; Cmd-click stays with the terminal’s browser handler. `corgi action pull-request-diff URL` also opens a linked diff directly.
 - Detected chat PR links prefetch basic metadata with two background requests at a time, sharing reads with the conversation list and viewer. Repeated mentions are deduplicated; open PR metadata is refreshed on access after one minute. Older cached entries are upgraded on demand to retain creation and update dates in the PR list.
 - Detaching cancels the viewer's GitHub requests and clears queued PR metadata reads, so background prefetches do not delay returning to the shell.

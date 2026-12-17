@@ -173,6 +173,7 @@ export const specs = {
   "pull-request-retry": "[]const u8",
   "pull-request-thread": "[]const u8",
   "pull-request-auto": "void",
+  "pull-request-approve": "void",
   "pull-request-merge": "void",
   "pull-request-confirm": "[]const u8",
   "pull-request-cancel": "void",

@@ -139,6 +139,30 @@ test("GitHub reads paginate comments/checks, keep latest reviews/statuses, and f
       .every(c => c.includes("--paginate") && c.includes("--slurp")),
   ).toBe(true);
 });
+test("approval posts only for the reviewed head of an open PR", async () => {
+  const s = snapshot(),
+    calls: string[][] = [];
+  const client = new Client(async args => {
+    calls.push(args);
+    return JSON.stringify({ state: "open", head: { sha: s.head } });
+  });
+  await client.mutate(s, { kind: "approve" });
+  expect(calls[1]).toEqual([
+    "api",
+    "--method",
+    "POST",
+    "repos/acme/app/pulls/12/reviews",
+    "-f",
+    "event=APPROVE",
+    "-f",
+    "commit_id=" + s.head,
+  ]);
+  await expect(client.mutate({ ...s, head: "b".repeat(40) }, { kind: "approve" })).rejects.toThrow("changed");
+  await expect(client.mutate({ ...s, draft: true }, { kind: "approve" })).rejects.toThrow();
+  await expect(client.mutate({ ...s, state: "CLOSED" }, { kind: "approve" })).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+});
+
 test("merge mutations target the viewed head and method, without admin bypass or branch deletion", async () => {
   const calls: string[][] = [],
     client = new Client(async args => {

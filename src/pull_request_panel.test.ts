@@ -154,6 +154,21 @@ test("framed tabs, checks and discussion use mouse and keyboard actions", () => 
   p.key({ named: "tab" });
   expect(p.key({ named: "enter" })).toEqual({ name: "zoom" });
 });
+test("approval asks for confirmation on the displayed revision", () => {
+  const p = new Panel(),
+    s = snapshot();
+  p.ref = s.ref;
+  p.snapshot = s;
+  expect(click(p, screen(p), "Approve · A")).toEqual({ name: "pull-request-approve" });
+  expect(p.key({ text: "A" })).toEqual({ name: "pull-request-approve" });
+  p.requestConfirmation("approve");
+  const modal = screen(p).join("\n");
+  expect(modal).toContain("Approve acme/app #12?");
+  expect(modal).toContain(s.head.slice(0, 12));
+  expect(p.key({ named: "escape" })).toEqual({ name: "pull-request-cancel" });
+  expect(p.key({ named: "enter" })).toEqual({ name: "pull-request-confirm", value: "approve" });
+});
+
 test("narrow panels retain fixed actions while scrolling and cancel dragged clicks", () => {
   const p = new Panel(),
     s = snapshot();
@@ -209,14 +224,14 @@ test("merge requires method confirmation on the displayed snapshot and is blocke
   p.snapshot = s;
   p.ref = s.ref;
   p.refreshing = true;
-  p.requestMerge("merge");
+  p.requestConfirmation("merge");
   expect(p.confirmation).toBeNull();
   p.refreshing = false;
   p.error = "offline";
-  p.requestMerge("merge");
+  p.requestConfirmation("merge");
   expect(p.confirmation).toBeNull();
   p.error = "";
-  p.requestMerge("merge");
+  p.requestConfirmation("merge");
   expect(p.confirmation?.snapshot.head).toBe(s.head);
   screen(p);
   expect(p.key({ named: "enter" })).toEqual({ name: "pull-request-confirm", value: "squash" });
@@ -512,7 +527,7 @@ test("stack tab reports base-first position and stack merge confirmation warns a
   s.stack = [node(13, "child", s.headBranch), node(11, "parent", "main")];
   const rows = screen(p, 90, 50);
   expect(click(p, rows, "Stack (2/3)")).toEqual({ name: "pull-request-tab", value: "stack" });
-  p.requestMerge("merge");
+  p.requestConfirmation("merge");
   const text = screen(p, 90, 50).join("\n");
   expect(text).toContain("part of a stack of 3 PRs");
   expect(text).toContain("dependents may need updating");

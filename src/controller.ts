@@ -4950,16 +4950,22 @@ export class Controller {
         const p = this.pull_request;
         if (p.snapshot?.autoMerge) {
           if (!p.refreshing && !p.error) void p.mutate({ kind: "disable-auto" });
-        } else p.requestMerge("enable-auto");
+        } else p.requestConfirmation("enable-auto");
         break;
       }
+      case "pull-request-approve":
+        this.pull_request.requestConfirmation("approve");
+        break;
       case "pull-request-merge":
-        this.pull_request.requestMerge("merge");
+        this.pull_request.requestConfirmation("merge");
         break;
       case "pull-request-confirm": {
         const confirmation = this.pull_request.confirmation,
           method = act.value;
-        if (confirmation && (method === "squash" || method === "merge" || method === "rebase"))
+        if (!confirmation) break;
+        if (confirmation.kind === "approve") {
+          if (method === "approve") void this.pull_request.mutate({ kind: "approve" }, confirmation.snapshot);
+        } else if (method === "squash" || method === "merge" || method === "rebase")
           void this.pull_request.mutate({ kind: confirmation.kind, method }, confirmation.snapshot);
         break;
       }

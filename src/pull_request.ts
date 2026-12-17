@@ -127,6 +127,7 @@ export type Mutation =
   | { kind: "merge" | "enable-auto"; method: Method }
   | { kind: "disable-auto" }
   | { kind: "comment"; body: string; thread?: string }
+  | { kind: "approve" }
   | { kind: "ready" }
   | { kind: "retry"; check?: string };
 export type Run = (args: string[], quit?: subprocess.Quit) => Promise<string>;
@@ -593,6 +594,24 @@ export class Client {
           job ? `${endpoint}/actions/jobs/${job}/rerun` : `${endpoint}/check-runs/${check.id}/rerequest`,
         ]);
       }
+      return;
+    }
+    if (mutation.kind === "approve") {
+      if (snapshot.state !== "OPEN" || snapshot.draft) throw new Error("Only open, ready PRs can be approved");
+      const endpoint = `repos/${snapshot.ref.repo}/pulls/${snapshot.ref.number}`;
+      const current = object(JSON.parse(await this.execute(["api", endpoint])));
+      if (current.state !== "open" || current.draft || object(current.head).sha !== snapshot.head)
+        throw new Error("The PR changed; refresh before approving");
+      await this.execute([
+        "api",
+        "--method",
+        "POST",
+        endpoint + "/reviews",
+        "-f",
+        "event=APPROVE",
+        "-f",
+        "commit_id=" + snapshot.head,
+      ]);
       return;
     }
     if (mutation.kind === "ready") {
