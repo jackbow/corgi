@@ -700,7 +700,7 @@ export class Panel {
     const shortcuts: Record<string, Action> = {
       c: action("comment"),
       q: action("close"),
-      escape: action(this.confirmation ? "cancel" : "leave"),
+      escape: action(this.confirmation ? "cancel" : "close"),
       d: action("diff"),
       r: action("refresh"),
       R: action("retry", ""),

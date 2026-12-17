@@ -6349,6 +6349,10 @@ test("PR panel mouse releases select tabs and controls through viewer actions", 
     expect(s.pull_request.confirmation?.snapshot).toEqual(snapshot);
     await s.reviewKey({ named: "escape" });
     expect(s.pull_request.confirmation).toBeNull();
+    expect(s.pull_request.open).toBe(true);
+    await s.reviewKey({ named: "escape" });
+    expect(s.pull_request.open).toBe(false);
+    expect(s.keyboard).toBe("pane");
   } finally {
     viewer.close(s);
   }
