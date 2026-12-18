@@ -29,7 +29,7 @@ feature list and behavior changes.
   messages, including later mentions by number. Cmd+Ctrl+G toggles a resizable
   list between workspace navigation and the conversation, with repository
   grouping, sorting, cached titles and relative timestamps, and folded merged PRs. Visibility
-  is saved per conversation. Cmd+K searches chat history across workspaces, with working chats first, open chats sorted by last activity, and closed chats in gray. Ctrl+R shows previously viewed chats that are still open. Cmd+Left/Right goes back or forward across workspaces, skipping closed, sleeping and archived chats.
+  is saved per conversation. Cmd+K searches chat history across workspaces, with working chats first, open chats sorted by last activity, and closed chats in gray. Ctrl+R lists each open chat once, most recently viewed first. Cmd+Left/Right goes back or forward across workspaces, skipping closed, sleeping and archived chats.
 - **Code colors:** diffs, file panes, and chat code blocks share Shiki highlighting, with
   VS Code Dark+ (default), VS Code Light+, and Terminal palettes in Settings.
   Preview both backgrounds, save or cancel, and recolor open views immediately.

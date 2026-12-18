@@ -359,6 +359,35 @@ test("Cmd+arrows and Cmd+K Viewed share browser order across workspaces", async 
   }
 });
 
+test("revisiting chats moves them to the end without bouncing on Back", async () => {
+  const { s } = recording(folders("/a", "/b", "/c"));
+  try {
+    for (const id of [1, 2, 3, 2, 3, 2]) {
+      Object.assign(s.pane(id).agent, { provider: "codex", session: String(id) });
+      s.focusPane(id);
+      s.frame();
+    }
+    const back = bytes("\x1b[57350;9u"),
+      forward = bytes("\x1b[57351;9u");
+    for (const [key, id] of [
+      [back, 3],
+      [back, 1],
+      [back, 1],
+      [forward, 3],
+      [forward, 2],
+    ] as const) {
+      await s.input(key);
+      expect(s.focused().id).toBe(id);
+      s.frame();
+    }
+    await s.input(bytes("\x1b[107;9u"));
+    await s.input(bytes("\x12"));
+    expect(s.agent_launcher.resume_view.viewed.map((e: any) => e.session)).toEqual(["2", "3", "1"]);
+  } finally {
+    viewer.close(s);
+  }
+});
+
 test("history keeps rapid workspace switches and skips inactive chats in both directions", async () => {
   const { s, sent } = recording(folders("/a", "/b", "/c", "/d", "/e", "/shell"));
   try {

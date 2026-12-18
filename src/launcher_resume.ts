@@ -205,6 +205,8 @@ export class Visits {
     this.shown = key;
     if (this.items[this.cursor] && this.key(this.items[this.cursor]) === key) return;
     this.items.splice(this.cursor + 1);
+    const previous = this.items.findIndex(item => this.key(item) === key);
+    if (previous !== -1) this.items.splice(previous, 1);
     this.items.push({ ...e, visit: ++this.sequence });
     if (this.items.length > 200) this.items.shift();
     this.cursor = this.items.length - 1;
