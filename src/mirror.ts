@@ -563,6 +563,7 @@ export interface Pane {
   forking: boolean;
   /** Nothing runs yet: focusing it starts `restoring` here. */
   dormant: boolean;
+  exited: boolean;
   /** The file this viewer shows in its place, which `corgi __view` named. */
   view: FileView | null;
   /** When this viewer first saw it restoring, which its animation starts from. */
@@ -866,6 +867,7 @@ export class Runtime {
           restoring: info.restoring ?? "",
           forking: info.forking === true,
           dormant: info.dormant === true,
+          exited: info.exited === true,
           view: fileView(info.view),
           restoring_since: was_restoring ? previous!.restoring_since : now,
         });

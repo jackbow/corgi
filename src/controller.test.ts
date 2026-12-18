@@ -359,6 +359,33 @@ test("Cmd+arrows and Cmd+K Viewed share browser order across workspaces", async 
   }
 });
 
+test("history keeps rapid workspace switches and skips inactive chats in both directions", async () => {
+  const { s, sent } = recording(folders("/a", "/b", "/c", "/d", "/e", "/shell"));
+  try {
+    for (const id of [1, 2, 3, 4, 5]) {
+      Object.assign(s.pane(id).agent, { provider: "codex", session: String(id) });
+      s.switchWorkspace(id);
+    }
+    s.switchWorkspace(6);
+    s.pane(2).dormant = true;
+    s.pane(3).exited = true;
+    s.runtime.workspaces.owner(4).archived = true;
+    const back = bytes("\x1b[57350;9u");
+    await s.input(back);
+    expect(s.current().id).toBe(5);
+    await s.input(back);
+    expect(s.current().id).toBe(1);
+    await s.input(bytes("\x1b[57351;9u"));
+    expect(s.current().id).toBe(5);
+    expect(sent).toEqual([]);
+    await s.input(bytes("\x1b[107;9u"));
+    await s.input(bytes("\x12"));
+    expect(s.agent_launcher.resume_view.viewed.map((e: any) => e.session)).toEqual(["5", "1"]);
+  } finally {
+    viewer.close(s);
+  }
+});
+
 test("Cmd+arrows focus the visited chat behind its handoff and preserve forward history", async () => {
   const { s } = recording(folders("/a", "/b", "/c"));
   const note = { at: 1000, expires: 1801000, text: "Old chat", generated: true };
@@ -389,15 +416,8 @@ test("Cmd+arrows focus the visited chat behind its handoff and preserve forward 
     expect(s.focused().id).toBe(3);
     s.pane(2).agent.session = "another";
     await s.input(back);
-    expect(s.focused().id).toBe(3);
-    expect(s.handoff?.chat.session).toBe("2");
-    await s.input(back);
     expect(s.focused().id).toBe(1);
-    await s.input(forward);
-    await s.input(bytes("\x1b[27u"));
-    expect(s.focused().id).toBe(1);
-    await s.input(forward);
-    expect(s.handoff?.chat.session).toBe("2");
+    expect(s.handoff).toBeNull();
     await s.input(forward);
     expect(s.focused().id).toBe(3);
   } finally {

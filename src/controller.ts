@@ -594,7 +594,6 @@ export class Controller {
     workspace: number;
     scroll: number;
     pressed: handoffDialog.Choice | null;
-    visitIndex?: number;
     original?: () => void;
   } | null = null;
   private reading_dormant: number | null = null;
@@ -1557,6 +1556,7 @@ export class Controller {
     });
   }
   switchWorkspace(id: number): void {
+    this.rememberViewedChat();
     this.saveReviews();
     if (this.runtime.workspaces.loaded && this.runtime.workspaces.index(id) === null) throw Error("NoWorkspace");
     this.observeFocus();
@@ -3023,29 +3023,33 @@ export class Controller {
   private visitEntry(e: launcherResume.Entry): launcherResume.Entry {
     return e.machine?.id === this.machine.id ? { ...e, machine: undefined } : e;
   }
-  private async goToVisit(index: number): Promise<void> {
-    const entry = this.chat_visits.items[index];
-    if (!entry?.machine) return;
-    const machine = this.machines_by_id.get(entry.machine.id);
-    if (!machine || (machine !== this.machine && !machine.presence().online)) return;
-    this.handoff = null;
-    this.closeMenu();
+  private visitPane(entry: launcherResume.Entry): viewerRef.Pane | null {
+    const machine = entry.machine && this.machines_by_id.get(entry.machine.id);
+    if (!machine || (machine !== this.machine && !machine.presence().online)) return null;
     const pane = machine.runtime.panes.find(
-      p => p.agent.provider === entry.provider && p.agent.session === entry.session,
+      p =>
+        !p.dormant &&
+        !p.exited &&
+        p.agent.provider === entry.provider &&
+        p.agent.session === entry.session &&
+        machine.runtime.workspaces.owner(p.id)?.archived === false,
     );
-    if (pane) {
-      this.chat_visits.go(index);
-      return this.selectAgent(viewerRef.pane(machine.id, pane.id));
-    }
-    if (machine === this.machine) {
-      const workspace = workspaceFor(this.runtime.workspaces.items, entry.cwd, this.current().id)!;
-      if (this.previewHandoff(entry, entry.updated_at * 1000, workspace, () => void this.goToVisit(index))) {
-        this.handoff!.visitIndex = index;
+    return pane ? viewerRef.pane(machine.id, pane.id) : null;
+  }
+  private goToVisit(index: number, step = 0): void {
+    const current = this.focusedAgent();
+    while (this.chat_visits.items[index]) {
+      const target = this.visitPane(this.chat_visits.items[index]);
+      if (target && (!step || target !== current)) {
+        this.handoff = null;
+        this.closeMenu();
+        this.selectAgent(target);
+        this.chat_visits.go(index);
         return;
       }
+      if (!step) return;
+      index += step;
     }
-    this.chat_visits.go(index);
-    await this.showConversation(this.visitEntry(entry));
   }
   private navigateAgent(next: boolean | null): void {
     this.rememberAgent();
@@ -5135,12 +5139,13 @@ export class Controller {
         break;
       }
       case "chat-back":
-      case "chat-forward":
+      case "chat-forward": {
         this.rememberViewedChat();
-        await this.goToVisit(
-          (this.handoff?.visitIndex ?? this.chat_visits.cursor) + (act.name === "chat-back" ? -1 : 1),
-        );
+        const step = act.name === "chat-back" ? -1 : 1;
+        const cursor = this.chat_visits.cursor;
+        this.goToVisit(step < 0 ? cursor : cursor + 1, step);
         break;
+      }
       case "find-conversation": {
         this.rememberViewedChat();
         this.openLauncher(true);
@@ -7373,7 +7378,12 @@ export class Controller {
   }
   private toggleViewedChats(launch: LauncherMenu): void {
     const view = launch.resume_view;
-    view.viewed = view.viewed ? null : this.chat_visits.items.toReversed().map(e => this.visitEntry(e));
+    view.viewed = view.viewed
+      ? null
+      : this.chat_visits.items
+          .toReversed()
+          .filter(e => this.visitPane(e))
+          .map(e => this.visitEntry(e));
     view.home();
     const current = this.chat_visits.items[this.chat_visits.cursor];
     if (view.viewed && current) {
