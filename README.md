@@ -17,7 +17,7 @@ with the workflows below. See [corgi-changes.md](corgi-changes.md) for the detai
 feature list and behavior changes.
 
 - **GitHub PR viewer:** click PR links for details or Option-click for a direct
-  diff. Esc closes the PR viewer. Chat links prefetch basic metadata; the overview shows merge blockers,
+  diff. The header shows the author beside the PR status. Esc closes the PR viewer. Chat links prefetch basic metadata; the overview shows merge blockers,
   and the Stack tab shows the current PR’s position, counting from the base.
   Discussion and individual CI checks load when opened. Use the viewer to
   inspect checks, reviews, discussions, and stacked PRs, retry failed checks,

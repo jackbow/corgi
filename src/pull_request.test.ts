@@ -57,6 +57,7 @@ test("GitHub reads paginate comments/checks, keep latest reviews/statuses, and f
   const s = snapshot();
   const metadata = {
     title: s.title,
+    author: { login: "octocat" },
     body: s.body,
     state: s.state,
     headRefOid: s.head,
@@ -122,6 +123,7 @@ test("GitHub reads paginate comments/checks, keep latest reviews/statuses, and f
   result = await client.section(result, "discussion");
   result = await client.section(result, "checks");
   result = await client.section(result, "stack");
+  expect(result.author).toBe("octocat");
   expect(result.comments.map(c => c.body)).toEqual(["fine", "second", "first", "fix it"]);
   expect(result.comments.find(c => c.body === "second")?.author).toBe("deleted user");
   expect(result.reviews).toEqual([{ author: "reviewer", state: "APPROVED" }]);

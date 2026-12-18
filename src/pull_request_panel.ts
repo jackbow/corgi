@@ -189,7 +189,7 @@ export class Panel {
         this.snapshot = cached;
         this.changed();
       }
-      if (!force && cached && !pr.stale(cached)) return;
+      if (!force && cached && cached.author !== undefined && !pr.stale(cached)) return;
       this.refreshing = true;
       this.changed();
       const snapshot = await this.cache.refresh(ref);
@@ -813,11 +813,12 @@ export class Panel {
             ? i18n.t`Merged`
             : i18n.t`Closed`
       : "…";
+    const author = s?.author ? "  @" + clean(s.author) : "";
     lines[3] =
       ink(" ● " + status, s?.draft ? "warm" : s?.state === "CLOSED" ? "hot" : "accent") +
       ink(
         fit(
-          s ? "  " + clean(s.headBranch) + " → " + clean(s.baseBranch) : "",
+          s ? author + "  " + clean(s.headBranch) + " → " + clean(s.baseBranch) : "",
           inner - tui.visibleWidth(" ● " + status),
         ),
         "muted",

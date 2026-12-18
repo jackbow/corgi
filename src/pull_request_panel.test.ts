@@ -92,6 +92,17 @@ test("fresh and merged cached PRs skip automatic refresh while manual refresh st
   expect(fetches).toBe(2);
 });
 
+test("opening a merged PR refreshes legacy metadata missing the author", async () => {
+  const p = new Panel(),
+    old = snapshot();
+  old.state = "MERGED";
+  delete old.author;
+  p.cache.cached = async () => old;
+  p.cache.refresh = async () => ({ ...old, author: "octocat" });
+  await p.show(old.ref);
+  expect(p.snapshot?.author).toBe("octocat");
+});
+
 function screen(p: Panel, width = 70, height = 30) {
   const writer = new Writer(),
     terminal = new Terminal(width + 4, height + 2);
@@ -425,6 +436,18 @@ test("draft status uses warning orange while inline code uses the syntax string 
   const output = writer.buffered().toString();
   expect(output).toContain(new palette.Style({ fg: "warm", bg: "surface", bold: false }).sgr() + " ● Draft");
   expect(output).toContain(palette.fgRgb(palette.syntax.string) + "example()");
+});
+
+test("PR header shows the author before branches when available", () => {
+  const p = new Panel(),
+    s = snapshot();
+  p.ref = s.ref;
+  p.snapshot = s;
+  delete s.author;
+  expect(screen(p, 90, 30)[4]).not.toContain("@");
+  s.author = "octocat";
+  expect(screen(p, 40, 30)[4]).toContain("@octocat");
+  expect(screen(p, 90, 30)[4]).toContain("@octocat  " + s.headBranch + " → " + s.baseBranch);
 });
 
 test("PullApprove summaries are visible even when checks are folded", () => {

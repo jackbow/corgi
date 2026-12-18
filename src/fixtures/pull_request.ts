@@ -4,6 +4,7 @@ export function snapshot(number = 12): Snapshot {
   return {
     ref: parse(`https://github.com/acme/app/pull/${number}`)!,
     title: "Fix the widget",
+    author: "octocat",
     body: "Description",
     state: "OPEN",
     draft: false,

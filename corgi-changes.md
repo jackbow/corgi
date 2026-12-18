@@ -89,6 +89,8 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 
 ## GitHub PR viewer
 
+- The header shows the author’s GitHub handle between the PR status and branches.
+
 - Esc closes the focused PR viewer and returns to the pane. In a comment editor or confirmation, Esc cancels that action first.
 
 - Choose **Approve** or press Shift+A on an open, ready PR. Confirm the repository, PR number and revision with Enter, or cancel with Esc. Approval is bound to the displayed commit. Reviewers lists your signed-in account first. An existing GitHub approval disables both the button and shortcut.

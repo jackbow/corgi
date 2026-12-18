@@ -53,6 +53,7 @@ export interface StackEntry extends Ref {
 export interface Snapshot {
   ref: Ref;
   title: string;
+  author?: string;
   body: string;
   state: "OPEN" | "CLOSED" | "MERGED";
   draft: boolean;
@@ -163,7 +164,7 @@ export function checkState(status: unknown, conclusion: unknown): CheckState {
   return ["success", "neutral", "skipped"].includes(string(conclusion)) ? "passed" : "failed";
 }
 const fields =
-  "title,body,state,isDraft,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest,headRefOid,baseRefOid,headRefName,baseRefName,reviewRequests,labels,createdAt,updatedAt";
+  "title,author,body,state,isDraft,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest,headRefOid,baseRefOid,headRefName,baseRefName,reviewRequests,labels,createdAt,updatedAt";
 
 const identifier = (value: unknown): string | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
@@ -371,6 +372,7 @@ export class Client {
     return {
       ref,
       title: string(meta.title),
+      author: string(object(meta.author).login),
       body: string(meta.body),
       state,
       draft: meta.isDraft === true,
@@ -850,6 +852,7 @@ function validSnapshot(value: unknown, ref: Ref): value is Snapshot {
     object(v.ref).url === ref.url &&
     object(v.ref).repo === ref.repo &&
     object(v.ref).number === ref.number &&
+    (v.author === undefined || typeof v.author === "string") &&
     strings.every(key => typeof v[key] === "string") &&
     [v.head, v.base].every(sha => /^[a-f0-9]{40,64}$/i.test(string(sha))) &&
     ["OPEN", "CLOSED", "MERGED"].includes(string(v.state)) &&
