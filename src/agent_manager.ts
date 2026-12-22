@@ -29,12 +29,15 @@ import * as agentModels from "./agent_models";
 import * as agentName from "./agent_name";
 import { Row } from "./launch/row";
 import * as launcherOrder from "./launch/order";
+import * as launchLabel from "./launch/label";
+import type { Label } from "./account_label";
 import { Model as AgentModel } from "./providers/model";
 import { Preview, writeExit, writeTint } from "./sidebar";
 import type * as hostImages from "./host_images";
 import * as rowGlide from "./row_glide";
 import type { Cell as PixelCell } from "./fork_hero";
 import { writeMark, type Marks } from "./provider_mark";
+import * as readonlyOverlay from "./readonly_overlay";
 
 /** An account an agent starts in, as the list shows it. */
 export type Agent = {
@@ -46,6 +49,7 @@ export type Agent = {
   name: string;
   /** Its row's name, such as `Claude Code · work`. */
   label: string;
+  markdown?: Label;
   /** Who signed in, or why that's unknown. */
   who: string;
   signed_out: boolean;
@@ -94,6 +98,8 @@ export type Model = {
   /** Whether Find agents is looking; null when the daemon can't look, so
    * there's no button. */
   finding?: boolean | null;
+  /** Non-empty when an external tool imported the inventory with `--readonly`. */
+  readonly?: string;
 };
 function modelLabel(model: Model, agent: Agent, id: string): string {
   return model.modelName?.(agent, id) || AgentModel.resolve(id).label();
@@ -116,7 +122,8 @@ export type Action =
   | { kind: "add"; provider: Provider }
   | { kind: "restore"; provider: Provider; account: string }
   | { kind: "save" }
-  | { kind: "find" };
+  | { kind: "find" }
+  | { kind: "unlock" };
 
 /** A row: the list's accounts and commands, then Add agent's strip, open on
  * the focused agent's accounts, listed or not, and what can be added. */
@@ -132,7 +139,7 @@ type Item =
 type Tile = Provider | "custom";
 const foundKey = (provider: Provider, account: string) => `found:${provider}:${account}`;
 /** An account's name beside its agent's mark: the one it was given, else its agent's. */
-const title = (a: Agent) => a.name || adapter(a.provider).label;
+const title = (a: Agent) => a.markdown?.text || a.name || adapter(a.provider).label;
 /** The agent whose mark a row of the list wears; none for a command that
  * runs another program, nor under Add agent, whose strip has them. */
 function markOf(item: Item, model: Model): Provider | null {
@@ -378,6 +385,8 @@ export class View {
   tile: Tile | null = null;
   /** Add agent opened since the list did, and keeps the room it took. */
   private grown = false;
+  private framed = true;
+  private locked = false;
   pointer_at: { x: number; y: number } | null = null;
   private glide: {
     key: string;
@@ -547,11 +556,12 @@ export class View {
     return this.page === "agent" ? this.agent_form.input() : this.query;
   }
   typing(): boolean {
+    if (this.locked) return false;
     if (this.picker) return true;
     return this.page === "agent" ? this.agent_form.typing() : this.page === "command" || this.focus === "search";
   }
   paste(byte: number, model: Model): void {
-    if (!this.typing()) return;
+    if (model.readonly || !this.typing()) return;
     if (this.page === "command" && this.form.name_focused) this.form.name_customized = true;
     this.input().pasteByte(byte);
     if (this.picker) {
@@ -930,6 +940,15 @@ export class View {
 
   /** A key, as a byte. */
   key(byte: number, model: Model, now = milliTimestamp()): Action | null {
+    this.locked = Boolean(model.readonly);
+    if (model.readonly) {
+      if (byte === 27) return { kind: "close" };
+      if (byte === 13 || byte === 32 || byte === 111) {
+        this.error = "";
+        return { kind: "unlock" };
+      }
+      return null;
+    }
     this.tick(model, now);
     if (this.picker) return this.modelResult(this.picker.view.key(byte));
     if (this.drag && byte === 27) {
@@ -1028,6 +1047,8 @@ export class View {
   }
   /** A key that came as an escape sequence: arrows move, the rest edit the field. */
   sequence(seq: string, model: Model, now = milliTimestamp()): Action | null {
+    this.locked = Boolean(model.readonly);
+    if (model.readonly) return keys.parse(seq) === "left" ? { kind: "back" } : null;
     this.tick(model, now);
     const key = keys.parse(seq);
     if (this.picker) {
@@ -1066,6 +1087,16 @@ export class View {
   }
   /** A click at (`x`, `y`) in the box `b`. */
   click(b: Rect, x: number, y: number, model: Model): Action | null {
+    this.locked = Boolean(model.readonly);
+    if (model.readonly) {
+      if (y === b.y && x >= b.x + 2 && x < b.x + 2 + displayWidth(this.backLabel(b))) return { kind: "back" };
+      if (y === b.y && x >= View.closeX(b) && x < b.x + b.w - 2) return { kind: "close" };
+      if (readonlyOverlay.layout(b, model.readonly, this.framed, this.error).button.contains(x, y)) {
+        this.error = "";
+        return { kind: "unlock" };
+      }
+      return null;
+    }
     if (this.picker) return this.modelResult(this.picker.view.click(this.pickerBounds(b, model), x, y));
     if (y === b.y && this.page === "list" && x >= b.x + 2 && x < b.x + 2 + displayWidth(this.backLabel(b)))
       return { kind: "back" };
@@ -1309,6 +1340,13 @@ export class View {
     );
   }
   pointerShape(b: Rect, model: Model, x: number, y: number): "default" | "pointer" | "grab" | "grabbing" | "text" {
+    if (model.readonly) {
+      if (!b.contains(x, y)) return "default";
+      if (y === b.y && x >= b.x + 2 && x < b.x + 2 + displayWidth(this.backLabel(b))) return "pointer";
+      if (y === b.y && x >= View.closeX(b) && x < b.x + b.w - 2) return "pointer";
+      if (readonlyOverlay.layout(b, model.readonly, this.framed, this.error).button.contains(x, y)) return "pointer";
+      return "default";
+    }
     if (this.drag?.active) return "grabbing";
     if (!b.contains(x, y)) return "default";
     if (this.picker) {
@@ -1329,6 +1367,8 @@ export class View {
     return "default";
   }
   pointer(b: Rect, x: number, y: number, button: number, release: boolean, model: Model): Action | null {
+    this.locked = Boolean(model.readonly);
+    if (model.readonly) return !release && button === 0 ? this.click(b, x, y, model) : null;
     if (this.picker) {
       if (!release && (button === 64 || button === 65)) this.picker.view.sequence(button === 65 ? "\x1b[B" : "\x1b[A");
       if (!release && (button === 32 || button === 35)) this.picker.view.hover(this.pickerBounds(b, model), x, y);
@@ -1426,9 +1466,32 @@ export class View {
     presentation: { framed?: boolean; focused?: boolean } = {},
   ): void {
     this.last_box = b;
+    this.framed = presentation.framed !== false;
+    this.locked = Boolean(model.readonly);
     const body = new Writer();
+    if (model.readonly) {
+      this.page = "list";
+      this.picker = null;
+      this.drag = null;
+      this.cancelRemoval(now);
+      this.drawContent(body, b, model, now, { ...presentation, focused: false });
+      const overlaid = new Writer();
+      const hovered =
+        this.pointer_at !== null &&
+        readonlyOverlay
+          .layout(b, model.readonly, this.framed, this.error)
+          .button.contains(this.pointer_at.x, this.pointer_at.y);
+      readonlyOverlay.draw(overlaid, body.s, b, model.readonly, {
+        framed: this.framed,
+        focused: presentation.focused !== false,
+        hovered,
+        error: this.error,
+      });
+      this.transition.draw(w, overlaid.s, b, b.w, 0, this.framed);
+      return;
+    }
     this.drawContent(body, b, model, now, presentation);
-    this.transition.draw(w, body.s, b, b.w, 0, presentation.framed !== false);
+    this.transition.draw(w, body.s, b, b.w, 0, this.framed);
     if (this.picker) this.picker.view.draw(w, this.pickerBounds(b, model), now);
   }
   private drawContent(
@@ -1559,7 +1622,8 @@ export class View {
         hidden =
           (itemRow(item) !== null && this.section(item, model) === "hidden") ||
           (item.kind === "found" && item.agent.shown),
-        hovered = this.pointer_at?.y === y && this.pointer_at.x > b.x && this.pointer_at.x < b.x + b.w - 1,
+        hovered =
+          !model.readonly && this.pointer_at?.y === y && this.pointer_at.x > b.x && this.pointer_at.x < b.x + b.w - 1,
         style =
           new Style({ fg: on ? "strong" : hidden ? "muted" : "text", bg: on ? "selected" : "surface" }).sgr() +
           (!on && hovered ? palette.bgRgb(palette.mix(palette.colors.surface, palette.colors.selected, 50)) : "");
@@ -1578,8 +1642,14 @@ export class View {
       }
       const provider = markOf(item, model);
       if (provider) {
-        // Images can't follow the sliding card, nor show through the picker.
-        writeMark(w, provider, columns.mark, y, this.transition.active || this.picker ? null : this.marks);
+        // Images can't follow the sliding card, nor show through the picker or readonly overlay.
+        writeMark(
+          w,
+          provider,
+          columns.mark,
+          y,
+          this.transition.active || this.picker || model.readonly ? null : this.marks,
+        );
         w.write(style);
       }
       w.write(at(itemRow(item) ? columns.name : columns.mark, y));
@@ -1594,7 +1664,7 @@ export class View {
           break;
         case "found": {
           const a = item.agent;
-          writeEllipsis(w, title(a), columns.who - columns.name - 2);
+          launchLabel.write(w, title(a), a.markdown, columns.who - columns.name - 2, style);
           View.writeFound(
             w,
             b,
@@ -1624,7 +1694,7 @@ export class View {
         }
         case "agent": {
           const a = item.agent;
-          writeEllipsis(w, title(a), Math.min(columns.who, columns.key) - columns.name - 2);
+          launchLabel.write(w, title(a), a.markdown, Math.min(columns.who, columns.key) - columns.name - 2, style);
           if (columns.who < columns.model) {
             w.write(at(columns.who, y) + palette.fg(a.signed_out ? "warm" : on ? "muted" : "faint"));
             writeEllipsis(w, cleanControls(a.who), (usage ?? columns.key) - columns.who - 2);
@@ -1665,7 +1735,8 @@ export class View {
     const last = buttons.at(-1),
       remove_x = last ? last.x + displayWidth(last.label) + 2 : b.x + 3;
     const removeKey = i18n.t` hold ⌫ `,
-      removeLabel = i18n.t` remove`;
+      removeLabel = i18n.t` remove`,
+      note = model.discovering;
     if (
       !this.removal &&
       chosen &&
@@ -1686,9 +1757,9 @@ export class View {
       );
       w.write(at(b.x + 3, b.y + b.h - 2) + new Style({ fg: "muted", bg: "surface" }).sgr());
       writeEllipsis(w, `${r.note}${r.phase === "held" ? i18n.t` · release to cancel` : ""}`, sat(b.w, 6));
-    } else if (model.discovering) {
+    } else if (note) {
       w.write(at(b.x + 3, b.y + b.h - 2) + faint);
-      writeEllipsis(w, model.discovering, sat(b.w, 6));
+      writeEllipsis(w, note, sat(b.w, 6));
     } else if (focused && this.buttons(b, model).length === 0) View.footer(w, b, this.hints(chosen, model));
     if (find) w.write(at(find.x, b.y + b.h - 3) + keycap + " f " + faint + find.label);
     return caret;
@@ -1734,8 +1805,8 @@ export class View {
       chosen = this.selected(model),
       selected = focused && this.focus === "list" && chosen?.kind === "tile",
       open = adding(this.at),
-      // Images can't follow the card as it slides, nor show through the picker.
-      marks = this.transition.active || this.picker ? null : this.marks;
+      // Images can't follow the card as it slides, nor show through the picker or readonly overlay.
+      marks = this.transition.active || this.picker || model.readonly ? null : this.marks;
     w.write(`\x1b[${y + 1};${b.x + 2}H` + new Style({ fg: "strong", bg: "surface" }).sgr() + (selected ? "›" : " "));
     const spans = this.spans(b, model),
       rule = new Style({ fg: "line", bg: "surface" }).sgr();
@@ -1743,7 +1814,11 @@ export class View {
       const on = open && span.tile === current,
         lit = on && selected,
         installed = span.tile === "custom" || model.offers.find(o => o.provider === span.tile)?.installed !== false,
-        hovered = this.pointer_at?.y === y && this.pointer_at.x >= span.x && this.pointer_at.x < span.x + span.w,
+        hovered =
+          !model.readonly &&
+          this.pointer_at?.y === y &&
+          this.pointer_at.x >= span.x &&
+          this.pointer_at.x < span.x + span.w,
         style =
           new Style({
             fg: on ? "strong" : installed ? "muted" : "faint",
@@ -1767,7 +1842,15 @@ export class View {
   }
   glideImage(pictures: hostImages.FrameImages, b: Rect, model: Model): void {
     const glide = this.glide;
-    if (this.page !== "list" || this.transition.active || !glide || glide.started === null || !this.cell) return;
+    if (
+      model.readonly ||
+      this.page !== "list" ||
+      this.transition.active ||
+      !glide ||
+      glide.started === null ||
+      !this.cell
+    )
+      return;
     const first = this.listOffset(b, model),
       index = this.lines(model).findIndex(line => line.item && itemKey(line.item) === glide.key);
     if (index >= 0)

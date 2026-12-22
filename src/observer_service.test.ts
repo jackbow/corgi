@@ -10,6 +10,7 @@ import { Provider } from "./providers";
 import * as sim from "./providers/sim";
 import { Path } from "./bounded_text";
 import * as codex from "./providers/codex";
+import { Client as CodexClient } from "./providers/codex/socket";
 import * as checklist from "./activity/checklist";
 import * as tools from "./activity/tools";
 import * as omp from "./providers/omp";
@@ -99,6 +100,63 @@ test("Codex title observation reads current identity once per reconciliation", (
   expect(terminal.titleReads).toBe(3);
   expect(worker.requests[0].current?.(pane)).toBe(true);
   expect(worker.requests[0].prefix.text()).toBe(terminal.title);
+});
+
+test("Codex polls panes and background conversations beyond the first batch", async () => {
+  const { server, pane, terminal, registry } = fixture();
+  const latest = "22222222-2222-4222-8222-222222222222";
+  const latestTerminal = new ObserverTerminal(60, 8);
+  const worker = new Worker();
+  let name = "First title";
+  const client = spyOn(CodexClient, "open").mockResolvedValue({
+    close() {},
+    async call(method: string, params: { threadId: string }) {
+      if (method === "thread/loaded/list") return { result: { data: [id, latest], nextCursor: null } };
+      if (method === "thread/read")
+        return { result: { thread: { id: params.threadId, name, status: { type: "idle" } } } };
+      return { result: { data: [], nextCursor: null } };
+    },
+  } as CodexClient);
+  try {
+    for (let i = 2; i <= 65; i++) {
+      const other = new Pane(i, i === 65 ? latestTerminal : terminal, "/tmp");
+      other.detection.pid = pane.detection.pid;
+      other.attachment.provisional.provider = "codex";
+      server.runtime.panes.push(other);
+    }
+    latestTerminal.title = latest;
+    const child = registry.get("codex", "33333333-3333-4333-8333-333333333333");
+    child.state.state = "working";
+
+    worker.reconcile(server.runtime);
+    expect(worker.requests).toHaveLength(64);
+    await worker.run();
+    expect(worker.take().some(result => result.session === latest)).toBe(false);
+
+    worker.reconcile(server.runtime);
+    worker.reconcile(server.runtime);
+    await worker.run();
+    const results = worker.take();
+    expect(results.find(result => result.request.pane === 65)?.name.text()).toBe(name);
+    expect(results.some(result => result.request.actor === child.id)).toBe(true);
+
+    name = "Updated title";
+    const updates: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      worker.reconcile(server.runtime);
+      await worker.run();
+      updates.push(
+        ...worker
+          .take()
+          .filter(result => result.session === latest)
+          .map(result => result.name.text()),
+      );
+    }
+    expect(updates).toContain(name);
+  } finally {
+    client.mockRestore();
+    latestTerminal.destroy();
+  }
 });
 
 test("foreground detection shares its title read with local reattachment", () => {
@@ -756,6 +814,76 @@ test("a first Codex turn the screen saw finish before its title counts once", ()
   expect(actor.state.turnId()).toBe("next");
 });
 
+test("UserPromptSubmit raises a conversation in recent_order while stop, tool and continuation events do not", () => {
+  const server = new Server("/tmp/corgi-observer-test.sock", "corgi", "test");
+  const ws = new Workspace(1, "/tmp", "demo");
+  server.runtime.workspaces.items.push(ws);
+  const make = () => {
+    const id = ws.model.newTab("");
+    const pane = new Pane(id, Terminal.create(20, 4), ws.cwd);
+    server.runtime.panes.push(pane);
+    return pane;
+  };
+  const first = make(),
+    second = make();
+  try {
+    const firstActor = server.runtime.conversations.get("claude", "session-1"),
+      secondActor = server.runtime.conversations.get("claude", "session-2");
+    first.attachment.select(firstActor);
+    second.attachment.select(secondActor);
+    server.runtime.raiseEntered();
+    expect(ws.recent_order.slice()).toEqual([{ pane: second.id }, { pane: first.id }]);
+    const now = micros();
+    // Non-prompt hooks leave recent_order untouched.
+    for (const [offset, hook_event_name] of [
+      [1n, "PreToolUse"],
+      [2n, "Stop"],
+      [3n, "PreCompact"],
+    ] as const) {
+      hook(server, {
+        provider: "claude",
+        pane: first.id,
+        pid: 1,
+        seq: now + offset,
+        event: { session_id: "session-1", hook_event_name, tool_name: "Bash" },
+        background: false,
+      });
+    }
+    expect(ws.recent_order.slice()).toEqual([{ pane: second.id }, { pane: first.id }]);
+    // A user message bubbles the conversation to the top.
+    hook(server, {
+      provider: "claude",
+      pane: first.id,
+      pid: 1,
+      seq: now + 10n,
+      event: { session_id: "session-1", hook_event_name: "UserPromptSubmit" },
+      background: false,
+    });
+    expect(ws.recent_order.slice()).toEqual([{ pane: first.id }, { pane: second.id }]);
+    // A duplicate/old sequence does not reorder.
+    hook(server, {
+      provider: "claude",
+      pane: second.id,
+      pid: 2,
+      seq: now + 20n,
+      event: { session_id: "session-2", hook_event_name: "UserPromptSubmit" },
+      background: false,
+    });
+    expect(ws.recent_order.slice()).toEqual([{ pane: second.id }, { pane: first.id }]);
+    hook(server, {
+      provider: "claude",
+      pane: first.id,
+      pid: 1,
+      seq: now + 5n,
+      event: { session_id: "session-1", hook_event_name: "UserPromptSubmit" },
+      background: false,
+    });
+    expect(ws.recent_order.slice()).toEqual([{ pane: second.id }, { pane: first.id }]);
+  } finally {
+    server.runtime.destroy();
+  }
+});
+
 test("Antigravity live screen progress feeds summaries without ping-ponging with unchanged transcript polls", async () => {
   const { server, pane, terminal } = fixture(),
     agySession = "221da90c-20f4-462d-a39e-15edf4499261",
@@ -823,4 +951,167 @@ test("Antigravity live screen progress feeds summaries without ping-ponging with
   show(`⠸ Thinking...\r\n${composer}\r\nesc to cancel`);
   await pollTranscript();
   expect(slot.commentary.text()).toBe("Latest agent update: Earlier transcript summary.");
+});
+
+/** Each ringing call to `server.attention`, with the state it rang for. */
+function rings(server: Server) {
+  const spy = spyOn(server, "attention");
+  afterEach(() => spy.mockRestore());
+  return () => spy.mock.calls.filter(([ding]) => ding).map(([, state]) => state);
+}
+
+function observedCodex() {
+  const { server, pane, terminal, registry } = fixture();
+  terminal.exited = true;
+  const actor = registry.get("codex", id);
+  pane.attachment.select(actor);
+  const workers = start(server);
+  workers.transcripts.stop();
+  workers.usage.stop();
+  workers.summaries.stop();
+  for (const { observer } of workers.observers.values()) observer.stop();
+  workers.observers.clear();
+  workers.settling = 1;
+  const queue: Snapshot[] = [];
+  workers.observers.set("codex\0", {
+    provider: "codex",
+    account: "",
+    observer: {
+      running: true,
+      stopping: false,
+      reconcile() {},
+      run: async () => {},
+      take: () => queue.splice(0),
+      takeMissed: () => [],
+      stop() {},
+    },
+  });
+  let at = Date.now() * 1000;
+  const rang = rings(server),
+    observe = async (state: "idle" | "working" | "blocked", turn = "turn-1", outcome: Snapshot["outcome"] = null) => {
+      const snapshot = new Snapshot(
+        { pane: pane.id, pid: 42, generation: pane.attachment.generation, actor: actor.id },
+        id,
+        state,
+      );
+      snapshot.turn = new Turn(turn);
+      snapshot.outcome = outcome;
+      snapshot.observed_at = at += 1000;
+      queue.push(snapshot);
+      await tick(server);
+    };
+  return { server, pane, terminal, actor, observe, rang };
+}
+
+test("a Codex question first reported by a hook stays quiet when snapshots disagree", async () => {
+  const { server, actor, observe, rang } = observedCodex();
+  await observe("working");
+  hook(server, {
+    pane: 1,
+    provider: "codex",
+    seq: BigInt(actor.state.last_seq) + 1n,
+    pid: 0,
+    background: false,
+    event: { hook_event_name: "PreToolUse", session_id: id, tool_name: "request_user_input" },
+  });
+  expect(rang()).toEqual(["blocked"]);
+  await observe("working");
+  expect(actor.state.state).toBe("working");
+  await observe("blocked");
+  expect(actor.state.attention).toBe("needs_input");
+  expect(rang()).toEqual(["blocked"]);
+});
+
+for (const state of ["blocked", "working"] as const)
+  test(`watching a ${state} snapshot lets the next question ring without an acknowledgement`, async () => {
+    const { server, pane, terminal, observe, rang } = observedCodex();
+    pane.detection.pid = 0;
+    terminal.exited = false;
+    const due = spyOn(pane, "detectionDue").mockReturnValue(false);
+    afterEach(() => due.mockRestore());
+    await observe("working");
+    await observe("blocked");
+    server.clients.push({ dead: false, viewer: true, watched: true, view_focus: pane.id, touched: Date.now() } as any);
+    await observe(state);
+    server.clients.pop();
+    await observe("working");
+    await observe("blocked");
+    expect(rang()).toEqual(["blocked", "blocked"]);
+  });
+
+test("a conversation whose snapshots flap while it waits rings for input once until seen or idle", async () => {
+  const { actor, observe, rang } = observedCodex();
+  await observe("working");
+  await observe("blocked");
+  await observe("working");
+  await observe("blocked");
+  await observe("working");
+  await observe("blocked");
+  expect(rang()).toEqual(["blocked"]);
+  expect(actor.state.attention).toBe("needs_input");
+  actor.acknowledge(0n, BigInt(actor.state.changed_at));
+  await observe("working");
+  await observe("blocked");
+  expect(rang()).toEqual(["blocked", "blocked"]);
+  await observe("idle");
+  await observe("blocked");
+  expect(rang()).toEqual(["blocked", "blocked", "blocked"]);
+  await observe("idle", "turn-1", "completed");
+  await observe("working", "turn-2");
+  await observe("idle", "turn-2", "completed");
+  expect(rang()).toEqual(["blocked", "blocked", "blocked", "idle", "idle"]);
+});
+
+test("Claude hooks that flap while it waits ring for input once until prompted again", () => {
+  const { server, pane, registry } = fixture();
+  pane.detection.pid = 0;
+  pane.attachment.provisional.provider = "claude";
+  const rang = rings(server),
+    send = (seq: bigint, event: object) =>
+      hook(server, {
+        pane: 1,
+        provider: "claude",
+        event: { session_id: "flapping", ...event },
+        seq,
+        pid: 0,
+        background: false,
+      });
+  const ask = { hook_event_name: "Notification", notification_type: "permission_prompt" };
+  send(1n, { hook_event_name: "SessionStart" });
+  send(2n, { hook_event_name: "UserPromptSubmit" });
+  send(3n, ask);
+  send(4n, { hook_event_name: "PostToolUse", tool_name: "Bash" });
+  send(5n, ask);
+  const actor = registry.find("claude", "flapping")!;
+  expect(actor.state).toMatchObject({ state: "blocked", attention: "needs_input" });
+  expect(rang()).toEqual(["blocked"]);
+  send(6n, { hook_event_name: "UserPromptSubmit" });
+  server.clients.push({ dead: false, viewer: true, watched: true, view_focus: pane.id, touched: Date.now() } as any);
+  send(7n, ask);
+  expect(rang()).toEqual(["blocked", "blocked"]);
+  expect(actor.state.attention).toBe("none");
+  send(8n, { hook_event_name: "PostToolUse", tool_name: "Bash" });
+  server.clients.pop();
+  send(9n, ask);
+  expect(rang()).toEqual(["blocked", "blocked", "blocked"]);
+});
+
+test("a screen that flaps while it waits rings for input once until seen", () => {
+  const { server, pane, terminal } = fixture();
+  claimPane(server, { pane: 1, provider: "claude", owner: process.pid });
+  const rang = rings(server),
+    show = (screen: string) => {
+      terminal.feed("\x1b[2J\x1b[H" + screen);
+      for (let i = 0; i < 3; i++) detectPane(server, pane, null);
+    };
+  show("Working (esc to interrupt)");
+  show("Enter to confirm · Esc to cancel");
+  show("Working (esc to interrupt)");
+  show("Enter to confirm · Esc to cancel");
+  expect(pane.agent()).toMatchObject({ state: "blocked", attention: "needs_input" });
+  expect(rang()).toEqual(["blocked"]);
+  pane.agent().seen(0n, BigInt(pane.agent().changed_at));
+  show("Working (esc to interrupt)");
+  show("Enter to confirm · Esc to cancel");
+  expect(rang()).toEqual(["blocked", "blocked"]);
 });

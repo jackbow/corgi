@@ -405,3 +405,49 @@ test("a held ready agent alone in its section lets one that enters go on top", (
   expect(place([ready(1, 0), ready(2, 1)], [2])).toEqual([1, 2]);
   expect(place([ready(1, 0), ready(2, 1)], [2])).toEqual([1, 2]);
 });
+
+test("arrangeFlat orders a workspace into starred, working, ready, idle, done without section headers", () => {
+  const rows = agentSections.arrangeFlat(
+    [
+      item(1, "done", { rank: 0 }),
+      item(2, "idle", { rank: 1, checkout: "/wt" }),
+      item(3, "idle", { attention: "finished", rank: 2, checkout: "/wt" }),
+      item(4, "working", { rank: 3 }),
+      item(5, "idle", { pin: 1, rank: 4 }),
+      item(6, "working", { pin: 0, rank: 5 }),
+    ],
+    (_ws, checkout) => (checkout ? checkout.slice(1) : "main"),
+  );
+  expect(rows.some(e => isSection(e.target))).toBe(false);
+  expect(
+    rows.map(e => (viewerRef.isPane(e.target) ? [viewerRef.parts(e.target).id, e.section] : ["subhead", e.name])),
+  ).toEqual([
+    [6, "starred"],
+    [5, "starred"],
+    [4, "working"],
+    ["subhead", "wt"],
+    [3, "ready"],
+    [2, "idle"],
+    ["subhead", "main"],
+    [1, "done"],
+  ]);
+});
+
+test("folded section headers tally working, attention, and unread agents", () => {
+  const rows = agentSections.arrange(
+    [
+      item(1, "working", { pin: 0 }),
+      item(2, "blocked", { pin: 1 }),
+      item(3, "idle", { pin: 2, attention: "finished" }),
+      item(4, "idle", { attention: "finished" }),
+      item(5, "blocked"),
+      item(6, "done"),
+    ],
+    options({ folded: new Set(["starred", "working", "ready", "done"]) }),
+  );
+  const bySection = (kind: string) => rows.find(e => isSection(e.target) && e.target.section === kind)!.group;
+  expect(bySection("starred")).toMatchObject({ agents: 3, working: 1, attention: 1, unread: 1, folded: true });
+  expect(bySection("working")).toMatchObject({ agents: 1, working: 0, attention: 1, unread: 0, folded: true });
+  expect(bySection("ready")).toMatchObject({ agents: 1, working: 0, attention: 0, unread: 1, folded: true });
+  expect(bySection("done")).toMatchObject({ agents: 1, working: 0, attention: 0, unread: 0, folded: true });
+});

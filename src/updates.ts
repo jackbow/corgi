@@ -13,12 +13,15 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
 } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { atomicWrite } from "./os";
+import { atomicWrite, max_path_bytes, processArgs, processCwd, processPath, socketPath } from "./os";
+import * as resource_os from "./trackers/resource_os";
+import * as start_lock from "./start_lock";
 import { flock } from "./native_bridge";
 import * as rpc_http from "./rpc_http";
 import { testBuild } from "./build_assets";
@@ -29,6 +32,7 @@ import * as release_channel from "./release_channel";
 import * as user_agent from "./user_agent";
 import type { Channel } from "./release_channel";
 import type { Failure } from "./state_report";
+import type { Info as HandoffInfo } from "./persist/transfer";
 export const abi = "1-a826bd22ebcdbe60";
 const platforms = ["macos-aarch64", "linux-x86_64", "linux-aarch64"] as const;
 export type Platform = (typeof platforms)[number];
@@ -144,6 +148,74 @@ export function activating(exe: string): boolean {
 export function currentOf(exe: string): (() => string | null) | null {
   const root = managed(release(exe), exe);
   return root === null ? null : () => pointer(root, "current");
+}
+function fileIdentity(path: string) {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return null;
+  }
+}
+function launcherScript(pid: number) {
+  const script = processArgs(pid)?.argv[1];
+  if (!script || script.startsWith("-")) return null;
+  if (isAbsolute(script)) return fileIdentity(script);
+  const cwd = processCwd(pid);
+  return cwd && fileIdentity(join(cwd, script));
+}
+/** The daemon postpones reload during sign-in and sign-out. Standalone
+ * commands hold the installation's activation lock until the edit finishes. */
+let accountWriter: string | null = null;
+export async function holdActivation(exe: string) {
+  const root = managed(release(exe), exe);
+  if (!root) return;
+  const unlock = await setupLock(root, 3000);
+  accountWriter = root;
+  return {
+    [Symbol.dispose]() {
+      accountWriter = null;
+      unlock();
+    },
+  };
+}
+/** The old launcher starts account commands that rewrite accounts.json directly.
+ * Check only when changing its format, after the launcher has switched. */
+export function canMigrateAccounts(exe: string): boolean {
+  const rel = release(exe),
+    root = managed(rel, exe);
+  if (!root) return true;
+  // A stopped rollback exports the file while this release is still current.
+  if (pointer(root, "current") !== rel.version) return false;
+  // The command already waited for old writers. Any launcher starting under
+  // its lock can only select this release, even before the first account exists.
+  if (root === accountWriter) return true;
+  if (activating(exe)) return false;
+  const releases = join(root, "releases"),
+    launchers = [launcherOf(root), join(root, "bin", "corgi")].map(fileIdentity),
+    shell = realpathSync("/bin/sh"),
+    buffer = Buffer.alloc(max_path_bytes),
+    processes = resource_os.inventory();
+  if (processes.truncated) return false;
+  for (const { pid, name } of processes.items) {
+    if (pid === process.pid) continue;
+    // On Linux a script's process name can be any symlink to the launcher.
+    if (process.platform === "darwin" && name !== "corgi" && name !== "sh" && name !== "bash") continue;
+    let other = processPath(pid, buffer);
+    if (other === shell || name === "sh" || name === "bash") {
+      // A launcher can have read current without reaching exec yet.
+      const script = launcherScript(pid);
+      if (script && launchers.includes(script)) return false;
+      // If it exec'd while we read its arguments, check the binary below.
+      other = processPath(pid, buffer);
+    }
+    if (!other || other === exe || dirname(dirname(other)) !== releases) continue;
+    const args = processArgs(pid)?.argv;
+    if (!args) return false;
+    const command = args[args[1] === "--machine" ? 3 : 1];
+    if (command === "account" || command === "serve" || command === "__handoff") return false;
+  }
+  return true;
 }
 /** The channel the installation at `root` follows: stable without a choice,
  * or with one a newer release named. */
@@ -522,9 +594,9 @@ async function feed(
 }
 /** The daemon's `hello`, or null with none running; `finishing_ms` is how
  * long to wait out an update an older build started. */
-async function hello(daemon: rpc_http.Client, finishing_ms?: number): Promise<any | null> {
+async function hello(daemon: rpc_http.Client, finishing_ms?: number, wait_ms?: number): Promise<any | null> {
   try {
-    const reply = await daemon.discover(10_000, undefined, finishing_ms);
+    const reply = await daemon.discover(10_000, wait_ms, finishing_ms);
     if ("err" in reply) throw errors.fromReply(reply);
     return reply;
   } catch (error) {
@@ -568,6 +640,8 @@ export async function hold(exe: string) {
   const unlock = await lock(root, "releases.lock", true);
   try {
     if (!existsSync(exe)) throw Error("MissingInstalledVersion");
+    const recovery = await import("./persist/recovery");
+    recovery.register(root, socketPath());
     const file = join(dirname(exe), `runtime-${process.pid}.lock`),
       fd = openSync(file, "a", 0o600);
     if (!flock(fd)) {
@@ -658,29 +732,124 @@ function recordError(root: string, error: unknown) {
     write(root, "last-error", error instanceof Error ? error.message : String(error));
   } catch {}
 }
-async function activate(root: string, daemon: rpc_http.Client, v: string, target: string, live: boolean) {
-  if (live)
-    try {
-      await daemon.reload(target);
-    } catch (error) {
-      if ((await hello(daemon))?.executable !== target) throw error;
-    }
-  else {
-    // `--http`: this updater checks the daemon in over HTTP. An older release
-    // ignores it; keep passing it while one that reads a bare `__update-start`
-    // as an older build's can still be started.
-    const p = Bun.spawn([target, "__update-start", "--http"], {
-      env: { ...process.env, CORGI_APP_EXE: target },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "inherit",
-    });
-    if (await p.exited) throw Error("UpdateSubprocessFailed");
+async function prepareCold(socket: string, target: string) {
+  const accounts = await import("./account_files");
+  const recovery = await import("./persist/recovery");
+  const transfer = await import("./persist/transfer");
+  const hasAccounts = existsSync(accounts.path()) || existsSync(accounts.statePath());
+  const preferenceFiles = await import("./preference_files");
+  const hasPreferences = existsSync(preferenceFiles.path()) || existsSync(preferenceFiles.configPath());
+  const candidate =
+    existsSync(recovery.path(socket)) || hasAccounts || hasPreferences ? await transfer.discover(target) : null;
+  const checkpoint =
+    candidate &&
+    recovery.prepareRollback(
+      socket,
+      candidate.formats,
+      undefined,
+      candidate.account_formats || !hasAccounts ? undefined : accounts.projectYolo,
+    );
+  return {
+    checkpoint,
+    candidate,
+    [Symbol.dispose]() {
+      checkpoint?.[Symbol.dispose]();
+    },
+  };
+}
+/** Do not wait on our own start lock while probing for a daemon. */
+async function guardStopped(daemon: rpc_http.Client, locks: DisposableStack) {
+  const socket = daemon.socket;
+  mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
+  const guard = await start_lock.take(socket);
+  if (guard === null) throw Error("UpdateRuntimeChanged");
+  locks.defer(() => start_lock.release(guard));
+  if (await hello(daemon, 0, 0)) throw Error("UpdateRuntimeChanged");
+}
+
+/** Even a live handoff changes the next executable for every stopped socket. */
+async function stageSiblings(
+  root: string,
+  primary: string,
+  target: string,
+  candidate: HandoffInfo | null,
+  files: DisposableStack,
+) {
+  const recovery = await import("./persist/recovery");
+  const siblings = recovery.siblings(root, primary);
+  if (!siblings.length) return [];
+  const transfer = await import("./persist/transfer");
+  const info = candidate ?? (await transfer.discover(target));
+  if (!info || info.formats.includes(transfer.info().formats[0])) return [];
+  const pending = [];
+  for (const { socket, source } of siblings) {
+    const daemon = new rpc_http.Client(socket);
+    if (await hello(daemon)) continue;
+    const copy = files.use(recovery.prepareRollback(socket, info.formats, source));
+    if (await checkFile(socket, target, copy?.staged ?? source)) throw Error("UpdateCheckFailed");
+    if (copy) pending.push({ daemon, copy });
   }
-  const h = await hello(daemon);
-  if (!h) throw Error("UpdateRuntimeNotReady");
-  if (h.executable !== target) throw Error("UpdateRuntimeChanged");
+  return pending;
+}
+async function activate(
+  root: string,
+  daemon: rpc_http.Client,
+  v: string,
+  target: string,
+  cold: Awaited<ReturnType<typeof prepareCold>> | null,
+) {
+  const handoff_rollback = await import("./persist/handoff_rollback");
+  using files = new DisposableStack();
+  const pending = await stageSiblings(root, daemon.socket, target, cold?.candidate ?? null, files);
+  let switched = false;
+  for (const { daemon: other, copy } of pending) {
+    await guardStopped(other, files);
+    copy.install();
+    files.defer(() => {
+      if (!switched) copy.restore();
+    });
+  }
+  let rollbackFiles: DisposableStack | null = null;
+  try {
+    if (!cold) {
+      try {
+        await daemon.reload(target);
+      } catch (error) {
+        if ((await hello(daemon))?.executable !== target) throw error;
+      }
+    } else {
+      // Release the primary socket before __update-start takes its own lock.
+      {
+        using locks = new DisposableStack();
+        if (cold.checkpoint) await guardStopped(daemon, locks);
+        rollbackFiles = handoff_rollback.prepareFiles(cold.candidate);
+        cold.checkpoint?.install();
+      }
+      // An older release ignores --http; newer releases use it for check-in.
+      const p = Bun.spawn([target, "__update-start", "--http"], {
+        env: { ...process.env, CORGI_APP_EXE: target },
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "inherit",
+      });
+      if (await p.exited) throw Error("UpdateSubprocessFailed");
+    }
+    const h = await hello(daemon);
+    if (!h) throw Error("UpdateRuntimeNotReady");
+    if (h.executable !== target) throw Error("UpdateRuntimeChanged");
+  } catch (error) {
+    // Restore only when the old daemon definitely did not take the socket.
+    if ((rollbackFiles || cold?.checkpoint) && (await hello(daemon))?.executable !== target) {
+      try {
+        cold?.checkpoint?.restore();
+      } finally {
+        rollbackFiles?.dispose();
+      }
+    }
+    throw error;
+  }
   switchCurrent(root, v);
+  switched = true;
   remove(root, "check-failed");
 }
 /** Whether a person can answer at this terminal; a viewer in a Corgi pane would block its own runtime. */
@@ -709,9 +878,12 @@ export async function check(
     } catch {
       // The runtime saves on its own too; the check reads the last of those.
     }
-  let timed_out = false;
   const recovery = await import("./persist/recovery");
-  const p = Bun.spawn([target, "__update-check", daemon.socket, recovery.path(daemon.socket)], {
+  return checkFile(daemon.socket, target, recovery.path(daemon.socket), limit_ms);
+}
+async function checkFile(socket: string, target: string, path: string, limit_ms = check_ms): Promise<Failure | null> {
+  let timed_out = false;
+  const p = Bun.spawn([target, "__update-check", socket, path], {
       env: { ...process.env, CORGI_APP_EXE: target },
       stdin: "ignore",
       stdout: "pipe",
@@ -762,9 +934,7 @@ function turnedDown(root: string): Turned | null {
     return null;
   }
 }
-/** Whether `candidate` may take over the runtime that said `h`: it loads the
- * saved state, or it hasn't been an hour since it couldn't. A failure is
- * shown once per release; the record of it goes only once the release takes over. */
+/** Check the state the candidate will actually load. Report a rejection once per release. */
 async function vetted(
   root: string,
   daemon: rpc_http.Client,
@@ -773,10 +943,9 @@ async function vetted(
   target: string,
   h: { protocol?: number } | null,
   explicit: boolean,
+  staged?: string,
 ) {
-  const last = turnedDown(root);
-  if (last?.version === candidate && !explicit && Date.now() - last.at < recheck_ms) return false;
-  const failure = await check(daemon, target, h);
+  const failure = staged ? await checkFile(daemon.socket, target, staged) : await check(daemon, target, h);
   if (!failure) return true;
   await refuse(root, current, candidate, failure, !!h, explicit);
   return false;
@@ -861,7 +1030,10 @@ async function select(
     if (h && !(h.server_pid > 0)) throw Error("UpdateRuntimeChanged");
     const deferred = h ? `deferred-${Bun.hash.wyhash(daemon.socket, 0n).toString(16)}-${h.server_pid}` : null;
     if (!explicit && deferred && read(root, deferred) === candidate) return old;
-    if (!(await vetted(root, daemon, current, candidate, target, h, explicit))) {
+    const last = turnedDown(root);
+    if (!explicit && last?.version === candidate && Date.now() - last.at < recheck_ms) return old;
+    using cold = h ? null : await prepareCold(daemon.socket, target);
+    if (!(await vetted(root, daemon, current, candidate, target, h, explicit, cold?.checkpoint?.staged))) {
       if (explicit) throw Error("UpdateCheckFailed");
       return old;
     }
@@ -870,9 +1042,10 @@ async function select(
     if (safe || transfer.compatible(h)) {
       try {
         if (!safe) safe = (await transfer.discover(target)) !== null;
-        if (safe) await activate(root, daemon, candidate, target, !!h);
+        if (safe) await activate(root, daemon, candidate, target, cold);
       } catch (error) {
         recordError(root, error);
+        if (!h) throw error;
         // A core handoff never falls back to restarting the running session.
         if (transfer.compatible(h)) {
           if (deferred) write(root, deferred, candidate);
@@ -930,7 +1103,13 @@ async function select(
         await Bun.sleep(50);
       }
       if (!stopped) throw Error("RuntimeDidNotStop");
-      await activate(root, daemon, candidate, target, false);
+      using restart = await prepareCold(daemon.socket, target);
+      if (
+        restart.checkpoint &&
+        !(await vetted(root, daemon, current, candidate, target, null, explicit, restart.checkpoint.staged))
+      )
+        throw Error("UpdateCheckFailed");
+      await activate(root, daemon, candidate, target, restart);
       if (rollback) write(root, "suppressed", current);
       return target;
     }

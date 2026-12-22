@@ -1,7 +1,10 @@
 import * as viewerRef from "./viewer_ref";
 import { test, expect } from "bun:test";
 import { Drag } from "./agent_drag";
-import { View, entry as sidebarEntry, type Entry, type Target } from "./sidebar";
+import { View, entry as sidebarEntry, type AgentListMode, type Entry, type Target } from "./sidebar";
+const activity_mode: AgentListMode = { render: "dual_workspace", sort: "activity" };
+const unified_mode: AgentListMode = { render: "unified_workspace", sort: "activity" };
+const unified_all_mode: AgentListMode = { render: "unified_all", sort: "manual" };
 const row = (target: Target, section: Entry["section"]): Entry =>
   sidebarEntry({ name: "", target, provider: "claude", state: "idle", attention: "none", section });
 /** The first row a drop lands before `index` from. */
@@ -27,8 +30,8 @@ test("dragging reorders stars and activity rows without changing their sections"
       row(viewerRef.headless(0, 1), "idle"),
     ],
     view = View.init(100, 36, true, 0, entries.length).withEntries(entries),
-    starred = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, "activity"),
-    idle = Drag.init(view, 5, 5, yOf(view, 5), viewerRef.workspace(0, 1), 1, "activity");
+    starred = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, activity_mode),
+    idle = Drag.init(view, 5, 5, yOf(view, 5), viewerRef.workspace(0, 1), 1, activity_mode);
   starred.dragging = idle.dragging = true;
   starred.update(view, 1, 5, yOf(view, 0));
   expect(starred.action).toBe("starred");
@@ -56,7 +59,7 @@ test("with nothing starred, dropping on the first heading only reorders its sect
       row(viewerRef.pane(0, 2), "working"),
     ],
     view = View.init(100, 30, true, 0, entries.length).withEntries(entries),
-    drag = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, "activity");
+    drag = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, activity_mode);
   drag.dragging = true;
   drag.update(view, 1, 5, yOf(view, 0));
   expect(drag.action).toBe("place");
@@ -102,7 +105,7 @@ test("by activity, an agent moves anywhere in its section, past worktree labels"
       row(viewerRef.pane(0, 3), "idle"),
     ],
     view = View.init(100, 30, true, 0, entries.length).withEntries(entries),
-    drag = Drag.init(view, 4, 5, yOf(view, 4), viewerRef.workspace(0, 1), 1, "activity");
+    drag = Drag.init(view, 4, 5, yOf(view, 4), viewerRef.workspace(0, 1), 1, activity_mode);
   drag.dragging = true;
   // On the label, it lands above the agent under it.
   drag.update(view, 1, 5, yOf(view, 2));
@@ -124,8 +127,8 @@ test("a star dropped above itself or the star after it, past worktree labels, st
       row(viewerRef.pane(0, 3), "idle"),
     ],
     view = View.init(100, 36, true, 0, entries.length).withEntries(entries),
-    first = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, "activity"),
-    last = Drag.init(view, 4, 5, yOf(view, 4), viewerRef.workspace(0, 1), 1, "activity");
+    first = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, activity_mode),
+    last = Drag.init(view, 4, 5, yOf(view, 4), viewerRef.workspace(0, 1), 1, activity_mode);
   first.dragging = last.dragging = true;
   for (const at of [0, 1, 2, 3, 4]) {
     first.update(view, 1, 5, yOf(view, at));
@@ -157,17 +160,162 @@ test("in all, starred rows reorder only among their own workspace's stars", () =
       row(viewerRef.pane(0, 4), "idle"),
     ],
     view = View.init(100, 44, true, 0, entries.length).withEntries(entries),
-    drag = Drag.init(view, 3, 5, yOf(view, 3), viewerRef.workspace(0, 1), 1, "activity");
+    drag = Drag.init(view, 3, 5, yOf(view, 3), viewerRef.workspace(0, 1), 1, activity_mode);
   drag.dragging = true;
   drag.update(view, 1, 5, yOf(view, 2));
   expect(drag.action).toBe("starred");
   expect(drag.before()).toBe(2);
   drag.update(view, 1, 5, yOf(view, 6));
   expect(drag.drop).toBeNull();
-  const idle = Drag.init(view, 8, 5, yOf(view, 8), viewerRef.workspace(0, 2), 2, "activity");
+  const idle = Drag.init(view, 8, 5, yOf(view, 8), viewerRef.workspace(0, 2), 2, activity_mode);
   idle.dragging = true;
   idle.update(view, 2, 5, yOf(view, 5));
   expect(idle.drop).toBeNull();
+});
+test("compact All agents uses manual drag order within each workspace", () => {
+  const agent = (id: number, state: Entry["state"]) => ({
+    ...row(viewerRef.pane(0, id), null),
+    state,
+    compact: true,
+  });
+  const workspace = viewerRef.workspace(0, 1);
+  const entries = [
+    row({ group: workspace }, null),
+    agent(1, "working"),
+    agent(2, "idle"),
+    agent(3, "idle"),
+    row({ group: viewerRef.workspace(0, 2) }, null),
+    agent(4, "idle"),
+  ];
+  const view = View.init(100, 30, true, 0, entries.length, null, 0, true).withEntries(entries);
+  const drag = Drag.init(view, 3, 5, yOf(view, 3), workspace, 1, unified_all_mode);
+  drag.dragging = true;
+  drag.update(view, 1, 5, yOf(view, 2));
+  expect(drag.before()).toBe(2);
+  expect(drag.action).toBe("move");
+  expect([drag.first, drag.end]).toEqual([1, 4]);
+  drag.update(view, 1, 5, yOf(view, 1));
+  expect(drag.before()).toBe(1);
+  entries[2].state = "working";
+  expect(drag.valid(view, 1)).toBe(true);
+  drag.update(view, 1, 5, yOf(view, 5));
+  expect(drag.drop).toBeNull();
+});
+
+test("in adaptive Dual View, starred and unstarred rows reorder within their group", () => {
+  const mode: AgentListMode = { render: "dual_all", sort: "activity" };
+  const flatRow = (target: Target, starred = false) =>
+    sidebarEntry({
+      target,
+      name: "agent",
+      provider: "claude",
+      state: "idle",
+      starred,
+      group: { agents: 0, working: 0, attention: 0, folded: false, current: false },
+    });
+  const entries = [
+      flatRow({ group: viewerRef.workspace(0, 1) }),
+      flatRow(viewerRef.pane(0, 1), true),
+      flatRow(viewerRef.pane(0, 2), true),
+      flatRow({ section: null, workspace: viewerRef.workspace(0, 1), checkout: "/wt", run: 0 }),
+      flatRow(viewerRef.pane(0, 3), false),
+      flatRow(viewerRef.pane(0, 4), false),
+      flatRow({ group: viewerRef.workspace(0, 2) }),
+      flatRow(viewerRef.pane(0, 5), false),
+    ],
+    view = View.init(100, 30, true, 0, entries.length, null, 0, false).withEntries(entries);
+  // Starred row moves within starred (indices 1..3), never past the subhead into unstarred.
+  const star = Drag.init(view, 1, 5, yOf(view, 1), viewerRef.workspace(0, 1), 1, mode);
+  star.dragging = true;
+  star.update(view, 1, 5, yOf(view, 3));
+  expect(star.action).toBe("recent");
+  expect(star.before()).toBeNull();
+  star.update(view, 1, 5, yOf(view, 4));
+  expect(star.drop).toBeNull();
+  const star2 = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, mode);
+  star2.dragging = true;
+  star2.update(view, 1, 5, yOf(view, 1));
+  expect(star2.action).toBe("recent");
+  expect(star2.before()).toBe(1);
+  // Unstarred row moves within unstarred (indices 3..6), never above starred or into ws 2.
+  const plain = Drag.init(view, 5, 5, yOf(view, 5), viewerRef.workspace(0, 1), 1, mode);
+  plain.dragging = true;
+  plain.update(view, 1, 5, yOf(view, 4));
+  expect(plain.action).toBe("recent");
+  expect(plain.before()).toBe(4);
+  plain.update(view, 1, 5, yOf(view, 3));
+  expect(plain.action).toBe("recent");
+  expect(plain.before()).toBe(4);
+  plain.update(view, 1, 5, yOf(view, 2));
+  expect(plain.drop).toBeNull();
+  plain.update(view, 1, 5, yOf(view, 7));
+  expect(plain.drop).toBeNull();
+});
+
+test("in compact mode, starred and each activity pile reorder only within their own implicit section", () => {
+  const compactRow = (target: Target, section: "starred" | "working" | "ready" | "idle" | null = null) =>
+    sidebarEntry({
+      target,
+      name: "agent",
+      provider: "claude",
+      state: section === "working" ? "working" : "idle",
+      compact: true,
+      starred: section === "starred",
+      section,
+      group: { agents: 0, working: 0, attention: 0, folded: false, current: false },
+    });
+  const entries = [
+      compactRow({ group: viewerRef.workspace(0, 1) }),
+      compactRow(viewerRef.pane(0, 1), "starred"),
+      compactRow(viewerRef.pane(0, 2), "starred"),
+      compactRow(viewerRef.pane(0, 3), "working"),
+      compactRow(viewerRef.pane(0, 4), "working"),
+      compactRow({ section: null, workspace: viewerRef.workspace(0, 1), checkout: "/wt", run: 0 }),
+      compactRow(viewerRef.pane(0, 5), "idle"),
+      compactRow(viewerRef.pane(0, 6), "idle"),
+      compactRow({ group: viewerRef.workspace(0, 2) }),
+      compactRow(viewerRef.pane(0, 7), "idle"),
+    ],
+    view = View.init(100, 30, true, 0, entries.length, null, 0, true).withEntries(entries);
+  // Starred row moves within starred (indices 1..3), sending "starred", never crossing into working.
+  const star = Drag.init(view, 1, 5, yOf(view, 1), viewerRef.workspace(0, 1), 1, unified_mode);
+  star.dragging = true;
+  star.update(view, 1, 5, yOf(view, 3));
+  expect(star.action).toBe("starred");
+  expect(star.before()).toBeNull();
+  star.update(view, 1, 5, yOf(view, 4));
+  expect(star.drop).toBeNull();
+  const star2 = Drag.init(view, 2, 5, yOf(view, 2), viewerRef.workspace(0, 1), 1, unified_mode);
+  star2.dragging = true;
+  star2.update(view, 1, 5, yOf(view, 1));
+  expect(star2.action).toBe("starred");
+  expect(star2.before()).toBe(1);
+  // Working row moves within working (indices 3..5), sending "place", never into starred or idle.
+  const work = Drag.init(view, 4, 5, yOf(view, 4), viewerRef.workspace(0, 1), 1, unified_mode);
+  work.dragging = true;
+  work.update(view, 1, 5, yOf(view, 3));
+  expect(work.action).toBe("place");
+  expect(work.before()).toBe(3);
+  work.update(view, 1, 5, yOf(view, 2));
+  expect(work.drop).toBeNull();
+  work.update(view, 1, 5, yOf(view, 6));
+  expect(work.drop).toBeNull();
+  // Idle row moves within idle (indices 5..8, including leading worktree subhead), never into working or ws 2.
+  const idle = Drag.init(view, 7, 5, yOf(view, 7), viewerRef.workspace(0, 1), 1, unified_mode);
+  idle.dragging = true;
+  idle.update(view, 1, 5, yOf(view, 6));
+  expect(idle.action).toBe("place");
+  expect(idle.before()).toBe(6);
+  idle.update(view, 1, 5, yOf(view, 5));
+  expect(idle.action).toBe("place");
+  expect(idle.before()).toBe(6);
+  idle.update(view, 1, 5, yOf(view, 4));
+  expect(idle.drop).toBeNull();
+  idle.update(view, 1, 5, yOf(view, 9));
+  expect(idle.drop).toBeNull();
+  // Changing pile mid-drag cancels the drag.
+  entries[7].section = "working";
+  expect(idle.valid(view, 1)).toBe(false);
 });
 
 function scrolling(offset = 5, rows = 30, count = 20) {
@@ -301,7 +449,10 @@ test("body drops reorder above and below conversations in manual and activity or
       [2, view.middle() + 1, 0],
       [0, bodyY(view, 2) + 1, null],
     ] as const) {
-      const drag = Drag.init(view, source, 12, yOf(view, source), viewerRef.workspace(0, 1), 1, sort);
+      const drag = Drag.init(view, source, 12, yOf(view, source), viewerRef.workspace(0, 1), 1, {
+        render: "dual_workspace",
+        sort,
+      });
       drag.dragging = true;
       drag.update(view, 1, 12, y, 1000);
       expect(drag.grouping).toBeNull();
@@ -339,7 +490,7 @@ test("leaving a grouping target clears it, and stale rows cancel the drop", () =
 test("recent activity order allows grouping without changing manual order", () => {
   const entries = [1, 2].map(id => row(viewerRef.pane(0, id), null));
   const view = View.init(100, 36, true, 0, entries.length).withEntries(entries);
-  const drag = Drag.init(view, 0, 12, yOf(view, 0), viewerRef.workspace(0, 1), 1, "recent");
+  const drag = Drag.init(view, 0, 12, yOf(view, 0), viewerRef.workspace(0, 1), 1, undefined, true);
   drag.dragging = true;
   drag.update(view, 1, 12, bodyY(view, 1), 1000);
   expect(drag.grouping).toBe(entries[1].target);
@@ -414,4 +565,20 @@ test("on top, only the agent column takes drops", () => {
   while (y < view.rows && !view.agentDrop(x, y)) y++;
   expect(view.agentDrop(x, y)).not.toBeNull();
   for (const over of [0, 5, view.width - 1]) expect(view.agentDrop(over, y)).toBeNull();
+});
+
+test("the right column keeps the same drag margin for reorder and grouping", () => {
+  const entries = [1, 2, 3].map(id => row(viewerRef.pane(0, id), null));
+  const view = View.init(100, 40, true, 0, entries.length, null, 12)
+    .withEntries(entries)
+    .withColumns({ left: [0], right: [1, 2], right_offset: 0, right_push: null });
+  const drag = Drag.init(view, 2, 0, 0, viewerRef.workspace(0, 1), 1);
+  drag.dragging = true;
+  const start = view.agentsX() + view.agents().lists().columnSplit();
+  const y = view.agents().middle() + 2;
+  drag.update(view, 1, start + 5, y);
+  expect(drag.grouping).toBeNull();
+  expect(drag.drop).toEqual({ index: 1, y: y - 1, column: 1 });
+  drag.update(view, 1, start + 12, y);
+  expect(drag.grouping).toBe(entries[1].target);
 });

@@ -1,40 +1,39 @@
 //! Viewer preferences that survive restarts: what a person chooses, such as
 //! shortcuts and theme, in config.json, and what viewers remember, such as
-//! sidebar sizes, in viewer.json. Viewers on one machine share both; the daemon
-//! never reads them. The viewer saved-state history moves fields between them.
+//! sidebar sizes, in viewer.json. Viewers on one machine share both. A release
+//! switch steps the files down together for an older viewer.
 //! A setting or shortcut this build can't use falls back alone and is
 //! reported; saving rewrites only the fields it changes.
-import { join, dirname, basename } from "node:path";
-import { tmpdir, userInfo } from "node:os";
-import {
-  readFileSync,
-  mkdirSync,
-  openSync,
-  writeSync,
-  fsyncSync,
-  closeSync,
-  renameSync,
-  statSync,
-  accessSync,
-  fchmodSync,
-  constants,
-} from "node:fs";
-import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { supportedPreset, parsePrefix, defaultPrefix, type Preset, type Prefix } from "./keymap";
 import * as palette from "./palette";
 import * as codePalette from "./code_palette";
 import { Provider } from "./providers";
 import * as effort from "./providers/effort";
-import type { Scope, Sort } from "./sidebar";
+import {
+  isCompact,
+  render_methods,
+  sidebar_sorts,
+  sortFor,
+  type AgentListMode,
+  type RenderMethod,
+  type SidebarSorts,
+  type Sort,
+} from "./sidebar";
 import * as worktreeFolder from "./worktree_folder";
 import * as keybindings from "./keybindings";
 import * as ghosttyIntegration from "./ghostty_integration";
 import type { Binding } from "./bindings";
-import { flock } from "./native_bridge";
-import * as os from "./os";
+import * as preferenceFiles from "./preference_files";
+import type { Paths } from "./preference_files";
+import type { ViewerFiles as Files } from "./persist/revision_values";
 import * as locale from "./locale";
 import * as i18n from "./i18n";
-import * as state_formats from "./persist/state_formats";
+import * as viewerMigrations from "./persist/viewer_migrations";
+export type { Paths } from "./preference_files";
+export const { path, configPath, paths, sharedLock } = preferenceFiles;
+const { readRaw, same } = preferenceFiles;
+const { upgrade } = viewerMigrations;
 
 /** Resource readings shown in the sidebar. Disabling hides the readings and,
  * once every attached viewer is off, stops the daemon's sampling. Settings
@@ -53,10 +52,6 @@ export type PromptModel = {
   effort: effort.Effort | null;
 };
 export class Preferences {
-  /** The agent scope persists across viewer restarts. */
-  agents: Scope = "workspace";
-  /** An explicit agent order; unset follows the default without saving it. */
-  agent_sort: Sort | undefined = undefined;
   /** The last dragged sidebar width seeds new viewers; open ones keep their own. */
   sidebar_width = 28;
   /** The last dragged agents header row, seeding new viewers like the width;
@@ -76,6 +71,10 @@ export class Preferences {
   /** Unset follows this viewer's locale; CORGI_LANG overrides an explicit choice. */
   language: locale.Locale | undefined = undefined;
   resources: Resources = { enabled: true };
+  /** Explicit sidebar render method; unset follows the default without saving it. */
+  sidebar_render: RenderMethod | undefined = undefined;
+  /** Explicit per-view sidebar agent sorts; unset views default to adaptive activity sorting. */
+  sidebar_sorts: SidebarSorts | undefined = undefined;
   /** Decorative sidebar corgi brightness, from off (0) to full (100). */
   corgi_intensity = 50;
   /** The theme picked in setup or onboarding; unset, the terminal picks
@@ -95,8 +94,17 @@ export class Preferences {
    * model of the agent run most. */
   prompt_model: PromptModel | "auto" | undefined = undefined;
 
-  agentSort(): Sort {
-    return this.agent_sort ?? "manual";
+  sidebarRender(): RenderMethod {
+    return this.sidebar_render ?? "dual_workspace";
+  }
+  sidebarSort(render: RenderMethod = this.sidebarRender()): Sort {
+    return sortFor(this.sidebar_sorts, render);
+  }
+  compactSidebar(): boolean {
+    return isCompact(this.sidebarRender());
+  }
+  agentListMode(render: RenderMethod = this.sidebarRender()): AgentListMode {
+    return { render, sort: this.sidebarSort(render) };
   }
   bindings(): readonly Binding[] {
     let cached = binding_cache.get(this);
@@ -135,27 +143,11 @@ const settings: readonly string[] = [
   "code_background",
   "corgi_intensity",
   "resources",
+  "sidebar_render",
+  "sidebar_sorts",
   "worktree_folder",
   "sidebar_position",
 ];
-/** viewer.json, which viewers write. */
-export function path(env = process.env): string {
-  if (env.XDG_STATE_HOME) return join(env.XDG_STATE_HOME, "corgi", "viewer.json");
-  if (!env.HOME) throw Error("NoHome");
-  return join(env.HOME, ".local", "state", "corgi", "viewer.json");
-}
-/** config.json, which a person may keep with their dotfiles. A developer
- * environment keeps its own. */
-export function configPath(env = process.env): string {
-  if (env.CORGI_ENV_DIR) return join(env.CORGI_ENV_DIR, "config", "corgi", "config.json");
-  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, "corgi", "config.json");
-  if (!env.HOME) throw Error("NoHome");
-  return join(env.HOME, ".config", "corgi", "config.json");
-}
-export type Paths = { viewer: string; config: string };
-export function paths(env = process.env): Paths {
-  return { viewer: path(env), config: configPath(env) };
-}
 /** Something a file sets that this build skipped, or a file it can't read. */
 export type Problem = { file: string; text: string };
 /** What a read found. */
@@ -165,25 +157,6 @@ export type Reading = {
   problems: Problem[];
 };
 type Raw = Record<string, unknown>;
-/** Both files as viewer revisions step them; config is null without one. */
-type Files = { viewer: Raw; config: Raw | null };
-const history = state_formats.viewer,
-  /** The revision of a viewer.json that records none, from before it did. */
-  unstamped = history.ancestors.at(-1)!;
-function stamp(viewer: Raw): string {
-  return typeof viewer.format === "string" ? viewer.format : unstamped;
-}
-/** Whether this build knows viewer.json's revision; one it doesn't came from a newer build. */
-function known(viewer: Raw): boolean {
-  return history.ancestors.includes(stamp(viewer));
-}
-/** Steps the files to this build's revision. Files from a newer build stay
- * as they are, read as far as this build can. */
-function upgrade(files: Files): Files {
-  const from = stamp(files.viewer);
-  if (!history.ancestors.includes(from) || from === history.current) return files;
-  return history.up(files, from) as Files;
-}
 /** Exports files at this build's revision for a reader at `target`. Older
  * viewers reject the whole file for one bad setting, so their copy contains
  * only settings they can use. The original config stays available on upgrade. */
@@ -201,14 +174,12 @@ export function downgrade(files: Files, target: string): Files {
     if (Object.hasOwn(files.config, "prefix")) config.prefix = files.config.prefix;
     input = { viewer: files.viewer, config };
   }
-  const output = history.down(input, target) as Files;
+  const output = viewerMigrations.downgrade(input, target);
   if (legacy) {
     const prefix = output.config?.prefix;
     output.config = structuredClone(files.config);
     if (output.config && prefix !== undefined) output.config.prefix = prefix;
   }
-  if (target === unstamped) delete output.viewer.format;
-  else output.viewer.format = target;
   return output;
 }
 /** Both files as this build reads them, stepped in memory: nothing is written. */
@@ -293,7 +264,7 @@ export function load(migrating = false): Preferences {
   const finish = () => {
     if (migrating) {
       try {
-        return save(where, () => {});
+        return save(where, () => {}, { migrate: true });
       } catch {}
     }
     return saved;
@@ -327,7 +298,7 @@ export function load(migrating = false): Preferences {
     if (Object.keys(chosen).length) files.config = { ...files.config, ...chosen };
   };
   try {
-    return save(where, carry, { base: old, strict: false });
+    return save(where, carry, { base: old, strict: false, migrate: true });
   } catch {
     // Keep the legacy setup in memory even if another viewer is saving it.
     try {
@@ -337,10 +308,10 @@ export function load(migrating = false): Preferences {
     }
   }
 }
-/** Brings both files to this build's revision, as every save does.
+/** Brings both files to this build's revision.
  * Throws when another viewer holds the lock. */
 export function migrate(where = paths()): void {
-  save(where, () => {});
+  save(where, () => {}, { migrate: true });
 }
 /** Saves the given fields, each in its file, and keeps the rest as another viewer may have left them. */
 export function update(changes: Partial<Preferences>, where = paths()): void {
@@ -350,14 +321,15 @@ export function update(changes: Partial<Preferences>, where = paths()): void {
         assign(files.viewer, key, value);
         continue;
       }
+      // A newer build's fields in the same object stay.
+      const saved = files.config?.[key],
+        next = object(saved) && object(value) ? { ...saved, ...value } : value;
       // A choice that changes nothing leaves config.json as it is, so one
       // linked read-only still works; one replacing a value this build skips
       // still clears it.
-      if (same((current as unknown as Raw)[key], value) && !skipped.includes(key)) continue;
+      if (same((current as unknown as Raw)[key], next) && !skipped.includes(key)) continue;
       files.config ??= {};
-      // A newer build's fields in the same object stay.
-      const saved = files.config[key];
-      assign(files.config, key, object(saved) && object(value) ? { ...saved, ...value } : value);
+      assign(files.config, key, next);
     }
   });
 }
@@ -410,14 +382,16 @@ export function write(value: Preferences, where = paths()): void {
     where,
     files => {
       files.config = {};
-      files.viewer = { format: history.current };
+      files.viewer = { format: viewerMigrations.current };
       for (const [key, field] of Object.entries(value))
         assign(settings.includes(key) ? files.config : files.viewer, key, field);
     },
-    { strict: false },
+    { strict: false, migrate: true },
   );
 }
 type Options = {
+  /** Upgrade the files at startup. */
+  migrate?: boolean;
   /** Unless false, an edit that would make another setting or shortcut fall back throws. */
   strict?: boolean;
   /** What stands in for a missing viewer.json. */
@@ -434,7 +408,7 @@ type Plan = {
   /** Files this build can't read, which it never writes. */
   unreadable: { viewer: boolean; config: boolean };
 };
-/** Steps both files, then applies the edit. An unreadable file is never written
+/** Applies an edit to the files on disk. An unreadable file is never written
  * and blocks migration, since viewer.json may still hold settings. */
 function plan(where: Paths, edit: Edit, options: Options = {}): Plan {
   const attempt = (file: string): { raw: Raw | null; error: Error | null } => {
@@ -452,10 +426,9 @@ function plan(where: Paths, edit: Edit, options: Options = {}): Plan {
     viewer: viewer.raw ?? (viewer.error ? {} : (options.base ?? {})),
     config: config.error ? {} : config.raw,
   };
-  const steps = !viewer.error && !config.error && known(start.viewer),
-    files: Files = structuredClone(steps ? upgrade(start) : start);
-  if (steps) files.viewer.format = history.current;
-  const stepped = structuredClone(files),
+  // Unstamped files hold settings that must move before config.json is created.
+  const base = !viewer.error && !config.error && (options.migrate || !start.viewer.format) ? upgrade(start) : start;
+  const files = structuredClone(base),
     current = new Preferences();
   readState(files.viewer, current);
   const skipped = readSettings(files.config ?? {}, current).map(p => p.field);
@@ -469,8 +442,10 @@ function plan(where: Paths, edit: Edit, options: Options = {}): Plan {
   };
   for (const part of ["viewer", "config"] as const) {
     const block = blocked[part];
-    if (block && !same(files[part], stepped[part])) throw cantRead(block.file, block.error);
+    if (block && !same(files[part], base[part])) throw cantRead(block.file, block.error);
   }
+  if (!same(files.config, base.config) && viewerMigrations.older(base))
+    throw Error("Corgi changed versions. Reopen the viewer to edit settings.");
   const prefs = new Preferences();
   readState(files.viewer, prefs);
   if (viewer.error) prefs.onboarding_complete = true;
@@ -483,48 +458,21 @@ function plan(where: Paths, edit: Edit, options: Options = {}): Plan {
  * same steps run again. Each file is written only when it changed, and
  * neither when either would be too large to read back. */
 function save(where: Paths, edit: Edit, options: Options = {}): Preferences {
-  return locked(where, () => {
+  return preferenceFiles.locked(where, () => {
     const { disk, files, prefs, unreadable } = plan(where, edit, options);
     const writes: [string, string][] = [];
     if (!unreadable.config && files.config !== null && !same(files.config, disk.config))
-      writes.push([where.config, serialize(where.config, files.config)]);
+      writes.push([where.config, preferenceFiles.serialize(where.config, files.config)]);
     if (!unreadable.viewer && !same(files.viewer, disk.viewer))
-      writes.push([where.viewer, serialize(where.viewer, files.viewer)]);
-    for (const [file, text] of writes) atomicWrite(file, text);
+      writes.push([where.viewer, preferenceFiles.serialize(where.viewer, files.viewer)]);
+    for (const [file, text] of writes) preferenceFiles.atomicWrite(file, text);
     return prefs;
   });
-}
-/** The previous release, like this one, reads neither file past 64 KiB, so
- * a long workspace order drops the indentation before it doesn't fit. */
-function serialize(file: string, value: Raw): string {
-  for (const text of [JSON.stringify(value, null, 2), JSON.stringify(value)])
-    if (Buffer.byteLength(text) <= limit) return text;
-  const name = basename(file),
-    reason = i18n.t`larger than 64 KiB`;
-  throw Error(i18n.t`Can't save ${name} (${reason})`);
-}
-const limit = 64 * 1024;
-function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 function cantRead(file: string, error: Error): Error {
   const name = basename(file),
     reason = error.message;
   return Error(i18n.t`Can't read ${name} (${reason}); repair it before saving preferences.`);
-}
-/** The file's JSON object, or null when there is no file. */
-function readRaw(file: string): Raw | null {
-  let text: string;
-  try {
-    if (statSync(file).size > limit) throw Error(i18n.t`larger than 64 KiB`);
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-  const d = JSON.parse(text);
-  if (!d || typeof d !== "object" || Array.isArray(d)) throw Error(i18n.t`not a JSON object`);
-  return d;
 }
 /** A setting, such as `prefix` or `keys.new`, that fell back to its default. */
 type Skipped = { field: string; reason: string };
@@ -533,8 +481,6 @@ type Skipped = { field: string; reason: string };
 function readState(d: Record<string, any>, v: Preferences): void {
   const whole = (value: unknown, min: number): value is number =>
     Number.isInteger(value) && (value as number) >= min && (value as number) <= 65535;
-  if (d.agents === "workspace" || d.agents === "all") v.agents = d.agents;
-  if (d.agent_sort === "activity" || d.agent_sort === "manual") v.agent_sort = d.agent_sort;
   // Only an explicit false runs onboarding: a garbled value comes from a hand edit after setup.
   if ("onboarding_complete" in d) v.onboarding_complete = d.onboarding_complete !== false;
   if (whole(d.sidebar_width, 0)) v.sidebar_width = Math.max(d.sidebar_width, 20);
@@ -562,6 +508,7 @@ function readState(d: Record<string, any>, v: Preferences): void {
 const enums = {
   preset: ["corgi", "tmux", "herdr", "cmux"],
   sidebar_position: sidebar_positions,
+  sidebar_render: render_methods,
 } as const;
 /** config.json's fields, each read alone: one this build can't use keeps its
  * default and names itself, without costing the others. */
@@ -580,6 +527,25 @@ function readSettings(d: Record<string, any>, v: Preferences): Skipped[] {
     else {
       const list = values.join(", ");
       skip(key, i18n.t`use one of ${list}`);
+    }
+  }
+  if ("sidebar_sorts" in d) {
+    const written = d.sidebar_sorts;
+    if (!written || typeof written !== "object" || Array.isArray(written)) unexpected("sidebar_sorts");
+    else {
+      const sorts: SidebarSorts = {};
+      for (const [key, value] of Object.entries(written)) {
+        if (!(render_methods as readonly string[]).includes(key)) {
+          const list = render_methods.join(", ");
+          skip(`sidebar_sorts.${key}`, i18n.t`use one of ${list}`);
+        } else if (!(sidebar_sorts as readonly string[]).includes(value as string)) {
+          const list = sidebar_sorts.join(", ");
+          skip(`sidebar_sorts.${key}`, i18n.t`use one of ${list}`);
+        } else {
+          sorts[key as RenderMethod] = value as Sort;
+        }
+      }
+      if (Object.keys(sorts).length > 0) v.sidebar_sorts = sorts;
     }
   }
   if ("prefix" in d) {
@@ -706,6 +672,10 @@ function shortcuts(
 /** Shortcuts already resolved, by what was written: every read of an
  * unchanged config.json would otherwise rebuild a table per clash. */
 const resolved = new Map<string, { keys: keybindings.Config; skipped: [string, string][] }>();
+/** Drops memoized shortcut resolutions (used by pooled test viewers). */
+export function clearCache(): void {
+  resolved.clear();
+}
 /** The overrides an error from `table` blames, by action id. */
 function culprits(error: unknown): readonly string[] {
   if (error instanceof keybindings.InvalidKeys) return error.ids;
@@ -719,61 +689,4 @@ function promptModel(value: any): PromptModel | "auto" | null {
     { account, model, name } = value;
   if (!provider || typeof account !== "string" || typeof model !== "string" || typeof name !== "string") return null;
   return { provider, account, model, name, effort: effort.parse(value.effort) };
-}
-/** Holds the older viewers' lock, then the shared preferences lock. Atomic
- * replacement changes the files' own inodes, so neither can hold a lock. */
-function locked<T>(where: Paths, body: () => T): T {
-  mkdirSync(dirname(where.viewer), { recursive: true });
-  const busy = () => Error("Preferences are being saved by another viewer. Try again.");
-  // XXX: Remove for next protocol bump. Older viewers only take this lock.
-  const state = openSync(`${where.viewer}.lock`, "a", 0o600);
-  let shared: number | null = null;
-  try {
-    if (!flock(state)) throw busy();
-    shared = openSync(sharedLock(), "a", 0o600);
-    if (!flock(shared)) throw busy();
-    return body();
-  } finally {
-    if (shared !== null) closeSync(shared);
-    closeSync(state);
-  }
-}
-/** One named lock in the user's runtime directory serializes preference saves,
- * including separate configs and paths through linked folders. It stays outside
- * ~/.config, which may be read-only or on NFS. */
-export function sharedLock(): string {
-  const runtime = process.env.XDG_RUNTIME_DIR,
-    folder = runtime
-      ? join(runtime, "corgi", "locks")
-      : join(tmpdir(), `corgi-${process.getuid?.() ?? userInfo().uid}`, "locks");
-  os.privateDirectory(folder);
-  return join(folder, "preferences.lock");
-}
-function atomicWrite(file: string, text: string): void {
-  const path = os.linkTarget(file);
-  let mode = 0o600;
-  try {
-    mode = statSync(path).mode & 0o777;
-    accessSync(path, constants.W_OK);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    // One its owner made read-only, as dotfile managers do, stays as it is.
-    if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
-      const name = basename(file);
-      throw Error(i18n.t`${name} is read-only; Corgi leaves it as it is`);
-    }
-    if (code !== "ENOENT") throw error;
-  }
-  mkdirSync(dirname(path), { recursive: true });
-  // Every viewer uses these files, so each writer needs its own temporary file.
-  const temp = `${path}.${randomUUID()}.tmp`;
-  const fd = openSync(temp, "wx", mode);
-  try {
-    fchmodSync(fd, mode);
-    writeSync(fd, text);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(temp, path);
 }

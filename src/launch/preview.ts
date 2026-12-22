@@ -8,6 +8,7 @@ import { Info, serializeLimits } from "../usage/account";
 import * as limitHistory from "../usage/limits";
 import * as discovery from "../discovery";
 import * as accounts from "../accounts";
+import * as inventory from "../account_inventory";
 import * as profiles from "../agent_profiles";
 import * as row from "./row";
 export { Text };
@@ -169,6 +170,7 @@ export class Worker {
   quit = Quit.init();
   stopping = false;
   running = false;
+  onInventoryChanged?: () => void;
   private pending: Promise<void> | null = null;
   /** The round of account reads under way, beside the jobs. */
   private rounding: Promise<void> | null = null;
@@ -213,11 +215,11 @@ export class Worker {
   async stop() {
     this.stopping = true;
     this.quit.signal();
-    for (const launcher of this.launchers.values()) void launcher.then(l => l?.close());
+    const closing = [...this.launchers.values()].map(launcher => launcher.then(l => l?.close()).catch(() => {}));
     for (const watcher of this.watching.values()) watcher.close();
     this.watching.clear();
     if (this.settle) clearTimeout(this.settle);
-    await Promise.all([this.pending, this.rounding]);
+    await Promise.all([this.pending, this.rounding, ...closing]);
   }
   /** Watches the files `launcher` reads. A file can be replaced rather than
    * written in place, so its folder is watched. */
@@ -254,6 +256,11 @@ export class Worker {
       job.preview = job.preview.with({ pending: true });
     }
     void this.pump();
+  }
+  refreshInventory() {
+    this.close(() => true);
+    for (const job of this.jobs) job.preview = this.list(job.preview, job.cwd);
+    this.reread();
   }
   private finding = new Map<string, Promise<void>>();
   /** Rescan the requested workspace and invalidate every cached preview. */
@@ -294,7 +301,7 @@ export class Worker {
     return launcher;
   } /** `p`'s launcher for `account`, taking one call at a time. */
   private async open(p: Provider, account: string): Promise<Launcher | null> {
-    const launcher = await adapter(p).launcher?.(account);
+    const launcher = await adapter(p).launcher?.(account, accounts.inventoryAccount(p, account)?.command);
     return launcher ? new OneAtATime(launcher) : null;
   }
 
@@ -420,7 +427,11 @@ export class Worker {
       setup = this.setups.get(cwd),
       configured = byProvider(p => (available[p] || on_demand[p]) && (setup?.[p] ?? previous.configured[p])),
       names = accounts.defaultNames(),
-      listed = accounts.known().filter(a => available[a.provider] || on_demand[a.provider]);
+      listed = accounts
+        .known()
+        .filter(
+          a => available[a.provider] || on_demand[a.provider] || accounts.inventoryAccount(a.provider, a.dir)?.command,
+        );
     if (
       Provider.all.every(
         p =>
@@ -573,7 +584,9 @@ export class Worker {
     return [
       ...Provider.all.filter(p => preview.installed[p]).map(provider => ({ provider, account: "" })),
       ...preview.accounts,
-    ].filter(l => !preview.on_demand[l.provider] && !skip(l));
+    ].filter(
+      l => (!preview.on_demand[l.provider] || accounts.inventoryAccount(l.provider, l.account)?.command) && !skip(l),
+    );
   }
   /** A removed row's option: who signed in, so Add agent can offer it back.
    * Nothing asks its servers: the provider's own files say, or for one whose
@@ -872,8 +885,11 @@ export class Worker {
     // By the group's own key: who signed in may have been read again meanwhile.
     const out = this.shown(p, account, new Option(), cwd, p + "\0" + group.id + "\0" + group.variant);
     const chosen = await launcher.model(cwd, this.quit);
-    if (chosen.model) out.setModel(chosen.model, chosen.source, chosen.model_name);
-    else out.source = new Text(chosen.source);
+    if (chosen.model) {
+      out.setModel(chosen.model, chosen.source, chosen.model_name);
+      if (inventory.observeModels(p, account, [{ id: chosen.model, name: chosen.model_name }]))
+        this.onInventoryChanged?.();
+    } else out.source = new Text(chosen.source);
     return out;
   }
 }

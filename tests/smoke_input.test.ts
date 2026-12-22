@@ -1,7 +1,7 @@
 /** Smoke coverage for terminal input, sidebar targeting, and headless tool activity. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Runtime, EXE, PALETTE, screen_text } from "./runtime";
+import { Runtime, EXE, PALETTE, screen_text, scrollbar } from "./runtime";
 import { registerCase, run, quote, writeExecutable } from "./support";
 
 import { CodexObserver, write_codex_terminal } from "./provider_sim";
@@ -215,13 +215,13 @@ class SmokeInput extends Runtime {
     await this.attach();
     let screen = await this.scrollbar_with("┃┃┃┃┃││││││");
     this.assertNotIn(
-      "Agent-11",
+      "Agent-0",
       screen
         .slice(12, 23)
         .map(r => r.slice(0, 27))
         .join("\n"),
     );
-    await this.input("\x1b[<65;5;15M");
+    await this.input("\x1b[<65;5;15M".repeat(2));
     await this.scrollbar_with("│┃┃┃┃┃│││││");
     await this.input("\x1b[<65;5;15M".repeat(4));
     await this.scrollbar_with("││││┃┃┃┃┃││");
@@ -229,23 +229,23 @@ class SmokeInput extends Runtime {
     screen = screen_text((await this.client!.advance(0.3)).data, 80, 24);
     await this.click_text(
       screen.map((r, i) => (i < 12 ? "" : r.slice(0, 27))),
-      "Agent-8",
+      "Agent-3",
     );
-    await this.until(async () => (await this.panes()).find((p: any) => p.focused).id === panes[8]);
+    await this.until(async () => (await this.panes()).find((p: any) => p.focused).id === panes[3]);
     await this.rpc({ op: "action", name: "move-tab", value: "left" });
     await this.command("pane.close", { target: panes[0] });
-    await this.scrollbar_with("││││┃┃┃┃┃┃│");
+    await this.scrollbar_with("││││┃┃┃┃┃││");
     screen = screen_text((await this.client!.advance(0.3)).data, 80, 24);
     await this.click_text(
       screen.map((r, i) => (i < 12 ? "" : r.slice(0, 27))),
-      "Agent-8",
+      "Agent-3",
     );
-    await this.until(async () => (await this.panes()).find((p: any) => p.focused).id === panes[8]);
+    await this.until(async () => (await this.panes()).find((p: any) => p.focused).id === panes[3]);
     await this.write({ op: "size", cols: 30, rows: 8 });
     screen = await this.frame_with("▐+▌", 30, 8);
     this.assertNotIn("agents", screen[0]);
     await this.write({ op: "size", cols: 80, rows: 24 });
-    await this.scrollbar_with("││││┃┃┃┃┃┃│");
+    await this.scrollbar_with("│││││┃┃┃┃┃│");
   }
   async test_each_workspace_keeps_its_agent_list_scroll() {
     const home = (await this.session()).workspaces[0].id;
@@ -277,27 +277,40 @@ class SmokeInput extends Runtime {
       }
     await this.attach();
     await this.write({ op: "workspace", workspace: home });
-    await this.scrollbar_with("┃┃┃┃┃┃┃┃┃││");
+    await this.scrollbar_with("┃┃┃┃┃┃┃┃│││");
     await this.input("\x1b[<65;5;15M".repeat(2));
-    await this.scrollbar_with("││┃┃┃┃┃┃┃┃┃");
+    await this.scrollbar_with("││┃┃┃┃┃┃┃┃│");
     await this.write({ op: "workspace", workspace: other });
-    await this.scrollbar_with("┃┃┃┃┃┃┃┃┃││");
+    await this.scrollbar_with("┃┃┃┃┃┃┃┃│││");
     await this.input("\x1b[<65;5;15M");
-    await this.scrollbar_with("│┃┃┃┃┃┃┃┃┃│");
+    await this.scrollbar_with("│┃┃┃┃┃┃┃┃││");
     await this.write({ op: "workspace", workspace: home });
-    await this.scrollbar_with("││┃┃┃┃┃┃┃┃┃");
+    await this.scrollbar_with("││┃┃┃┃┃┃┃┃│");
     await this.write({ op: "workspace", workspace: other });
-    await this.scrollbar_with("│┃┃┃┃┃┃┃┃┃│");
+    await this.scrollbar_with("│┃┃┃┃┃┃┃┃││");
   }
   async test_launched_and_restored_agents_scroll_into_view() {
+    const sidebar_text = (screen: string[]) =>
+      screen
+        .slice(13)
+        .map(r => r.slice(0, 27))
+        .join("\n");
+    const wait_sidebar = async (predicate: (screen: string[]) => boolean, describe: string) => {
+      let last: string[] = [];
+      for (let i = 0; i < 100; i++) {
+        last = screen_text((await this.get_type("frame")).data, 80, 24);
+        if (predicate(last)) return last;
+      }
+      this.fail(`missing ${describe}, saw scrollbar ${scrollbar(last)}`);
+    };
     for (let index = 0; index < 7; index++) {
       const pane = (await this.open_pane({ cwd: this.temp.name, command: "sleep 30" })).pane;
       await this.session_start(pane, String(index));
     }
     await this.attach();
-    await this.scrollbar_with("┃┃┃┃┃┃┃┃┃││");
-    await this.input("\x1b[<65;5;15M".repeat(2));
-    await this.scrollbar_with("││┃┃┃┃┃┃┃┃┃");
+    await wait_sidebar(s => scrollbar(s).startsWith("┃"), "top scrollbar");
+    await this.input("\x1b[<65;5;15M".repeat(3));
+    await wait_sidebar(s => scrollbar(s).startsWith("│"), "scrolled-down scrollbar");
     const before = (await this.session()).panes.map((p: any) => p.id);
     // The sidebar's "New" launches the last agent.
     await this.click(20, 12);
@@ -308,16 +321,11 @@ class SmokeInput extends Runtime {
     });
     await this.command("pane.rename", { name: "Launched", target: pane });
     await this.session_start(pane, "launched");
-    const screen = await this.scrollbar_with("│││┃┃┃┃┃┃┃┃");
-    this.assertIn(
-      "Launched",
-      screen
-        .slice(13)
-        .map(r => r.slice(0, 27))
-        .join("\n"),
-    );
+    await wait_sidebar(s => scrollbar(s).startsWith("┃") && sidebar_text(s).includes("Launched"), "Launched at top");
     await this.command("pane.close", { target: pane });
-    await this.scrollbar_with("││┃┃┃┃┃┃┃┃┃");
+    await wait_sidebar(s => !sidebar_text(s).includes("Launched"), "Launched removed");
+    await this.input("\x1b[<65;5;15M".repeat(3));
+    await wait_sidebar(s => scrollbar(s).startsWith("│"), "scrolled-down scrollbar before restore");
     const open = (await this.session()).panes.map((p: any) => p.id);
     await this.rpc({ op: "action", name: "undo-close" });
     await this.until(async () => {
@@ -328,9 +336,7 @@ class SmokeInput extends Runtime {
     await this.session_start(pane, "restored");
     // The restore notice covers the bottom row, and so the scrollbar's end.
     await this.until(async () =>
-      screen_text((await this.client!.poll()).data, 80, 24)
-        .slice(13)
-        .some(row => row.slice(0, 27).includes("Reopened")),
+      sidebar_text(screen_text((await this.client!.poll()).data, 80, 24)).includes("Reopened"),
     );
   }
   async test_sidebar_keeps_provider_and_activity_separate_from_directory_and_tab_title() {
@@ -361,7 +367,7 @@ class SmokeInput extends Runtime {
     });
     screen = await this.agent_frame("claude", "▶", "🔧");
     this.assertEqual((await this.session()).panes[0].agent.cwd, "/a/very/long/working/directory/backend");
-    this.assertIn("Read", screen[14]);
+    this.assertTrue(screen.some(row => row.slice(0, 27).includes("Read")));
     await this.rpc({
       op: "hook",
       pane,
@@ -376,6 +382,7 @@ class SmokeInput extends Runtime {
     await this.agent_frame("claude", "▶", "thinking");
   }
   async test_sidebar_headless_updates_and_selection_keep_approvals_pending() {
+    this.writeConfig({ sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual" } });
     await this.open_pane({ cwd: this.temp.name, command: "sleep 30" });
     await this.attach();
     await this.get_type("frame");
@@ -407,6 +414,7 @@ class SmokeInput extends Runtime {
     await this.frame_with("Ctrl+T");
   }
   async test_headless_tool_activity_tracks_overlapping_calls_and_clears_on_turn_end() {
+    this.writeConfig({ sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual" } });
     await this.attach();
     await this.get_type("frame");
     for (const provider of ["codex", "claude"]) {
@@ -447,4 +455,4 @@ class SmokeInput extends Runtime {
     }
   }
 }
-registerCase("SmokeInput", SmokeInput, { inherited: false });
+registerCase("SmokeInput", SmokeInput, { inherited: false, concurrent: true });

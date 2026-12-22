@@ -184,15 +184,14 @@ console.log('LAUNCH FIXTURE READY'); await Bun.sleep(120000);
     this.assertFalse(existsSync(this.launches), "editing must not start an agent");
     await view.input("\x1b[B\r");
     const file = join(this.env.XDG_STATE_HOME!, "corgi", "accounts.json");
-    await this.until(() => existsSync(file) && json(file).launch?.some((a: any) => a.provider === "codex"));
-    this.assertEqual(json(file).defaults.codex, "Codex / Astra 🤖 (work)");
-    this.assertEqual(json(file).launch, [
-      {
-        provider: "codex",
-        account: "",
-        options: { flags: '--model custom --label "two words"', env: [["LAUNCH_TEST_VALUE", "two words = $literal"]] },
-      },
-    ]);
+    await this.until(() => existsSync(file) && !!json(file).accounts["codex/default"]?.flags);
+    this.assertEqual(json(file).accounts["codex/default"], {
+      provider: "codex",
+      dir: "",
+      label: "Codex / Astra 🤖 (work)",
+      flags: '--model custom --label "two words"',
+      env: [["LAUNCH_TEST_VALUE", "two words = $literal"]],
+    });
     this.assertFalse(existsSync(this.launches), "editing must not start an agent");
     await view.advance(0.3);
     await this.managerOpen(view, "Codex");
@@ -215,7 +214,7 @@ console.log('LAUNCH FIXTURE READY'); await Bun.sleep(120000);
     await this.openLauncher(view);
     await this.clickText(view, "Manage agents");
     const log = this.env.CORGI_TEST_MODEL_LOG!,
-      file = join(this.env.XDG_STATE_HOME!, "corgi", "agents.json");
+      file = join(this.env.XDG_STATE_HOME!, "corgi", "accounts.json");
     // Merely entering the manager starts the catalog read.
     await this.until(() => existsSync(log) && lines(log).length === 1);
     await this.managerSelect(view, "Codex");
@@ -229,15 +228,18 @@ console.log('LAUNCH FIXTURE READY'); await Bun.sleep(120000);
     await view.input("c");
     await view.advance(0.3);
     this.assertIn("Clone agent", (await view.poll()).data);
-    this.assertFalse(existsSync(file));
+    this.assertFalse(existsSync(file) && !!json(file).accounts["codex/default"]?.launches?.Reviewer);
     await view.input("Reviewer\t\r");
     await this.until(async () => (await view.poll()).data.includes("Fixture Fast"));
     await view.input("\x1b[B\x1b[C\x1b[A\r\x13");
-    await this.until(() => existsSync(file) && json(file).length === 1);
-    const profile = json(file)[0],
-      row = "profile:" + profile.id;
-    this.assertEqual(profile.options.model, "fixture-fast");
-    this.assertEqual(profile.options.effort, "high");
+    await this.until(() => existsSync(file) && !!json(file).accounts["codex/default"]?.launches?.Reviewer);
+    const preset = json(file).accounts["codex/default"].launches.Reviewer;
+    this.assertEqual(preset.model, "fixture-fast");
+    this.assertEqual(preset.effort, "high");
+    const entries = (await this.rpc({ op: "launcher.catalog", workspace: this.ws, preview: false })).agents;
+    this.assertEqual(preset.label, "Reviewer");
+    const row = entries.find((a: any) => a.label === "Reviewer").row,
+      id = row.slice(8);
     this.assertFalse(existsSync(this.launches));
     await view.advance(0.3);
     await view.input("\x1b[1;2A");
@@ -268,7 +270,7 @@ console.log('LAUNCH FIXTURE READY'); await Bun.sleep(120000);
     const config = join(this.env.CODEX_HOME!, "config.toml");
     mkdirSync(this.env.CODEX_HOME!, { recursive: true });
     writeFileSync(config, '[tui]\nterminal_title = ["thread-id"]\n');
-    await this.command("agent.profile.create", { workspace: this.ws, id: profile.id, cwd: this.launchDir });
+    await this.command("agent.profile.create", { workspace: this.ws, id, cwd: this.launchDir });
     await this.until(() => existsSync(this.launches));
     // Codex gets the effort over its shared server, which a `-c` would keep it off.
     this.assertEqual(json(this.launches).args, ["--model", "fixture-fast"]);
@@ -287,7 +289,7 @@ console.log('LAUNCH FIXTURE READY'); await Bun.sleep(120000);
     }
     // Without that title nothing names the pane's thread, so the flag stays too.
     writeFileSync(config, "");
-    await this.command("agent.profile.create", { workspace: this.ws, id: profile.id, cwd: this.launchDir });
+    await this.command("agent.profile.create", { workspace: this.ws, id, cwd: this.launchDir });
     await this.until(() => lines(this.launches).length === 3);
     this.assertEqual(JSON.parse(lines(this.launches)[2]).args, ["--model", "fixture-fast", ...high]);
   }
@@ -886,7 +888,10 @@ console.log('LAUNCH FIXTURE READY'); await Bun.sleep(120000);
       this.assertEqual(message.preview.accounts.find((a: any) => a.name === "fast").option.account, "fast@example.com");
       const view = await Viewer.create(this, 160, 30);
       await view.input("\x02A");
-      await this.until(async () => (await view.poll()).data.includes("fast@example.com"));
+      await this.until(async () => {
+        const data = (await view.poll()).data;
+        return data.includes("fixture-codex") && data.includes("fast@example.com");
+      });
       const shown = screen_text((await view.poll()).data, 160, 30).join("\n");
       const frame = (text: string) => {
         const rows = text.split("\n"),
@@ -1342,6 +1347,7 @@ for await (const chunk of Bun.stdin.stream()) writeSync(fd, chunk);
       config = this.configFile();
     mkdirSync(join(this.env.XDG_STATE_HOME!, "corgi"), { recursive: true });
     // An older build's viewer.json: the viewer moves its settings to config.json.
+    rmSync(config, { force: true });
     writeFileSync(
       file,
       JSON.stringify({
@@ -1436,8 +1442,8 @@ for await (const chunk of Bun.stdin.stream()) writeSync(fd, chunk);
     this.assertFalse("corgi_intensity" in readSaved());
     await clickSetting("UI Style");
     await clickSetting("UI Style");
-    // Options open on the sidebar; Intensity is three rows down.
-    await view.input("\x1b[B\x1b[B\x1b[B\x1b[H");
+    // Options open on Sidebar position (3), then Sidebar style (4); Intensity is seven rows down.
+    await view.input("\x1b[B".repeat(7) + "\x1b[H");
     await this.until(async () => readSaved().corgi_intensity === 0);
     await view.input("\x1b");
     this.assertEqual(readSaved().resources, { enabled: true });
@@ -1487,7 +1493,10 @@ for await (const chunk of Bun.stdin.stream()) writeSync(fd, chunk);
       const shown = rows.some(
         row => row.includes("★ Sidebar flicker fixture") && row.includes("does it work on linux?"),
       );
-      if (!shown) await view.input("\x1b");
+      if (!shown) {
+        await view.input("\x1b");
+        await view.advance(0.1);
+      }
       return shown;
     }, 20);
     await view.input("/flicker");
@@ -1577,6 +1586,13 @@ for await (const chunk of Bun.stdin.stream()) writeSync(fd, chunk);
 
 registerCase("agent launcher", Launcher, {
   timeout: 120_000,
+  concurrent: true,
+  first: [
+    "test_claude_usage_timeout_reaps_child_and_keeps_login",
+    "test_pending_accounts_show_discovery_and_publish_independently",
+    "test_debounced_preview_is_frozen_on_add_and_delete_is_inline",
+    "test_manage_remove_restore_edit_and_reload",
+  ],
   skipTests: {
     test_zsh_alias_and_inline_environment: Bun.which("zsh") ? "" : "zsh is required",
     test_fish_alias_and_inline_environment: Bun.which("fish") ? "" : "fish is required",
@@ -1625,7 +1641,11 @@ class EnterpriseLauncher extends Launcher {
     );
   }
 }
-registerCase("claude enterprise launcher", EnterpriseLauncher, { inherited: false, timeout: 120_000 });
+registerCase("claude enterprise launcher", EnterpriseLauncher, {
+  inherited: false,
+  timeout: 120_000,
+  concurrent: true,
+});
 
 /** Omarchy's agents: mise shims for tools mise installs the first time each runs. */
 class LazyShims extends Launcher {
@@ -1742,4 +1762,4 @@ class LazyShims extends Launcher {
     );
   }
 }
-registerCase("lazy agent shims", LazyShims, { inherited: false, timeout: 120_000 });
+registerCase("lazy agent shims", LazyShims, { inherited: false, timeout: 120_000, concurrent: true });

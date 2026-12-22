@@ -43,11 +43,14 @@ export type Item =
   | "copy-path"
   | "mark-unread"
   | "star"
+  | "unstar"
+  | "cancel"
   | "review"
   | "open-folder"
   | "change-folder"
   | "close"
   | "fold"
+  | "forward-port"
   | "close-all"
   | "archive"
   | "unarchive"
@@ -130,6 +133,7 @@ const folder_width = 40;
 // Herdr's tab context menu: these actions apply to the clicked tab, not the
 // currently focused tab. Keep its identity even while tabs move or disappear.
 export class TabMenu {
+  selection: { confirm: boolean } | null = null;
   tab = 0;
   anchor_x = 0;
   anchor_y = 0;
@@ -140,7 +144,9 @@ export class TabMenu {
   headless = false;
   /** A machine header's menu; `tab` is the machine's id, and `folded` whether its group is. */
   machine = false;
-  /** Whether the agent is starred. */
+  /** Whether the machine supports port forwarding, offering "Forward port". */
+  forward_port = false;
+  /** Whether the agent, or every selected agent, is starred. */
   starred = false;
   archived = false;
   chat: (ChatKey & { workspace: number }) | null = null;
@@ -199,10 +205,20 @@ export class TabMenu {
         row("move", "m", i18n.t`Move subgroup to workspace…`),
         row("ungroup", "u", "Ungroup"),
       ];
+    if (this.selection) {
+      if (this.selection.confirm)
+        return [row("cancel", "n", i18n.t`Cancel`), row("close", "y", i18n.t`Close`, { rule: true })];
+      return [
+        row(this.starred ? "unstar" : "star", "s", this.starred ? i18n.t`Unstar` : i18n.t`Star`),
+        row("mark-unread", "u", i18n.t`Mark as unread`),
+        row("close", "x", i18n.t`Close`, { rule: true }),
+      ];
+    }
     const title = this.title;
     if (this.machine)
       return [
         row("fold", "f", this.folded ? i18n.t`Unfold` : i18n.t`Fold`),
+        ...(this.forward_port ? [row("forward-port", "p", i18n.t`Forward port`)] : []),
         row("remove", "x", i18n.t`Remove machine`, { rule: true }),
       ];
     if (this.chat && !this.agent && !this.headless) return [row("restore-chat", "a", i18n.t`Restore chat`)];

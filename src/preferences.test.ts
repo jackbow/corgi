@@ -24,9 +24,11 @@ import {
   inspect,
   load,
   migrate,
+  downgrade,
   sharedLock,
   type Paths,
 } from "./preferences";
+import * as preferenceFiles from "./preference_files";
 import * as state_formats from "./persist/state_formats";
 import * as keybindings from "./keybindings";
 import { flock } from "./native_bridge";
@@ -230,11 +232,13 @@ test("preferences round trip, each field in its file, and fall back to defaults"
   try {
     expect(read(where)).toEqual(new Preferences());
     const p = new Preferences();
-    p.agents = "all";
+    p.sidebar_render = "dual_all";
+    p.sidebar_sorts = { dual_all: "manual" };
     p.language = "ja";
     write(p, where);
     expect(read(where)).toEqual(p);
-    p.agents = "workspace";
+    p.sidebar_render = "dual_workspace";
+    p.sidebar_sorts = { dual_workspace: "activity" };
     p.sidebar_width = 44;
     p.sidebar_split = 9;
     p.review_tree_rows = 14;
@@ -242,9 +246,10 @@ test("preferences round trip, each field in its file, and fall back to defaults"
     p.agent_scroll = { workspace: 2, offset: 7 };
     p.workspace_order = [JSON.stringify(["work", 2]), JSON.stringify(["local", 1])];
     write(p, where);
-    update({ agents: "all" }, where);
+    update({ sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual" } }, where);
     expect(read(where)).toMatchObject({
-      agents: "all",
+      sidebar_render: "dual_all",
+      sidebar_sorts: { dual_workspace: "activity", dual_all: "manual" },
       language: "ja",
       sidebar_width: 44,
       sidebar_split: 9,
@@ -253,11 +258,18 @@ test("preferences round trip, each field in its file, and fall back to defaults"
       agent_scroll: { workspace: 2, offset: 7 },
       workspace_order: p.workspace_order,
     });
-    expect(await json(where.config)).toMatchObject({ language: "ja", preset: "corgi" });
+    expect(await json(where.config)).toMatchObject({
+      language: "ja",
+      preset: "corgi",
+      sidebar_render: "dual_all",
+      sidebar_sorts: { dual_workspace: "activity", dual_all: "manual" },
+    });
     expect(await json(where.config)).not.toHaveProperty("sidebar_width");
     expect(await json(where.config)).not.toHaveProperty("conversation_prs_width");
     expect(await json(where.viewer)).toMatchObject({ conversation_prs_width: 54 });
-    expect(await json(where.viewer)).toMatchObject({ agents: "all", sidebar_width: 44, format: current });
+    expect(await json(where.viewer)).toMatchObject({ sidebar_width: 44, format: current });
+    expect(await json(where.viewer)).not.toHaveProperty("sidebar_render");
+    expect(await json(where.viewer)).not.toHaveProperty("sidebar_sorts");
     await put(where.config, '{"resources":{"enabled":false,"io":false,"alerts":true}}');
     expect(read(where).resources).toEqual({ enabled: false });
     await put(where.config, '{"preset":"cmux"}');
@@ -281,21 +293,383 @@ test("preferences round trip, each field in its file, and fall back to defaults"
   }
 });
 
-test("agent sorting follows the default until explicitly saved", async () => {
+test("sidebar render and sort follow the default until explicitly saved", async () => {
   const { root, where } = await scratch("agent-sort");
   try {
-    expect(read(where).agentSort()).toBe("manual");
+    expect(read(where).compactSidebar()).toBe(false);
+    expect(read(where).sidebarRender()).toBe("dual_workspace");
+    expect(read(where).sidebarSort()).toBe("activity");
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "activity" });
+    update({ theme: "corgi", sidebar_width: 44 }, where);
+    expect(await json(where.config)).toEqual({ theme: "corgi" });
     write(new Preferences(), where);
-    expect(await json(where.viewer)).not.toHaveProperty("agent_sort");
+    expect(await json(where.config)).not.toHaveProperty("sidebar_render");
+    expect(await json(where.config)).not.toHaveProperty("sidebar_sorts");
     update({ sidebar_width: 44 }, where);
-    expect(await json(where.viewer)).not.toHaveProperty("agent_sort");
-    expect(read(where).agentSort()).toBe("manual");
-    for (const agent_sort of ["activity", "manual"] as const) {
-      update({ agent_sort }, where);
-      update({ agents: "all" }, where);
-      expect(await json(where.viewer)).toHaveProperty("agent_sort", agent_sort);
-      expect(read(where).agentSort()).toBe(agent_sort);
+    expect(await json(where.config)).not.toHaveProperty("sidebar_render");
+    expect(await json(where.config)).not.toHaveProperty("sidebar_sorts");
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "activity" });
+    for (const [sidebar_render, sort] of [
+      ["unified_workspace", "activity"],
+      ["unified_workspace", "manual"],
+      ["unified_all", "activity"],
+      ["unified_all", "manual"],
+      ["dual_workspace", "activity"],
+      ["dual_workspace", "manual"],
+      ["dual_all", "activity"],
+      ["dual_all", "manual"],
+    ] as const) {
+      update({ sidebar_render, sidebar_sorts: { [sidebar_render]: sort } }, where);
+      update({ sidebar_width: 42 }, where);
+      expect(read(where).agentListMode()).toEqual({ render: sidebar_render, sort });
     }
+    // Switching views preserves each view's sticky sort independently.
+    update({ sidebar_sorts: { dual_workspace: "manual", unified_workspace: "activity" } }, where);
+    update({ sidebar_render: "dual_workspace" }, where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "manual" });
+    update({ sidebar_render: "unified_workspace" }, where);
+    expect(read(where).agentListMode()).toEqual({ render: "unified_workspace", sort: "activity" });
+    update({ sidebar_render: "dual_workspace" }, where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "manual" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("sidebar layout migrates legacy scope and order to render and sort and exports a matching pair on downgrade", async () => {
+  const { root, where } = await scratch("dual-scope");
+  const previous = "63755426cdf3";
+  try {
+    for (const agents of ["workspace", "all", undefined]) {
+      for (const agent_sort of ["activity", "manual", undefined] as const) {
+        await put(where.viewer, { format: previous, agents, agent_sort, sidebar_width: 40 });
+        await put(where.config, {});
+        const render = (agents === "all" ? "dual_all" : "dual_workspace") as "dual_all" | "dual_workspace";
+        const sort = agent_sort ?? (agents === "all" ? "manual" : "activity");
+        const isLegacyDefault = render === "dual_workspace" && agent_sort === undefined;
+        const expected = { render, sort };
+        expect(read(where).agentListMode()).toEqual(expected);
+        migrate(where);
+        const files = { viewer: await json(where.viewer), config: await json(where.config) };
+        expect(files.viewer).not.toHaveProperty("agents");
+        expect(files.viewer).not.toHaveProperty("agent_sort");
+        expect(files.viewer).toMatchObject({ format: current, sidebar_width: 40 });
+        const old = downgrade(files, previous);
+        expect(old.config).not.toHaveProperty("sidebar_render");
+        expect(old.config).not.toHaveProperty("sidebar_sort");
+        expect(old.config).not.toHaveProperty("sidebar_sorts");
+        if (isLegacyDefault) {
+          expect(files.config).not.toHaveProperty("sidebar_render");
+          expect(files.config).not.toHaveProperty("sidebar_sorts");
+          expect(old.viewer).not.toHaveProperty("agents");
+          expect(old.viewer).not.toHaveProperty("agent_sort");
+        } else {
+          expect(files.config).toMatchObject({ sidebar_render: render, sidebar_sorts: { [render]: sort } });
+          expect(old.viewer).toMatchObject({
+            agents: agents ?? "workspace",
+            agent_sort: sort,
+          });
+        }
+        update(
+          expected.sort === "activity"
+            ? { sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual" } }
+            : { sidebar_render: "dual_workspace", sidebar_sorts: { dual_workspace: "activity" } },
+          where,
+        );
+        migrate(where);
+        expect(read(where).agentListMode()).not.toEqual(expected);
+      }
+    }
+    // A save interrupted after config.json was written resumes with its newer choice.
+    await put(where.viewer, { format: previous, agents: "all", agent_sort: "manual" });
+    await put(where.config, { sidebar_render: "dual_workspace", sidebar_sort: "activity" });
+    migrate(where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "activity" });
+    expect(await json(where.config)).toEqual({
+      sidebar_render: "dual_workspace",
+      sidebar_sorts: { dual_workspace: "activity" },
+    });
+    expect(await json(where.viewer)).toEqual({ format: current });
+    // Downgrading a config that sets only sidebar_sorts preserves the active view's sort.
+    const sortOnly = downgrade(
+      { viewer: { format: current }, config: { sidebar_sorts: { dual_workspace: "activity" } } },
+      previous,
+    );
+    expect(sortOnly.viewer).toMatchObject({ agents: "workspace", agent_sort: "activity" });
+    expect(sortOnly.config).not.toHaveProperty("sidebar_sort");
+    expect(sortOnly.config).not.toHaveProperty("sidebar_sorts");
+    expect(sortOnly.config).not.toHaveProperty("sidebar_render");
+    // Downgrading to the previous revision (a42f83b9186a) converts the active view's sticky sort back to sidebar_sort.
+    const singleSort = downgrade(
+      {
+        viewer: { format: current },
+        config: { sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual", unified_all: "activity" } },
+      },
+      "a42f83b9186a",
+    );
+    expect(singleSort.config).toEqual({ sidebar_render: "dual_all", sidebar_sort: "manual" });
+    // Downgrading when only another view has an explicit sort still exports the active view's effective Adaptive sort.
+    const defaultActiveSort = downgrade(
+      {
+        viewer: { format: current },
+        config: { sidebar_render: "dual_all", sidebar_sorts: { unified_all: "manual" } },
+      },
+      "a42f83b9186a",
+    );
+    expect(defaultActiveSort.config).toEqual({ sidebar_render: "dual_all", sidebar_sort: "activity" });
+    // The old viewer can display the same scope and order in its two lists.
+    for (const render of ["unified_workspace", "unified_all"] as const) {
+      const unified = downgrade(
+        { viewer: { format: current }, config: { sidebar_render: render, sidebar_sorts: { [render]: "activity" } } },
+        previous,
+      );
+      expect(unified.config).not.toHaveProperty("sidebar_render");
+      expect(unified.config).not.toHaveProperty("sidebar_sort");
+      expect(unified.config).not.toHaveProperty("sidebar_sorts");
+      expect(unified.viewer).toMatchObject({
+        agents: render === "unified_all" ? "all" : "workspace",
+        agent_sort: "activity",
+      });
+    }
+    // Existing sidebar_render in config.json is authoritative and not mixed with legacy viewer.agent_sort.
+    await put(where.viewer, { format: previous, agents: "workspace", agent_sort: "manual" });
+    await put(where.config, { sidebar_render: "unified_all" });
+    migrate(where);
+    expect(await json(where.config)).toEqual({ sidebar_render: "unified_all" });
+    expect(read(where).agentListMode()).toEqual({ render: "unified_all", sort: "activity" });
+    // Read-only config.json upgrades legacy default viewer.json cleanly without failing viewer writes.
+    await put(where.viewer, { format: previous, agents: "workspace", sidebar_width: 40 });
+    await put(where.config, { theme: "corgi" });
+    chmodSync(where.config, 0o444);
+    try {
+      migrate(where);
+      update({ sidebar_width: 44 }, where);
+      expect(await json(where.viewer)).toMatchObject({ format: current, sidebar_width: 44 });
+      expect(await json(where.config)).toEqual({ theme: "corgi" });
+    } finally {
+      chmodSync(where.config, 0o644);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("rollback exports only the active sidebar choices and the next upgrade uses the old viewer’s edits", async () => {
+  const { root, where } = await scratch("viewer-rollback");
+  try {
+    const previous = "63755426cdf3";
+    const other = { theme: "corgi", future: { choice: 1 } };
+    for (const render of ["dual_all", "dual_workspace", "unified_all", "unified_workspace"]) {
+      for (const sort of ["manual", "activity", undefined]) {
+        const agents = render.endsWith("_all") ? "all" : "workspace";
+        await put(where.viewer, { format: current, sidebar_width: 42 });
+        await put(where.config, {
+          ...other,
+          sidebar_render: render,
+          sidebar_sorts: { dual_all: "manual", unified_workspace: "activity", [render]: sort },
+        });
+        expect(preferenceFiles.prepareRollback([current], where)).toBeNull();
+        expect(preferenceFiles.prepareRollback(undefined, where)).not.toBeNull();
+        const old = await json(where.viewer);
+        expect(old).toEqual({ format: previous, sidebar_width: 42, agents, agent_sort: sort ?? "activity" });
+        expect(await json(where.config)).toEqual(other);
+        expect(preferenceFiles.prepareRollback(undefined, where)).toBeNull();
+
+        const edited = {
+          ...old,
+          agents: agents === "all" ? "workspace" : "all",
+          agent_sort: old.agent_sort === "activity" ? "manual" : "activity",
+        };
+        await put(where.viewer, edited);
+        migrate(where);
+        const selected = edited.agents === "all" ? "dual_all" : "dual_workspace";
+        expect(read(where).agentListMode()).toEqual({ render: selected, sort: edited.agent_sort });
+        expect(await json(where.config)).toEqual({
+          ...other,
+          sidebar_render: selected,
+          sidebar_sorts: { [selected]: edited.agent_sort },
+        });
+        expect(await json(where.viewer)).toEqual({ format: current, sidebar_width: 42 });
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("a closing viewer saves only its scroll after a rollback to single-sort preferences", async () => {
+  const { root, where } = await scratch("viewer-scroll");
+  try {
+    const revision = "a42f83b9186a";
+    update({ sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual" } }, where);
+    preferenceFiles.prepareRollback([revision], where);
+    const before = await readFile(where.config, "utf8");
+    expect(JSON.parse(before)).toEqual({ sidebar_render: "dual_all", sidebar_sort: "manual" });
+    const agent_scroll = { workspace: null, offset: 4 };
+    update({ agent_scroll }, where);
+    expect(await json(where.viewer)).toEqual({ format: revision, agent_scroll });
+    expect(await readFile(where.config, "utf8")).toBe(before);
+    migrate(where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_all", sort: "manual" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("the outgoing viewer can save scroll but cannot overwrite the new owner's settings", async () => {
+  const { root, where } = await scratch("viewer-during-rollback");
+  try {
+    const previous = { format: "63755426cdf3", agents: "all", agent_sort: "activity" };
+    await put(where.viewer, previous);
+    const agent_scroll = { workspace: null, offset: 3 };
+    update({ agent_scroll }, where);
+    expect(await json(where.viewer)).toEqual({ ...previous, agent_scroll });
+    expect(() => update({ sidebar_sorts: { dual_all: "manual" } }, where)).toThrow("changed versions");
+    expect(() => updatePrefix(read(where), "f9", where)).toThrow("changed versions");
+    expect(existsSync(where.config)).toBe(false);
+    await put(where.viewer, { ...previous, agent_scroll, agents: "workspace", agent_sort: "manual" });
+    migrate(where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "manual" });
+    update({ theme: "corgi" }, where);
+    expect(read(where).theme).toBe("corgi");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("a failed switch restores the preference files, including a config with no viewer file", async () => {
+  const { root, where } = await scratch("viewer-undo");
+  try {
+    const config = { sidebar_render: "unified_workspace", sidebar_sorts: { dual_workspace: "manual" }, theme: "corgi" };
+    await put(where.config, config);
+    const original = await readFile(where.config, "utf8");
+    const undo = preferenceFiles.prepareRollback(undefined, where)!;
+    expect(await json(where.viewer)).toMatchObject({ agents: "workspace", agent_sort: "activity" });
+    undo();
+    expect(existsSync(where.viewer)).toBe(false);
+    expect(await readFile(where.config, "utf8")).toBe(original);
+
+    await put(where.viewer, { format: current, sidebar_width: 52 });
+    const before = await readFile(where.viewer, "utf8");
+    chmodSync(where.config, 0o444);
+    try {
+      expect(() => preferenceFiles.prepareRollback(undefined, where)).toThrow("read-only");
+      expect(await readFile(where.viewer, "utf8")).toBe(before);
+      expect(await readFile(where.config, "utf8")).toBe(original);
+    } finally {
+      chmodSync(where.config, 0o644);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test.each(["theme", "scroll", "sidebar"])(
+  "a failed switch keeps a late %s edit and the sidebar choices",
+  async edit => {
+    const { root, where } = await scratch("viewer-undo-edit");
+    try {
+      const sorts = { unified_all: "manual", dual_workspace: "activity" } as const;
+      const scroll = { workspace: null, offset: 7 };
+      update({ sidebar_render: "unified_all", sidebar_sorts: sorts, theme: "animal_style" }, where);
+      const undo = preferenceFiles.prepareRollback(undefined, where)!;
+      // The incoming release writes its own files while the switch is pending.
+      if (edit === "theme") await put(where.config, { theme: "corgi" });
+      else if (edit === "scroll") update({ agent_scroll: scroll }, where);
+      else await put(where.viewer, { ...(await json(where.viewer)), agents: "workspace", agent_sort: "manual" });
+      undo();
+      function check() {
+        const prefs = read(where);
+        expect(prefs.theme).toBe(edit === "theme" ? "corgi" : "animal_style");
+        expect(prefs.agent_scroll).toEqual(edit === "scroll" ? scroll : null);
+        expect(prefs.agentListMode()).toEqual({
+          render: edit === "sidebar" ? "dual_workspace" : "unified_all",
+          sort: "manual",
+        });
+        if (edit !== "sidebar") expect(prefs.sidebar_sorts).toEqual(sorts);
+      }
+      check();
+      migrate(where);
+      check();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+test("a failed switch respects sidebar edits even when only config.json needed exporting", async () => {
+  const { root, where } = await scratch("viewer-undo-config");
+  try {
+    await put(where.viewer, { format: "63755426cdf3", agents: "all", agent_sort: "manual" });
+    await put(where.config, { sidebar_render: "unified_all", sidebar_sorts: { unified_all: "manual" } });
+    const undo = preferenceFiles.prepareRollback(undefined, where)!;
+    await put(where.viewer, { ...(await json(where.viewer)), agents: "workspace", agent_sort: "activity" });
+    undo();
+    migrate(where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "activity" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("rollback exports restored settings without advancing an unstamped viewer", async () => {
+  const { root, where } = await scratch("viewer-restored");
+  try {
+    await put(where.viewer, { sidebar_width: 42 });
+    await put(where.config, { sidebar_render: "unified_all", sidebar_sorts: { unified_all: "manual" } });
+    preferenceFiles.prepareRollback(undefined, where);
+    expect(await json(where.config)).toEqual({});
+    expect(await json(where.viewer)).toEqual({ sidebar_width: 42, agents: "all", agent_sort: "manual" });
+    await put(where.viewer, { format: "63755426cdf3", agents: "workspace", agent_sort: "activity" });
+    migrate(where);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "activity" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("undo keeps the first sidebar choice made during a switch", async () => {
+  const { root, where } = await scratch("viewer-undo-first");
+  try {
+    migrate(where);
+    const undo = preferenceFiles.prepareRollback(undefined, where)!;
+    await put(where.viewer, { ...(await json(where.viewer)), agents: "all", agent_sort: "manual" });
+    undo();
+    expect(read(where).agentListMode()).toEqual({ render: "dual_all", sort: "manual" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("undo keeps late scroll when only config.json needed exporting", async () => {
+  const { root, where } = await scratch("viewer-undo-scroll");
+  try {
+    const original = {
+      sidebar_render: "unified_all",
+      sidebar_sorts: { unified_all: "manual", dual_workspace: "activity" },
+    };
+    await put(where.viewer, { format: "63755426cdf3", agents: "all", agent_sort: "manual" });
+    await put(where.config, original);
+    const undo = preferenceFiles.prepareRollback(undefined, where)!;
+    const agent_scroll = { workspace: null, offset: 7 };
+    update({ agent_scroll }, where);
+    undo();
+    expect(await json(where.config)).toEqual(original);
+    expect(read(where).agent_scroll).toEqual(agent_scroll);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("rollback restamps an unconfigured sidebar and leaves unreadable or future files alone", async () => {
+  const { root, where } = await scratch("viewer-stamp");
+  try {
+    const unstamped = { onboarding_complete: true, preset: "tmux", keys: { new: "prefix+y" } };
+    await put(where.viewer, unstamped);
+    expect(preferenceFiles.prepareRollback(undefined, where)).toBeNull();
+    expect(await json(where.viewer)).toEqual(unstamped);
+    await put(where.viewer, { format: current, sidebar_width: 46 });
+    preferenceFiles.prepareRollback(undefined, where);
+    expect(await json(where.viewer)).toEqual({ format: "63755426cdf3", sidebar_width: 46 });
+    expect(existsSync(where.config)).toBe(false);
+    await put(where.config, { sidebar_render: "dual_all" });
+    await put(where.viewer, { format: "123456789abc", newer: true });
+    expect(preferenceFiles.prepareRollback(undefined, where)).toBeNull();
+    await writeFile(where.viewer, "{");
+    expect(preferenceFiles.prepareRollback(undefined, where)).toBeNull();
+    expect(await readFile(where.viewer, "utf8")).toBe("{");
+    expect(await json(where.config)).toEqual({ sidebar_render: "dual_all" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -804,6 +1178,32 @@ test("a read-only config.json stays as it is, and a writable one keeps its mode"
     update({ theme: "animal_style" }, where);
     expect(await json(where.config)).toEqual({ theme: "animal_style" });
     expect(statSync(where.config).mode & 0o777).toBe(0o640);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("sidebar_render and sidebar_sorts are validated settings in config.json", async () => {
+  const { root, where } = await scratch("preferences-compact");
+  try {
+    expect(read(where).compactSidebar()).toBe(false);
+    update({ sidebar_render: "unified_workspace", sidebar_sorts: { unified_workspace: "activity" } }, where);
+    expect(await json(where.config)).toEqual({
+      sidebar_render: "unified_workspace",
+      sidebar_sorts: { unified_workspace: "activity" },
+    });
+    expect(read(where).compactSidebar()).toBe(true);
+    await put(where.config, {
+      sidebar_render: "yes",
+      sidebar_sorts: { dual_workspace: "bogus", unified_all: "manual" },
+    });
+    expect(read(where).compactSidebar()).toBe(false);
+    expect(read(where).agentListMode()).toEqual({ render: "dual_workspace", sort: "activity" });
+    expect(read(where).sidebarSort("unified_all")).toBe("manual");
+    expect(inspect(where).problems.map(p => p.text)).toEqual([
+      expect.stringContaining("sidebar_render"),
+      expect.stringContaining("sidebar_sorts.dual_workspace"),
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

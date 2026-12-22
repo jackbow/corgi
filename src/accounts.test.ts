@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, spyOn } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -16,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as accounts from "./accounts";
+import * as accountFiles from "./account_files";
 import * as profiles from "./agent_profiles";
 import * as accountCommand from "./account_command";
 import * as signin from "./signin";
@@ -327,7 +329,8 @@ test("the default account's name stays with the default, whoever signs in to it"
   expect(accounts.defaultName("claude")).toBe("acme");
   accounts.renameDefault("claude", "");
   expect(accounts.defaultName("claude")).toBe("");
-  expect(JSON.parse(readFileSync(accounts.path(), "utf8")).defaults).toEqual({});
+  expect(JSON.parse(readFileSync(accounts.path(), "utf8")).accounts["claude/default"].label).toBeUndefined();
+  expect(existsSync(accountFiles.statePath())).toBe(false);
 });
 
 test("removing an account deletes a folder Corgi made, and only forgets another", async () => {
@@ -387,6 +390,7 @@ test("a replacement directory and an old record without creation identity are on
   writeFileSync(accounts.path(), JSON.stringify({ accounts: [owned] }));
   accounts.reset();
   expect(accounts.named("work")?.managed).toBe(false);
+  accountFiles.activate();
   expect(await accounts.remove(owned)).toBe(false);
   expect(readFileSync(join(owned.dir, "keep"), "utf8")).toBe("replacement");
 });
@@ -501,6 +505,26 @@ test("deleting a folder yields and keeps account edits made during cleanup", asy
   expect(accounts.known()).toEqual([added]);
 });
 
+test("a failed folder deletion preserves registration, launch options, and ownership for retry", async () => {
+  if (process.getuid?.() === 0) return;
+  const owned = await accounts.adopt(accounts.stage("claude"), "locked-dir");
+  accounts.configure("claude", owned.dir, "locked-dir", { flags: "--verbose", env: [], model: "claude-opus-4-6" });
+  const nested = join(owned.dir, "locked");
+  mkdirSync(nested);
+  writeFileSync(join(nested, "file"), "keep");
+  chmodSync(nested, 0o500);
+  try {
+    await expect(accounts.remove(owned)).rejects.toThrow();
+    expect(accounts.find("claude", owned.dir)).toMatchObject({ name: "locked-dir", managed: true });
+    expect(accounts.owns(owned)).toBe(true);
+    expect(accounts.launchOptions("claude", owned.dir)).toMatchObject({ flags: "--verbose", model: "claude-opus-4-6" });
+  } finally {
+    chmodSync(nested, 0o700);
+  }
+  expect(await accounts.remove(owned)).toBe(true);
+  expect(accounts.find("claude", owned.dir)).toBeNull();
+});
+
 test("account edits persist privately and apply only to new launches of that account", async () => {
   const dir = join(home, "work");
   mkdirSync(dir);
@@ -553,7 +577,7 @@ test("default launch options stay with their provider across renames and reset",
   expect(accounts.launchOptions("codex", "")).toEqual({ flags: "", env: [] });
 });
 
-test("invalid account edits are atomic, and old account files need no migration", () => {
+test("invalid account edits are atomic, and legacy accounts are editable after activation", () => {
   accounts.renameDefault("claude", "home");
   const before = readFileSync(accounts.path(), "utf8");
   expect(() => accounts.configure("claude", "", "new", { flags: "'unfinished", env: [] })).toThrow(
@@ -569,6 +593,7 @@ test("invalid account edits are atomic, and old account files need no migration"
   accounts.reset();
   expect(accounts.defaultName("claude")).toBe("legacy");
   expect(accounts.launchOptions("claude", "")).toEqual({ flags: "", env: [] });
+  accountFiles.activate();
   accounts.configure("claude", "", "legacy", { flags: "--verbose", env: [] });
   expect(accounts.launchOptions("claude", "").flags).toBe("--verbose");
 });

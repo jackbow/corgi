@@ -5,6 +5,7 @@ import type { Client } from "../peer";
 import { ReadyLoop, AsyncFD, n, ptr } from "../native_bridge";
 import { native as fdNative } from "../fd_loop";
 import { Theme } from "../theme";
+import * as accountFiles from "../account_files";
 import * as checkpoint from "./checkpoint";
 import * as recovery from "./recovery";
 import * as migrations from "./migrations";
@@ -179,6 +180,8 @@ export async function replace(
     loop: ReadyLoop | undefined,
     candidate: Bun.Subprocess | undefined,
     timeout: ReturnType<typeof setTimeout> | undefined,
+    rollbackFiles: DisposableStack | null = null,
+    prepared = false,
     committed = false;
   // XXX: Remove for next protocol bump. An older candidate adopts a listener
   // here, which moves over the socket once it commits.
@@ -190,8 +193,9 @@ export async function replace(
     // Clients that find no daemon while it's held wait; this process and the
     // candidate hold it until the candidate listens and this one is gone.
     lock = (await start_lock.take(server.socket)) ?? -1;
-    const captured = captureManifest(server, relayFD, request_id, lock, server.older(requester)),
-      exported = candidateInfo ? captured : transferState.downgrade(server.runtime, captured);
+    const captured = captureManifest(server, relayFD, request_id, lock, server.older(requester));
+    if (!candidateInfo || (!candidateInfo.account_formats && retryCore)) accountFiles.projectYolo(captured.runtime);
+    const exported = candidateInfo ? captured : transferState.downgrade(server.runtime, captured);
     if (listening) {
       rmSync(listening, { force: true });
       listener = os.listen(listening);
@@ -258,7 +262,7 @@ export async function replace(
     ]);
     clearTimeout(timeout);
     let retainsSummaries = true;
-    let prepared = ready === "ready" && !negotiated;
+    prepared = ready === "ready" && !negotiated;
     if (negotiated && ready.startsWith("{")) {
       const receipt = json.object(json.parse(ready));
       prepared = receipt.ready === true && typeof receipt.summaries === "boolean" && Array.isArray(receipt.sessions);
@@ -277,6 +281,7 @@ export async function replace(
       log.error("reload candidate failed", { ready });
       throw Error("ReloadCandidateFailed");
     }
+    rollbackFiles = handoff_rollback.prepareFiles(candidateInfo);
     await control.write(Buffer.from("commit\n"));
     committed = true;
     // Closing a connection must not end what its client started: the candidate runs it now.
@@ -305,7 +310,8 @@ export async function replace(
     if (committed) process.exit(0);
     candidate?.kill("SIGKILL");
     if (candidate) await candidate.exited;
-    if (!retryCore && (legacy || candidateInfo || !handoff_rollback.supported(error))) throw error;
+    // Retrying a file write failure with less session state cannot fix it.
+    if (prepared || (!retryCore && (legacy || candidateInfo || !handoff_rollback.supported(error)))) throw error;
   } finally {
     clearTimeout(timeout);
     loop?.close();
@@ -315,6 +321,7 @@ export async function replace(
     if (!committed) {
       server.resume();
       observers.unpause(server);
+      rollbackFiles?.dispose();
     }
   }
   // Auxiliary state must not prevent a terminal-only handoff.
@@ -443,6 +450,7 @@ export async function importAndRun(
     )
       throw Error("IncompatibleCheckpoint");
     server = new Server(socket, executable, build_id.current());
+    server.onShutdown = () => process.exit(0);
     server.imported = true;
     restoreMetadata(server, m);
     for (const fd of m.transferred_handles ?? []) fdNative.fd_cloexec(fd);

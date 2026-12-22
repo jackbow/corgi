@@ -76,9 +76,10 @@ search matches titles, branch names and prompts/messages. Tab broadens the scope
 from this folder to the workspace to everywhere. Esc clears search, then collapses it.
 Selecting a conversation already running focuses its existing pane.
 
-A recoverable recently closed agent returns with its saved command and output.
+A recoverable recently closed agent returns with its saved launch settings and output.
 Otherwise Corgi uses the provider's resume command and the launcher's provider
-flags. Resuming does not change the provider that **New** repeats.
+flags. For an inventory account, both paths use the account's current launch command.
+Resuming does not change the provider that **New** repeats.
 A Claude session still running in Claude's background daemon is attached
 instead; closing that tab leaves the background session running.
 
@@ -246,3 +247,95 @@ A cached public identity is a hint, not proof that its credentials still work.
 Corgi's account cache stores metadata, not credentials; provider tools retain
 responsibility for login. See [settings and troubleshooting](reference.md#settings-and-troubleshooting)
 and [the harness guides](agents_overview.md) for further details.
+
+### Import an account inventory
+
+A tool can register all its accounts on this machine in one operation:
+
+```sh
+corgi account refresh -i accounts.json
+aprofile export --format corgi | corgi account refresh -i - --readonly aprofile
+```
+
+The second command illustrates an exporter that implements this format and marks
+the imported inventory read-only. Passing `--readonly NAME` disables Corgi writes
+to `accounts.json` (including automatic model version upgrades) and overlays
+Manage agents with a notice naming `NAME` and an override button that unlocks
+Corgi edits until the next `--readonly` import. Importing without `--readonly`
+also unlocks it.
+
+When Corgi observes a newer version of a versioned model on an account (such as
+`claude-opus-4-6` advancing to `claude-opus-4-7` or `gpt-5.3-codex` advancing to
+`gpt-5.4-codex`) and the inventory is writable, Corgi automatically upgrades
+that account's matching inventory entries while leaving floating aliases like
+`opus` or `sonnet` unchanged. Explicitly choosing a non-frontier model pins that
+entry so Corgi does not upgrade it again until you select a frontier model,
+switch to Auto, or re-import the inventory.
+
+The CLI and the launcher share `~/.local/state/corgi/accounts.json` (under `CORGI_ENV_BASE` or `XDG_STATE_HOME` when set). Corgi upgrades older registrations when the daemon starts, when you run `corgi account refresh` or before a CLI edit. It folds in settings from a two-file inventory and moves presets from `agents.json` into their account’s `launches`. Workspace order and visibility keep referring to the same presets. If an older registration is unreadable, Corgi saves the original file as `accounts.json.unreadable-…` before migrating the readable entries.
+
+During an update, Corgi keeps the older format until the launcher switches and the previous release finishes using the file. It then imports the latest edits. The new CLI waits up to three seconds for this switch before adding, renaming or removing an account. If the switch takes longer, the command asks you to retry. Running `corgi account list` leaves the older format intact.
+
+`corgi account refresh -i` validates the input and atomically replaces all account definitions, including default names, launch settings and presets. Omitted settings disappear. Omitting an account leaves its directory on disk. Provider defaults and accounts discovered through Omarchy can still appear. The CLI prints the destination and the installed account definitions to stderr and refreshes the local launcher. If the daemon is offline, it reads the file on its next start.
+
+The file also contains a format revision and a `local` section for directory ownership, forgotten accounts, stable preset IDs, model observations, pins and the read-only owner. Imports ignore incoming local records. Corgi records the identity of each folder it creates and checks that identity and the folder’s location again before deleting it. When editing the file directly, keep the `local` section intact and run `corgi account refresh` to update an open launcher.
+
+Reloading into an older build or running `corgi update rollback` writes accounts in the format that build understands. The next upgrade imports the older build’s files and session just like a first upgrade. Changes made there, including turning YOLO off after restoring a forgotten account, take effect on the next upgrade.
+
+The older release stores launch options for active and forgotten accounts, independent presets in `agents.json` and one YOLO toggle per named directory in the session. If two providers share a directory and their settings disagree, rollback disables YOLO for both. The older release cannot store custom inventory keys, wrapper commands, Markdown formatting, model pins, the read-only owner or named presets on a forgotten account. Rollback discards those details. Keep a copy of your original import if you want to reapply it later with `corgi account refresh -i`.
+
+```json
+{
+  "accounts": {
+    "claude/work": {
+      "label": "work",
+      "provider": "claude",
+      "dir": "/home/me/.claude-work",
+      "command": ["claude-work"],
+      "launches": {
+        "quick": { "model": "sonnet", "label": "work **fast**", "effort": "low" },
+        "deep": { "model": "opus", "label": "**deep**", "effort": "high" }
+      }
+    },
+    "codex/personal": {
+      "label": "_personal_",
+      "provider": "codex",
+      "dir": "/home/me/.codex-personal"
+    }
+  }
+}
+```
+
+Each account key is a unique ID. Provider-qualified keys such as `claude/private` and `codex/private` can coexist. The `provider` field selects the provider. Set `dir` to an absolute path or use `"dir": ""` to follow the provider’s default directory. An unlabeled default uses the provider’s name.
+Account and launch labels support single-line Markdown in the launcher and Manage
+agents, including bold, italics, strikethrough, inline code and link text.
+
+Every named launch requires a nonblank `label`, which is the row’s full display
+label rather than a suffix on the account’s label. The account label is optional.
+Here the Codex account appears as *personal*. The Claude account appears as work,
+with work **fast** (Sonnet, low effort) and **deep** (Opus, high effort). Corgi writes
+the label when you create a preset or migrate a saved profile.
+
+All three Claude launches share the account directory, usage, history and wrapper.
+The wrapper command is an executable followed by any fixed arguments. It must
+forward Corgi’s arguments and use the supplied account environment.
+
+Set `model`, `effort`, `yolo`, `flags` and `env` on the account once. Each launch
+inherits these settings and can override individual fields. An `env` value is an
+array of name/value pairs. Use `null` on a launch’s `model` or `effort` to
+let the provider choose even when the account sets a value. With no configured model, the provider chooses one and
+Corgi reads it for the preview.
+
+The account's own launch is included automatically, even with `"launches": {}`.
+Add `"default": null` inside `launches` to show only the two named launches.
+The account still works by name for a direct launch. To customize only the
+account's own launch, use an object such as `"default": { "effort": "medium" }`.
+Manage agents and `corgi launcher edit` edit the same presets in `accounts.json`.
+Replacing the file replaces UI-created presets as well.
+
+Use `corgi launcher hide claude/work --workspace 2` to hide the account and
+its inventory launches there, or `corgi launcher hide deep --workspace 2` to hide
+just **deep**. Hiding a provider’s default row, such as `codex`, leaves its named
+presets visible. `corgi account remove claude/work` forgets an external
+directory across refreshes. Manage agents can restore it. Run the import on each
+machine whose launcher should use it.

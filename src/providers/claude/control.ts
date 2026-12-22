@@ -32,11 +32,13 @@ export class Control {
   constructor(
     public executable = "claude",
     readonly env: NodeJS.ProcessEnv = process.env,
+    readonly prefix: string[] = [],
   ) {}
   start() {
     if (this.child) return;
     this.buffer = "";
     const args = [
+      ...this.prefix,
       "--print",
       "--verbose",
       "--input-format",
@@ -105,6 +107,7 @@ export class Control {
     this.child.on("exit", fail);
   }
   async ready(options: Options = {}) {
+    if (cancelled(options.stopping) || options.quit?.aborted) throw Error("Cancelled");
     this.start();
     if (!this.initialized) this.initialized = this.requestRaw("initialize", { skip_behaviors: true }, options);
     return this.initialized;

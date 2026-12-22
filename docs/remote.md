@@ -334,9 +334,13 @@ realizes it. Until then it isn't listed, any forward that wants its port takes
 it, and it expires a minute after the pointer leaves. Realized forwards last as
 long as the viewer.
 
-A sign-in link whose callback is the machine's localhost, such as
-`redirect_uri=http://localhost:1455/auth/callback`, opens as it is, without a
-forward, so the browser can't come back to the machine.
+A sign-in link can include a callback to the remote machine's loopback, such as
+`redirect_uri=http://localhost:1455/auth/callback`. Corgi forwards the callback
+on the same local port before opening the link. If that port is busy, the link
+opens as written without setting up any forwards.
+A forward created for the callback closes after five minutes without traffic.
+Once traffic has passed and the last connection closes, it closes after one
+minute. Reopening the sign-in link starts a fresh five-minute window.
 
 Programs on a remote machine open links the same way. On a Linux machine with
 no browser of its own, with no display or reached over SSH, each pane's
@@ -365,12 +369,24 @@ open connections or why the last one failed. As with the resource card, hovering
 a port selects it, and clicking one or pressing an arrow over the card holds it
 open for the keyboard.
 
+Click **+ Forward port** (or press `f` or `+` while the machine card is open, or right-click
+the machine's header and choose **Forward port**) to forward a remote port manually. Type the
+remote port and press `Enter`: by default Corgi uses the same local port (or the next free
+one if it is already in use) and shows it beside `▸ localhost:…`. Click `▸ localhost:…` or
+press `Tab`, `→`, or `:` to expand and edit the local port; typing a remote port that is
+already forwarded with a new local port moves it there. Manual forwards are saved on the
+machine's profile in `remote/machines.json` and restored when the viewer restarts; stopping
+one with `x` removes it. Auto-forwarded links remain for the viewer session only.
+
 | Key | Does |
 | --- | --- |
-| `↑` `↓` | Select a port |
-| `Enter` | Open its link again: the one it was made for, or the last one opened through Corgi |
+| `f` / `+` | Forward a port manually (`Tab` / `→` / `:` edits the local port) |
+| `↑` `↓` | Select a port (`j` / `k` when held open) |
+| `Enter` | Edit the selected forward's local or remote port (`e` also works) |
+| `o` | Open its link again in the browser |
+| `g` | Jump to the remote pane serving the port, when known |
 | `x` | Stop forwarding it |
-| `Esc` | Close the card |
+| `Esc` | Close the card (or cancel adding/editing) |
 
 ## Image uploads
 

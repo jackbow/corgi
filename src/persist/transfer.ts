@@ -35,7 +35,12 @@ export async function discover(executable: string): Promise<Info | null> {
   }
   const value = json.object(json.parse(result.stdout.toString()));
   if (value.handoff !== protocol) throw Error("UnsupportedHandoffProtocol");
-  return { handoff: protocol, formats: formats.parse(value.formats) };
+  return {
+    handoff: protocol,
+    formats: formats.parse(value.formats),
+    ...(value.account_formats === undefined ? {} : { account_formats: formats.lineage(value.account_formats) }),
+    ...(value.viewer_formats === undefined ? {} : { viewer_formats: formats.lineage(value.viewer_formats) }),
+  };
 }
 export type Envelope = {
   transfer: number;
@@ -167,6 +172,46 @@ function migrateLegacy(value: Record<string, any>, essential: core.Core, step: f
   }
   return restore({});
 }
+function recoveryPayload(saved: Record<string, unknown>, envelope: Record<string, unknown>) {
+  if ("payload" in envelope)
+    return typeof envelope.payload === "string" ? json.parse(envelope.payload) : envelope.payload;
+  const { transfer, ...runtime } = saved;
+  return { runtime };
+}
+
+/** An older reader silently drops unknown metadata. Export just that part of the checkpoint, as for live handoff. */
+export function exportRecovery(
+  bytes: string,
+  readable: readonly string[],
+  history = state_formats.history,
+  project?: (runtime: ReturnType<typeof checkpoint.capture>) => void,
+): string | null {
+  const saved = json.object(json.parse(bytes));
+  if (saved.transfer === undefined) return null;
+  const envelope = json.object(saved.transfer);
+  if (
+    envelope.protocol !== protocol ||
+    (!project && readable.includes(envelope.format)) ||
+    !formats.supported(history).includes(envelope.format)
+  )
+    return null;
+  const format = formats.select(history, readable);
+  if (format === formats.baseline) return null;
+  // A damaged payload must still reach the target's normal core-only recovery.
+  try {
+    const payload = recoveryPayload(saved, envelope);
+    const current = envelope.format === history.current ? payload : history.up(payload, envelope.format);
+    if (project) project(json.object(current).runtime);
+    const exported = history.down(current, format);
+    if (exported === null) return null;
+    envelope.format = format;
+    envelope.payload = json.stringify(exported);
+    return json.stringify(saved);
+  } catch {
+    return null;
+  }
+}
+
 export function recover(bytes: string, history = state_formats.history, coreOnly = false) {
   const saved = json.object(json.parse(bytes));
   if (saved.transfer === undefined) {
@@ -178,8 +223,7 @@ export function recover(bytes: string, history = state_formats.history, coreOnly
       migrated: decoded.migrated || history.current !== formats.initial,
     };
   }
-  const { transfer, ...payload } = saved,
-    envelope = json.object(transfer);
+  const envelope = json.object(saved.transfer);
   if (envelope.protocol !== protocol) throw Error("UnsupportedHandoffProtocol");
   const repairs: string[] = [],
     essential = mapCommands(core.decode(envelope.core, repairs), commands.importCommand);
@@ -187,16 +231,7 @@ export function recover(bytes: string, history = state_formats.history, coreOnly
   if (!formats.id(envelope.format)) throw Error("InvalidStateFormats");
   const known =
       !coreOnly && envelope.format !== formats.baseline && formats.supported(history).includes(envelope.format),
-    restored = known
-      ? history.up(
-          "payload" in envelope
-            ? typeof envelope.payload === "string"
-              ? json.parse(envelope.payload)
-              : envelope.payload
-            : { runtime: payload },
-          envelope.format,
-        )
-      : null,
+    restored = known ? history.up(recoveryPayload(saved, envelope), envelope.format) : null,
     metadata = restored === null ? {} : json.object(restored);
   return {
     value: core.restore(essential, metadata.runtime),

@@ -50,6 +50,8 @@ import * as shellPicker from "./shell_picker";
 import * as scrollThumb from "./scroll_thumb";
 import * as settingRow from "./setting_row";
 import * as menuAim from "./menu_aim";
+import * as dropdown from "./dropdown";
+import { Slide } from "./card_transition";
 import * as modelPicker from "./model_picker";
 import { writeMark, type Marks } from "./provider_mark";
 import * as modelSuggest from "./model_suggest";
@@ -161,7 +163,12 @@ const list = (): ListRow[] => [
   "report_bug",
   "detach",
 ];
-export const items = list().filter((row): row is Item => typeof row === "string");
+const listedItems = (): Item[] => list().filter((row): row is Item => typeof row === "string");
+export const items = listedItems();
+/** Refreshes `items` after `catalog.available_sources` changes (used by pooled test viewers). */
+export function refreshItems(): void {
+  items.splice(0, items.length, ...listedItems());
+}
 const labels = (): Record<Item, string> => ({
   ui_style: i18n.t`UI Style`,
   readings: i18n.t`Resources`,
@@ -207,6 +214,7 @@ export type Apply =
   | { kind: "corgi_intensity"; value: number }
   | ({ kind: "code_colors" } & codePalette.Choice)
   | { kind: "sidebar_position"; position: SidebarPosition }
+  | { kind: "sidebar_style"; choice: sidebar.ScopeChoice }
   | { kind: "theme"; theme: palette.Theme }
   | { kind: "language"; language: i18n.Locale | undefined }
   | { kind: "shell"; entry: shellPicker.Entry }
@@ -237,6 +245,8 @@ const copied_ms = 1500;
 export type Hit =
   | { item: Item }
   | { option: number }
+  | { sidebar_edit: sidebar.RenderMethod }
+  | { sidebar_back: true }
   | { models: { x: number; y: number } }
   | { picker: importPicker.Hit }
   | { manager: Rect }
@@ -246,6 +256,9 @@ export type Hit =
 interface Option {
   label: string;
   detail: string;
+  runs?: dropdown.Run[];
+  /** An option inside the sidebar style box. */
+  boxed?: boolean;
   /** ● in use, ○ not, or no mark for actions. */
   mark: "on" | "off" | "none";
   /** Null when Enter has nothing to do, as on the option in use. */
@@ -272,6 +285,8 @@ interface Option {
   code_control?: "toggle" | "save" | "cancel";
   /** Opens or closes the event log inside Report a bug. */
   log?: boolean;
+  sidebar_render?: sidebar.RenderMethod;
+  sidebar_sort?: sidebar.Sort;
   slider?: number;
   art?: number;
 }
@@ -290,6 +305,7 @@ type Found = "yes" | "no" | "fix" | "checking";
 /** Image paste's support, as Terminal capabilities marks it. */
 const paste_found: Record<ClipboardState["support"], Found> = {
   probing: "checking",
+  unconfirmed: "fix",
   on: "yes",
   denied: "fix",
   unsupported: "no",
@@ -310,8 +326,9 @@ type Line =
   /** A variable a field takes, and what it stands for here. */
   | { tag: "variable"; name: string; value: string }
   | { tag: "blank" }
-  /** A rule that sets a setting apart from the options above it. */
   | { tag: "rule" }
+  | { tag: "group_rule"; edge: "top" | "middle" | "bottom"; text?: string; button?: "back" }
+  | { tag: "group_subtitle"; text: string }
   | { tag: "intensity" | "intensity_ends" }
   | { tag: "corgi_preview"; row: number }
   | { tag: "art"; option: Option; index: number; row: number }
@@ -471,6 +488,20 @@ interface Layout {
   room: boolean;
   /** Onboarding's preset detail, once the frame has grown to fit it. */
   detail: { x: number; y: number; width: number; compact: boolean } | null;
+}
+/** The selectable columns inside the group border. */
+function groupInterior(l: Layout): Rect {
+  return new Rect(l.options.x + 5, l.b.y + 2, l.options.w - 8, l.body);
+}
+/** The ` ← back ` hit span on the sidebar sort-options top border. */
+function groupBackSpan(group: Rect): { x: number; w: number } {
+  return { x: group.x + 1, w: displayWidth(sidebar.backHeaderLabel()) };
+}
+/** The 0-based x column where a boxed sidebar view row's inline sort/chevron hit target begins. */
+function sidebarSortHitX(group: Rect, label: string, detail: string): number {
+  const x0 = group.x + 2,
+    right = group.x + group.w - 1;
+  return Math.max(x0 + 4 + displayWidth(label) + 2, right - displayWidth(detail)) - 1;
 }
 /** `grown` runs from 0 (list and options) to 1 (options and preset detail). */
 function layout(cols: number, rows: number, grown: number, expanded = 0): Layout | null {
@@ -634,6 +665,12 @@ export class Menu implements LinkSource {
   }
   /** Pointer adjustments preview until release, then save once. */
   private intensity_drag: number | null = null;
+  /** The view whose sticky sort options are open in UI Style's Sidebar style box, or null. */
+  private sidebar_edit: sidebar.RenderMethod | null = null;
+  /** The view whose inline sort/chevron is under the pointer. */
+  private sidebar_hover_sort: sidebar.RenderMethod | null = null;
+  private sidebar_edit_cursor = 0;
+  private sidebar_slide = new Slide();
   /** The selected row's exit point while the pointer aims for its options,
    * where and when it reached the row, and whether its last step moved right:
    * one step straight down after that may still be on the way. */
@@ -667,10 +704,39 @@ export class Menu implements LinkSource {
     this.log_card = null;
     this.clearAim();
     this.intensity_drag = null;
+    this.sidebar_edit = null;
+    this.sidebar_hover_sort = null;
     this.import_picker.close();
   }
   previewIntensity(prefs: Preferences): number {
     return this.intensity_drag ?? prefs.corgi_intensity;
+  }
+  previewSidebar(s: Status, prefs: Preferences): sidebar.AgentListMode | null {
+    if (this.item !== "ui_style" || this.focus !== "options") return null;
+    const opt = this.options(s, prefs)[this.cursor];
+    if (!opt) return null;
+    if (opt.sidebar_sort !== undefined && this.sidebar_edit !== null)
+      return { render: this.sidebar_edit, sort: opt.sidebar_sort };
+    if (opt.sidebar_render !== undefined) return prefs.agentListMode(opt.sidebar_render);
+    return null;
+  }
+  private openSidebarEdit(render: sidebar.RenderMethod, s: Status, prefs: Preferences, at = milliTimestamp()): void {
+    const opts = this.options(s, prefs),
+      rowIdx = opts.findIndex(o => o.sidebar_render === render);
+    this.sidebar_slide.start(1, at);
+    this.sidebar_edit_cursor = rowIdx >= 0 ? rowIdx : this.cursor;
+    this.sidebar_edit = render;
+    this.sidebar_hover_sort = null;
+    this.focus = "options";
+    const active = prefs.sidebarSort(render);
+    const idx = this.options(s, prefs).findIndex(o => o.sidebar_sort === active);
+    if (idx >= 0) this.cursor = idx;
+  }
+  sidebarTransitionActive(): boolean {
+    return this.sidebar_slide.active;
+  }
+  tickSidebar(now: number): boolean {
+    return this.sidebar_slide.tick(now);
   }
   draggingIntensity(): boolean {
     return this.intensity_drag !== null;
@@ -882,9 +948,10 @@ export class Menu implements LinkSource {
       return;
     }
     if (this.focus === "list") {
-      const index = items.indexOf(this.item),
-        n = items.length;
-      this.item = items[wrap ? (index + (next ? 1 : n - 1)) % n : next ? Math.min(index + 1, n - 1) : sat(index, 1)];
+      const current = listedItems();
+      const index = current.indexOf(this.item),
+        n = current.length;
+      this.item = current[wrap ? (index + (next ? 1 : n - 1)) % n : next ? Math.min(index + 1, n - 1) : sat(index, 1)];
       return;
     }
     const options = this.options(s, prefs),
@@ -901,6 +968,14 @@ export class Menu implements LinkSource {
   /** Gives the options focus, on the one in use. False when none can be chosen. */
   openOptions(s: Status, prefs: Preferences): boolean {
     this.clearAim();
+    if (this.focus === "options" && this.item === "ui_style") {
+      if (this.sidebar_edit !== null) return true;
+      const current = this.options(s, prefs)[this.cursor];
+      if (current?.sidebar_render !== undefined) {
+        this.openSidebarEdit(current.sidebar_render, s, prefs);
+        return true;
+      }
+    }
     if (this.log || this.importing() || (this.item === "agents" && this.agents)) {
       this.focus = "options";
       return true;
@@ -916,11 +991,12 @@ export class Menu implements LinkSource {
     if (options[this.cursor]?.edit) this.edit(prefs);
     return true;
   }
-  /** Esc closes setup, except while adjusting a slider or copying sessions. */
+  /** Esc closes setup, except while adjusting a slider, editing sort options or copying sessions. */
   escape(s: Status, prefs: Preferences): boolean {
     if (this.focus !== "options") return false;
     if (
       this.log ||
+      this.sidebar_edit ||
       this.model_picker?.searching ||
       this.model_picker?.editing ||
       this.onSlider(s, prefs) ||
@@ -939,6 +1015,12 @@ export class Menu implements LinkSource {
     }
     if (this.intensity_drag !== null) {
       this.intensity_drag = null;
+      return true;
+    }
+    if (this.sidebar_edit !== null) {
+      this.sidebar_slide.start(-1, milliTimestamp());
+      this.sidebar_edit = null;
+      this.cursor = this.sidebar_edit_cursor;
       return true;
     }
     if (this.editing) {
@@ -1003,6 +1085,13 @@ export class Menu implements LinkSource {
         this.openModels(s);
         return null;
       }
+      if (option?.sidebar_sort !== undefined) {
+        const apply = option.apply;
+        this.sidebar_slide.start(-1, milliTimestamp());
+        this.sidebar_edit = null;
+        this.cursor = this.sidebar_edit_cursor;
+        return apply;
+      }
       return option && !option.disabled ? option.apply : null;
     }
     const flip = this.flip(prefs);
@@ -1029,7 +1118,16 @@ export class Menu implements LinkSource {
   click(hit: Hit, s: Status, prefs: Preferences): Apply | null {
     this.clearAim();
     if ("manager" in hit) return null;
+    if ("sidebar_edit" in hit) {
+      this.openSidebarEdit(hit.sidebar_edit, s, prefs);
+      return null;
+    }
+    if ("sidebar_back" in hit) {
+      this.back();
+      return null;
+    }
     if ("intensity" in hit) {
+      this.sidebar_edit = null;
       this.focus = "options";
       this.cursor = this.options(s, prefs).findIndex(o => o.slider !== undefined);
       this.intensity_drag = hit.intensity;
@@ -1061,6 +1159,8 @@ export class Menu implements LinkSource {
       if (hit.item === this.item && this.focus === "list") return this.enter(s, prefs);
       this.leaveImport();
       this.log = null;
+      this.sidebar_edit = null;
+      this.sidebar_hover_sort = null;
       this.item = hit.item;
       this.focus = "list";
       return null;
@@ -1071,6 +1171,14 @@ export class Menu implements LinkSource {
     this.focus = "options";
     this.cursor = hit.option;
     if (!option.log) this.log = null;
+    if (option.sidebar_sort !== undefined) {
+      const apply = option.apply;
+      this.sidebar_slide.start(-1, milliTimestamp());
+      this.sidebar_edit = null;
+      this.cursor = this.sidebar_edit_cursor;
+      return apply;
+    }
+    if (!option.boxed && this.sidebar_edit !== null) this.sidebar_edit = null;
     if (this.item === "code_colors" || option.log || option.choice !== undefined) return this.enter(s, prefs);
     if (option.edit) {
       if (!this.editing) this.edit(prefs);
@@ -1117,11 +1225,15 @@ export class Menu implements LinkSource {
       if (hit && "item" in hit)
         this.aim = { x, y, entry_x: x, since: now, last_x: x, rightward: false, at: null, item: hit.item, cols, rows };
     } else this.clearAim();
+    this.sidebar_hover_sort = hit && "sidebar_edit" in hit ? hit.sidebar_edit : null;
     if (hit === null) return;
     if ("models" in hit) this.model_picker?.hover(hit.models.x, hit.models.y);
     else if (this.model_picker) return;
     else if ("item" in hit) {
       if (this.focus === "list") this.item = hit.item;
+    } else if ("sidebar_edit" in hit && this.focus === "options") {
+      const idx = this.options(s, prefs).findIndex(o => o.sidebar_render === hit.sidebar_edit);
+      if (idx >= 0) this.cursor = idx;
     } else if (
       "option" in hit &&
       !this.log &&
@@ -1208,6 +1320,20 @@ export class Menu implements LinkSource {
     const box = lines[row]?.tag === "box" ? (lines[row] as { edge: string }).edge : null,
       line = box === "top" ? lines[row + 1] : box === "bottom" ? lines[row - 1] : lines[row];
     if (line?.tag === "intensity") return { intensity: this.intensityAt(l, x) };
+    if (line?.tag === "group_rule" && line.button === "back") {
+      const span = groupBackSpan(groupInterior(l));
+      return x >= span.x && x < span.x + span.w ? { sidebar_back: true } : null;
+    }
+    if (line?.tag === "option" && line.option.boxed) {
+      const group = groupInterior(l);
+      if (!group.contains(x, y)) return null;
+      if (
+        line.option.sidebar_render !== undefined &&
+        line.option.detail &&
+        x >= sidebarSortHitX(group, line.option.label, line.option.detail)
+      )
+        return { sidebar_edit: line.option.sidebar_render };
+    }
     return line && (line.tag === "option" || line.tag === "art") ? { option: line.index } : null;
   }
   /** Draws the menu; the box it drew, which images stay out of. */
@@ -1225,6 +1351,7 @@ export class Menu implements LinkSource {
   drawAt(w: Writer, s: Status, prefs: Preferences, cols: number, rows: number, now_ms: number): Rect | null {
     this.drawn_links = [];
     this.log_card = null;
+    this.sidebar_slide.tick(now_ms);
     const grown = this.grow.toward(this.growing(cols, rows) ? 1 : 0, now_ms),
       expanded = this.expand.toward(this.managing() || this.log ? 1 : 0, now_ms),
       l = layout(cols, rows, grown, expanded);
@@ -1276,8 +1403,11 @@ export class Menu implements LinkSource {
           framed: false,
           focused: this.focus === "options",
         });
-      else w.write(at(area.x + 2, area.y + 1) + text + i18n.t`Make the terminal taller to manage agents.`);
-    }
+      else {
+        launch.manager.last_box = null;
+        w.write(at(area.x + 2, area.y + 1) + text + i18n.t`Make the terminal taller to manage agents.`);
+      }
+    } else if (this.agents) this.agents.manager.last_box = null;
     return b;
   }
   /** The setting the options belong to, on the top border while the list is hidden. */
@@ -1361,6 +1491,7 @@ export class Menu implements LinkSource {
       width = l.options.w,
       x0 = x + 2,
       right = x + width - 1,
+      group = groupInterior(l),
       lines = this.lines(s, prefs, l),
       // Rows with their value at the right edge keep out of the label column.
       label_w = Math.max(
@@ -1374,14 +1505,57 @@ export class Menu implements LinkSource {
             : 0,
         ),
       );
+    const box_top = lines.findIndex(line => line.tag === "group_rule" && line.edge === "top"),
+      box_bottom =
+        box_top >= 0
+          ? lines.findIndex((line, idx) => idx > box_top && line.tag === "group_rule" && line.edge === "bottom")
+          : -1,
+      box_writer = box_top >= 0 && box_bottom > box_top ? new Writer() : null;
     lines.forEach((line, i) => {
       const y = l.b.y + 2 + i;
+      const out = box_writer && i >= box_top && i <= box_bottom ? box_writer : w;
       switch (line.tag) {
         case "blank":
           return;
         case "rule":
           w.write(at(x0, y) + border + "─".repeat(sat(right, x0)));
           return;
+        case "group_rule": {
+          const [left, end] = { top: "╭╮", middle: "├┤", bottom: "╰╯" }[line.edge];
+          out.write(at(group.x - 1, y) + border + left + "─".repeat(group.w) + end);
+          if (line.button === "back") {
+            const back = sidebar.backHeaderLabel(),
+              back_w = displayWidth(back);
+            if (group.w >= back_w + 2) out.write(at(group.x + 1, y) + panel + back);
+            if (line.text) {
+              const title_x = group.x + 2 + back_w,
+                title_room = sat(group.x + group.w - 1, title_x);
+              if (title_room > 2) {
+                out.write(at(title_x, y) + bright);
+                writeEllipsis(out, ` ${line.text} `, title_room);
+              }
+            }
+          } else if (line.text) {
+            out.write(at(group.x + 1, y) + " " + bright);
+            writeEllipsis(out, line.text, Math.max(0, group.w - 4));
+            out.write(border + " ");
+          }
+          if (box_writer && i === box_bottom)
+            this.sidebar_slide.draw(
+              w,
+              box_writer.s,
+              new Rect(group.x - 1, l.b.y + 2 + box_top, group.w + 2, box_bottom - box_top + 1),
+              l.b.x + l.b.w,
+              l.b.y + l.b.h,
+            );
+          return;
+        }
+        case "group_subtitle": {
+          out.write(at(group.x - 1, y) + border + "│" + at(group.x + group.w, y) + "│");
+          out.write(at(group.x + 6, y) + panel);
+          writeEllipsis(out, line.text, sat(group.w, 8));
+          return;
+        }
         case "intensity": {
           const t = settingRow.track(x, width),
             span = sat(t.end, t.start),
@@ -1513,6 +1687,10 @@ export class Menu implements LinkSource {
           return;
         }
         case "option":
+          if (line.option.boxed) {
+            out.write(at(group.x - 1, y) + border + "│" + at(group.x + group.w, y) + "│");
+            return this.drawOption(out, line, group.x, group.w, y, label_w, prefs, now_ms);
+          }
           if (line.option.log) {
             const bounds = new Rect(x + 1, y, width - 2, l.body - i - 1);
             this.log_card = { bounds, index: line.index };
@@ -1742,22 +1920,22 @@ export class Menu implements LinkSource {
       room = Math.max(0, width - 5);
     w.write(at(x, y) + style + " ".repeat(width - 1) + palette.fg("line") + "│");
     switch (row) {
-      case 1:
+      case 0:
         w.write(at(x + 1, y) + palette.fg("muted") + i18n.t`agents: corgi ▾`);
         break;
-      case 3:
+      case 2:
         w.write(at(x + 1, y) + palette.fg("accent") + "▶" + at(x + 4, y) + palette.fg("text"));
         writeEllipsis(w, i18n.t`Visual flourishes`, room);
         break;
-      case 4:
+      case 3:
         w.write(at(x + 1, y) + palette.fg("faint") + corgiAnimation.spinner(false, now));
         w.write(at(x + 4, y) + corgiAnimation.writeWag(room, now, intensity));
         break;
-      case 5:
+      case 4:
         w.write(at(x + 1, y) + palette.fg("muted") + "○" + at(x + 4, y) + palette.fg("text"));
         writeEllipsis(w, i18n.t`Release notes`, room);
         break;
-      case 6:
+      case 5:
         if (intensity === 0) w.write(at(x + 1, y) + sidebar.nap_fg + "ᶻ");
         else
           w.write(
@@ -1810,7 +1988,10 @@ export class Menu implements LinkSource {
     }
     writeEllipsis(w, label, label_room);
     if (link !== null) w.write("\x1b]8;;\x1b\\");
-    let dx = x0 + 4 + label_w + 3;
+    let dx =
+      o.sidebar_render !== undefined
+        ? Math.max(x0 + 4 + displayWidth(o.label) + 2, right - displayWidth(o.detail))
+        : x0 + 4 + label_w + 3;
     if (o.swatch && right - dx >= 7) {
       w.write(
         `${at(dx, y)}\x1b[0;1m${palette.swatch("bg", o.swatch)}${palette.fg("accent", o.swatch)} ▶ ` +
@@ -1819,7 +2000,9 @@ export class Menu implements LinkSource {
       dx += 8;
     }
     w.write(at(dx, y) + (o.disabled ? p.quiet : o.warn ? p.warn : p.muted));
-    writeEllipsis(w, o.detail, sat(right - (o.arrow ? 3 : 0), dx));
+    const detail_room = sat(right - (o.arrow ? 3 : 0), dx);
+    if (o.runs && displayWidth(o.detail) <= detail_room) dropdown.writeRuns(w, o.runs, dx, y, "muted");
+    else writeEllipsis(w, o.detail, detail_room);
     if (o.arrow) w.write(at(right - 2, y) + p.muted + "→");
   }
   private about_scene: moonlanderScene.Screen | null = null;
@@ -1892,9 +2075,15 @@ export class Menu implements LinkSource {
       out.push({ tag: "fleas" });
       return out;
     }
-    // A short frame cuts the preview from the bottom.
-    if (this.item === "ui_style" && out.length > l.body)
-      return out.filter(line => line.tag !== "blank").slice(0, l.body);
+    if (this.item === "ui_style" && out.length > l.body) {
+      out = out.filter(line => line.tag !== "blank");
+      let at =
+        this.focus === "options" ? out.findIndex(line => line.tag === "option" && line.index === this.cursor) : 0;
+      // Keep the track and its endpoints with the selected intensity slider.
+      if (out[at]?.tag === "option" && out[at + 1]?.tag === "intensity") at += 2;
+      const start = Math.max(0, at - l.body + 1);
+      return out.slice(start, start + l.body);
+    }
     if (this.item === "code_colors" && out.length > l.body) {
       const cursor = out.findIndex(line => line.tag === "option" && line.index === this.cursor);
       const start = Math.max(0, Math.min(cursor - 1, out.length - l.body));
@@ -2024,8 +2213,51 @@ export class Menu implements LinkSource {
         ];
       case "ui_style":
         return [
-          { tag: "section", text: i18n.t`Sidebar` },
+          { tag: "section", text: i18n.t`Sidebar position` },
           ...sidebarOptions(prefs.sidebar_position).map(option),
+          blank,
+          { tag: "section", text: i18n.t`Sidebar style` },
+          ...(this.sidebar_edit !== null
+            ? [
+                { tag: "group_rule", edge: "top", button: "back", text: sidebar.sortOptionsTitle() } as Line,
+                { tag: "group_subtitle", text: sidebar.renderTitle(this.sidebar_edit) } as Line,
+                ...sidebar.sortOptions(prefs.sidebarSort(this.sidebar_edit)).map((opt): Line =>
+                  option({
+                    boxed: true,
+                    label: opt.text,
+                    detail: opt.note,
+                    runs: opt.runs,
+                    mark: opt.current ? "on" : "off",
+                    apply: opt.current
+                      ? null
+                      : { kind: "sidebar_style", choice: { render: this.sidebar_edit!, sort: opt.sort } },
+                    action: i18n.t`use`,
+                    sidebar_sort: opt.sort,
+                  }),
+                ),
+              ]
+            : sidebar
+                .scopeOptions(prefs.agentListMode(), prefs.sidebar_sorts, this.sidebar_hover_sort)
+                .map((row, i): Line =>
+                  row.choice === null
+                    ? {
+                        tag: "group_rule",
+                        edge: i === 0 ? "top" : "middle",
+                        ...(row.text ? { text: row.text } : {}),
+                      }
+                    : option({
+                        boxed: true,
+                        label: row.text,
+                        detail: row.note,
+                        runs: row.runs,
+                        mark: row.current ? "on" : "off",
+                        apply: row.current ? null : { kind: "sidebar_style", choice: row.choice },
+                        action: i18n.t`use`,
+                        sidebar_render: row.choice,
+                      }),
+                )),
+          { tag: "group_rule", edge: "bottom" },
+          ...(this.sidebar_edit !== null ? [blank, blank] : []),
           blank,
           { tag: "section", text: i18n.t`Visual flourishes` },
           option({
@@ -2040,16 +2272,14 @@ export class Menu implements LinkSource {
           { tag: "intensity_ends" },
           blank,
           { tag: "caption", text: i18n.t`Preview` },
-          ...Array.from({ length: 8 }, (_, row): Line => ({ tag: "corgi_preview", row })),
+          ...Array.from({ length: 7 }, (_, row): Line => ({ tag: "corgi_preview", row })),
         ];
       case "readings":
         return [
           title(i18n.t`Resource readings`),
           lead(i18n.t`CPU and memory under each workspace in the sidebar.`),
           blank,
-          ...onOff(prefs.resources.enabled, "readings", [i18n.t`show the readings row`, i18n.t`hide the row`]).map(
-            option,
-          ),
+          ...readingsOptions(prefs.resources.enabled).map(option),
           blank,
           { tag: "note", text: i18n.t`Sampling stops once every viewer turns it off.` },
         ];
@@ -2555,9 +2785,10 @@ export class Menu implements LinkSource {
       option && !option.disabled && (option.apply || option.log || option.choice !== undefined)
         ? [["enter", option.action]]
         : [];
+    const edit: [string, string][] = option?.sidebar_render !== undefined ? [["→", i18n.t`edit`]] : [];
     if (this.item === "report_bug")
       return [["↑↓", i18n.t`move`], ...enter, ["/", i18n.t`search`], ["esc", i18n.t`close`]];
-    return [["↑↓", i18n.t`move`], ...enter, ["←", i18n.t`back`], ["esc", i18n.t`close`]];
+    return [["↑↓", i18n.t`move`], ...enter, ...edit, ["←", i18n.t`back`], ["esc", i18n.t`close`]];
   }
 }
 /** Narrow expanded cards put the UTC date and source on a second row. */
@@ -2652,12 +2883,12 @@ function sidebarOption(position: SidebarPosition, current: SidebarPosition): Opt
     action: i18n.t`use`,
   };
 }
-function onOff(enabled: boolean, kind: "readings", details: [string, string]): Option[] {
-  return [true, false].map((value, i) => ({
+function readingsOptions(enabled: boolean): Option[] {
+  return [true, false].map(value => ({
     label: value ? i18n.t`On` : i18n.t`Off`,
-    detail: details[i],
+    detail: value ? i18n.t`show the readings row` : i18n.t`hide the row`,
     mark: value === enabled ? "on" : "off",
-    apply: value === enabled ? null : { kind, on: value },
+    apply: value === enabled ? null : { kind: "readings", on: value },
     action: value ? i18n.t`turn on` : i18n.t`turn off`,
   }));
 }

@@ -363,11 +363,13 @@ SVG, canvas or another terminal renderer does not produce a faithful screenshot.
 `--do` takes a script: the UI driver's commands (`key`, `type`, `click`,
 `clicktext`, `hovertext`, `waittext`, `settle`, `wait` and the rest)
 separated by `;`, plus `action NAME` and `corgi ARGS` for the sandbox's corgi,
-`shot PATH`, and `record start PATH [FPS]` and `record stop`. The host runs
-[a relay](tools/ghostty_relay.ts) in front of the viewer. Keys reach the
-viewer as terminal input; the mouse goes into Ghostty as its own input, in
-eased steps like a hand's, so Ghostty sees every hover and reports it to the
-viewer itself.
+`shot PATH`, `record start PATH [FPS]` and `record stop`, `spot` / `highlight`
+for rail annotations, `curve` / `path` for custom pointer motion, and `scroll COL
+ROW up|down [COUNT] [MS]`. The host runs [a relay](tools/ghostty_relay.ts) in
+front of the viewer. Keys reach the viewer as terminal input; the mouse goes
+into Ghostty as its own input, following Fitts's-law two-phase curves along
+subtle wrist arcs, so Ghostty sees every hover and reports it to the viewer
+itself.
 
 To drive a sandbox step by step, keep a session running and send it scripts:
 
@@ -387,15 +389,45 @@ scripts: `capture()` with a `drive` callback starts a fresh sandbox, and
 SIGINT or SIGTERM, or when the host exits.
 
 Videos keep the time each script runs and cut the time between scripts down
-to `--idle` seconds (default 1), so the time spent deciding the next step
+to `--idle` seconds (default 0.6), so the time spent deciding the next step
 doesn't reach the video; a script's own `wait` stays. They hold the first and
-last screens for `--idle` too. The pointer is drawn where it went, in the
-shape Ghostty asked for (arrow, hand, I-beam, either resize or move): it grows
-while it moves, and each press leaves a fading ring. Beside each video, a
-`.timeline.json` of the same name (`demo.mp4` gets `demo.timeline.json`)
-lists, in the video's seconds, the pointer's moves, presses and shapes, the
-keys and text typed, what a click opened, and each script command with the
-cell a text command found.
+last screens for `--idle` too. The pointer is drawn where it went, aligned to
+Ghostty's frame latency, in the shape Ghostty asked for (arrow, hand, closed
+grab hand, I-beam, either resize or move), with a fading ring on each press;
+keyboard-only recordings omit the pointer. Scripted `key` presses appear as
+rounded keycap pills at the bottom-right corner (with rapid repeats collapsed,
+such as `↓ ×3`), pulsing mint on press and fading out shortly after. Beside each
+video, a `.timeline.json`
+of the same name (`demo.mp4` gets `demo.timeline.json`) lists, in the video's
+seconds, the pointer's moves, presses and shapes, the keys and text typed, what
+a click opened, and each script command with the cell a text command found.
+
+To annotate a walkthrough, use `spot` to highlight one or more cell rectangles
+(`COL1,ROW1,COL2,ROW2`, 1-based inclusive) with Corgi's mint-green rings and an
+orthogonal rail connected directly to a dark label card:
+
+```sh
+spot dim 1,5,27,6 1,12,27,13 -- "Workspace bars" 2100
+spot nodim 31,5,119,16 -- "Worktrees" 1600
+spot clear
+```
+
+`spot dim` (the default) dims the rest of the screen with rounded cutouts;
+`spot nodim` leaves the surrounding screen bright for live interaction. Label
+cards use ImageMagick (`magick`) for system fonts when installed and fall back
+to a built-in bitmap font otherwise. Back-to-back
+`spot` calls crossfade smoothly. Prefer short, single-line titles (1–4 words);
+only add a subtitle (`-- "Title" "Subtitle" MS`) when a second line genuinely
+adds context, and keep durations tight (~1.2–2.1 s) so labels fade as each
+action completes instead of lingering. Use `spot dim` to orient the viewer on
+new UI anatomy (for example, highlighting workspace bars and then their nested
+agents) before demonstrating interactions, calibrate `scroll` counts so they
+never over-scroll past the end of a list, and inspect full-resolution frames of
+each highlighted beat to verify box bounds.
+
+To customize pointer pacing or arcs, use `curve natural|gentle|snappy|direct`
+(or `curve X1 Y1 X2 Y2 [arc N|auto] [tempo N] [ms N|auto]`), `move` / `glide COL
+ROW [via COL ROW ...] [ms N]`, or `path COL ROW COL ROW ... [ms N]`.
 
 To fast-forward a long stretch, such as an agent at work, put `speed 8` before
 it and `speed reset` after it: `drive 'speed 8; wait 60000; speed reset'`. Any
@@ -625,29 +657,14 @@ steps discard auxiliary state; replace those resets when retaining metadata
 matters. An additive field with defaults can use identity steps in both directions.
 For `workspaces.json`, pass `--workspaces`; its generated steps preserve the
 workspace list by default. The generator selects that history without changing
-the daemon-state head. Checkpoint and handoff histories before the core baseline
-are fixed; new daemon changes go in the shared state history.
+the daemon-state head. New daemon changes go in the shared state history.
+Checkpoint and handoff histories before the core baseline are fixed.
 
-For the viewer's preference files, pass `--viewer`. Its steps take both files
-as one value, `{ viewer, config }`, so a revision can move a field from
-`viewer.json` to `config.json`; `config` is null when there is none.
-`viewer.json` records the revision it holds as `format`, unset before the
-first. Viewers step both files up when they start and before every save,
-writing `config.json` first. They hold one shared `preferences.lock` in the
-user's runtime folder, so saves serialize across config paths, linked folders
-and developer environments. The lock beside `viewer.json` also coordinates
-with older viewers. A save requires both locks and atomically replaces each
-file. Nothing steps while either file can't be read. A
-revision they don't know came from a newer build: they read what they can,
-step nothing, and save only the fields they change.
+Use `--accounts` for the machine-wide `accounts.json`. The file records its revision in `format`. Its `accounts` map holds the portable definitions, including launch options and presets. Only the local reader loads `local`, which contains ownership records and other machine-specific metadata. The revision steps join or split the older pair of files. The account reader resolves provider directories and launch inheritance when translating older settings.
 
-Settings live only in `config.json` after migration. Export a pair at the current
-revision with `preferences.downgrade(files, target)`. The export passes the
-working settings to the down steps that reconstruct the older viewer fields,
-records the target revision, and retains the original config on downgrade. An older
-viewer's save can drop `format`, so up steps must also work on a file stepped
-up once already. Releases predating viewer migrations need a reverse
-migration before they can read settings from this layout.
+For the viewer’s preference files, pass `--viewer`. Its steps take both files as one value, `{ viewer, config }`, so a revision can move a field from `viewer.json` to `config.json`. `config` is null when there is none. `viewer.json` records the revision in `format`. Viewers step both files up on startup and write `config.json` first. They hold the lock beside `viewer.json` and a shared `preferences.lock` in the user’s runtime folder. Saves serialize across config paths, linked folders and developer environments. Each file is replaced atomically. Nothing steps while either file can’t be read. A viewer that encounters a newer revision reads what it can and saves only the fields it changes.
+
+`__handoff-info` advertises readable preference revisions in `viewer_formats`. The previous fork build predates that field and reads `63755426cdf3`. After preflight, both live and stopped rollback use `preference_files.prepareRollback` to export the active scope and order to `viewer.json` before removing the newer sidebar settings from `config.json`. Ordinary saves patch the files in place. After rollback, a closing viewer can still save scroll position. The selected release owns settings edits. Only a failed switch can restore the original files from memory.
 
 Viewer revision `63755426cdf3` stores the prefix as a key chord. Its up step rewrites only `ctrl_a` and `ctrl_b`; other values pass through. The down step keeps `ctrl+a` and uses the old Ctrl+B default for every other explicit prefix. This is intentionally asymmetric: downgrading loses a custom prefix.
 
@@ -727,6 +744,10 @@ links are discarded. This adapter is separate from core handoff negotiation.
 Terminal/update ABI checks still protect that legacy path. The fixed core
 uses VT terminal data; parser fragments and some display state remain
 approximate, independently of metadata compatibility.
+
+Each managed daemon records its socket and state directory under the installation’s `runtimes/`. Switching the shared release also affects stopped sockets. The updater exports their recognized checkpoint metadata to the newest revision both releases understand and asks the target to check a private copy. Damaged metadata can still fall back to the terminal core. The fixed core and numbered checkpoint fields stay unchanged.
+
+Checkpoint replacement takes the socket start lock and the same file lock as a save. The updater rechecks the file after writing `.before-update` so a save from an older build during the backup also wins. If activation fails, it restores only checkpoints that still contain its export.
 
 Recovery backs up the original bytes after successful migration and writes a
 fresh core envelope. Its payload keeps current metadata as a JSON string so older

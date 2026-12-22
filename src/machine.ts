@@ -51,6 +51,7 @@ export interface Presence {
 /** A remote machine's saved agents, as its daemon last listed them. Its
  * launcher lists these; a local viewer reads its own. */
 export class Profiles {
+  inventory_revision = 0;
   list: Profile[] = [];
   data = launcherData.empty();
   loaded = false;
@@ -71,6 +72,10 @@ export class Profiles {
   }
 }
 let next_machine_id = 1;
+/** Resets machine IDs between pooled test viewer sessions. */
+export function resetIds(): void {
+  next_machine_id = 1;
+}
 export class Machine {
   /** Identity within this viewer process, kept across reconnects and never reused. */
   readonly id = next_machine_id++;
@@ -94,8 +99,11 @@ export class Machine {
   /** Links point at the daemon's machine: its sidebar's port links are shown,
    * not opened here. A pane's link opens here, forwarded if it's to localhost. */
   remote_links = false;
-  /** Its loopback ports forwarded here, for its links to localhost; none for this computer. */
+  /** Its loopback ports forwarded here; none for this computer. */
   forwards: Forwards | null = null;
+  /** Whether hovering/opening localhost links reserves and rewrites them for a
+   * local desktop browser (false on headless Linux or SSH viewers). */
+  link_forwards = true;
   /** The Corgi the daemon runs, as its hello said: what its panes run Corgi as. */
   executable = "";
   /** Workspace ids whose group is folded in the grouped "All" list. */
@@ -116,6 +124,12 @@ export class Machine {
   profiles = new Profiles();
   /** A remote machine's home folder, as its daemon last said; "" until then. */
   home = "";
+  /** Current round-trip latency baseline in ms; 0 on this machine or until measured. */
+  latency: () => number = () => 0;
+  /** `ms` measured past this machine's current round-trip latency. */
+  timeout(ms: number): number {
+    return ms + Math.max(0, this.latency());
+  }
   presence: () => Presence = () => ({
     online: true,
     link_quality: null,

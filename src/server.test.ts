@@ -128,6 +128,7 @@ test("shutdown waits for the final recovery write before destroying the runtime"
     destroy = spyOn(server.runtime, "destroy");
   const shutdown = server.shutdown();
   try {
+    await new Promise(resolve => setImmediate(resolve));
     expect(save).toHaveBeenCalledTimes(1);
     expect(destroy).not.toHaveBeenCalled();
     saved.resolve();

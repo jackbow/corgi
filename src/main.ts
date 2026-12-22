@@ -485,6 +485,7 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
       await updates.hold(executable);
       const { Server } = await import("./server");
       const server = new Server(path, executable, build_id.current());
+      server.onShutdown = () => process.exit(0);
       (await import("./pane_browser")).install(current_release.path(executable), executable, path);
       // XXX: Remove for next protocol bump.
       server.older_updater = args[1] === "--activating";
@@ -560,7 +561,7 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
     case "__viewer-test": {
       if (!testBuild) throw Error("UnknownCommand");
       const client = await import("./client");
-      await client.test(path);
+      await client.test(path, args[1] === "--pool");
       return;
     }
     case "ping":
@@ -664,6 +665,14 @@ export async function run(args = process.argv.slice(2)): Promise<void> {
     case "account": {
       const account = await import("./account_command");
       process.exitCode = await account.command(args.slice(1), agent);
+      return;
+    }
+    case "__account_agent": {
+      const command: unknown = JSON.parse(args[1]);
+      if (!Array.isArray(command) || !command.length || !command.every(s => typeof s === "string") || !command[0])
+        throw Error("Usage");
+      const integration = await import("./integration");
+      await integration.launch(provider(args[2]), args.slice(3), daemon, command);
       return;
     }
     case "agent": {

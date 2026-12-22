@@ -34,6 +34,7 @@ import { Model as AgentModel } from "./providers/model";
 import { Status as InferenceStatus } from "./inference/setup";
 import { View as UsageView } from "./usage/live";
 import {
+  equal,
   index,
   key as agentKey,
   live as liveAgents,
@@ -225,10 +226,17 @@ export class Launch {
     }
     return found;
   }
+  private wrapper(provider: Provider) {
+    return accounts.inventoryAccount(provider, this.account(provider))?.command;
+  }
   /** The command that starts it, followed by `then`, with the permission
    * checks and model `live` last saw. */
   typed(then: string[] | null = null, live: ResumeHint | null = null) {
-    if (this.agent) return os.shellWords([this.agent.provider, ...this.args(this.agent, then, live)]);
+    if (this.agent)
+      return os.shellWords([
+        ...(this.wrapper(this.agent.provider) ?? [this.agent.provider]),
+        ...this.args(this.agent, then, live),
+      ]);
     const start = this.command ?? "";
     return then?.length ? start + " " + os.shellWords(then) : start;
   }
@@ -271,12 +279,13 @@ export class Launch {
   ): Pick<Create, "command" | "interactive_command" | "env" | "effort"> {
     const { agent } = this;
     if (!agent) return { command: this.typed(then, live), interactive_command: true, env: this.account_env };
-    const args = this.args(agent, then, live),
+    const wrapper = this.wrapper(agent.provider),
+      args = this.args(agent, then, live),
       found =
         agent.effort && attached === null ? adapter(agent.provider).launch.deferred?.(args, this.account()) : null,
       deferred = found?.effort === agent.effort ? found : null;
     return {
-      command: `${os.shellQuote(executable)} agent ${attached ?? os.shellWords([agent.provider, ...(deferred?.args ?? args)])}`,
+      command: `${os.shellQuote(executable)} ${wrapper ? "__account_agent " + os.shellQuote(JSON.stringify(wrapper)) : "agent"} ${attached ?? os.shellWords([agent.provider, ...(deferred?.args ?? args)])}`,
       interactive_command: false,
       env: agent.env ?? [],
       effort: deferred?.effort ?? null,
@@ -587,6 +596,8 @@ export class Runtime {
   inference = new InferenceStatus();
   system_working = false;
   system_usage = new UsageView({ known: true });
+  /** Viewers reload the launcher catalog even when only a launch's model or command changed. */
+  account_inventory_revision = 0;
   revision = 1n;
   durable = 1n;
   shown = 1n;
@@ -618,8 +629,8 @@ export class Runtime {
   [Symbol.dispose]() {
     this.destroy();
   }
-  destroy() {
-    this.resources.close();
+  destroy(exiting = false) {
+    this.resources.close(exiting);
     this.ports.close();
     this.git_push.close();
     this.git_status.close();
@@ -730,7 +741,10 @@ export class Runtime {
   /** Whether `provider`'s agent in `account` starts with YOLO: the provider's
    * own for the default, else the account's. */
   yolo(provider: Provider, account: string) {
-    return account ? this.account_yolo.includes(account) : this.agent_yolo[provider];
+    return (
+      accounts.inventoryAccount(provider, account)?.options.yolo ??
+      (account ? this.account_yolo.includes(account) : this.agent_yolo[provider])
+    );
   }
   rememberAgent(id: number, p: Provider) {
     if (this.pane(id)?.hidden) return;
@@ -997,7 +1011,9 @@ export class Runtime {
       ws.agent_order.items = ws.agent_order.items.map(reopened);
       ws.activity_order.items = ws.activity_order.items.map(reopened);
       ws.pinned_agents.items = ws.pinned_agents.items.map(reopened);
+      ws.recent_order.items = ws.recent_order.items.map(reopened);
       if (ws.activity_order.has({ pane: id })) ws.restored.add(agentKey({ pane: id }));
+      this.raiseRecent(ws, { pane: id });
     }
     this.pane(id)!.label = saved.label;
     this.closed.splice(index, 1);
@@ -1046,6 +1062,7 @@ export class Runtime {
     const p = this.pane(id)!;
     this.resumed(p, opts.workspace, launch, hint, attached);
     this.haunt(p, frozen, old, null);
+    this.raiseRecent(this.getWorkspace(opts.workspace), { pane: id });
     return id;
   }
   resumed(p: Pane, workspace: number, launch: Launch, hint: ResumeHint, attached: string | null) {
@@ -1093,7 +1110,9 @@ export class Runtime {
       p.dormant = false;
       if (staged !== null) t.prefill(staged);
       else p.manual_resume = false;
-      this.unarchiveWorkspace(this.workspaces.owner(id)!.id);
+      const ws = this.workspaces.owner(id)!;
+      this.unarchiveWorkspace(ws.id);
+      if (p.agent().provider !== null) this.raiseRecent(ws, { pane: id });
       this.changed();
       return;
     }
@@ -1143,6 +1162,8 @@ export class Runtime {
       }
       this.haunt(p, frozen, old, null);
     } else t.prefill(typed);
+    const ws = this.workspaces.owner(id);
+    if (ws && p.agent().provider !== null) this.raiseRecent(ws, { pane: id });
     this.changed();
   }
   /** The provider of the conversation `p` shows, and how to fork it. */
@@ -1230,6 +1251,7 @@ export class Runtime {
         log.warn("could not place fork row", { err: error });
       }
     }
+    this.raiseRecent(ws, { pane: created });
     if (operation) {
       const task = this.finishFork(fork, operation, provider, ws.id, name);
       if (defer) defer(task);
@@ -1280,8 +1302,12 @@ export class Runtime {
       ws.pinned_agents.unpin(live, target);
       return;
     }
+    const unpinned: Target[] = [];
     if (starred) ws.pinned_agents.pin(live, target, before);
-    else ws.pinned_agents.unpin(live, target);
+    else {
+      if (ws.pinned_agents.has(target)) unpinned.push(target);
+      ws.pinned_agents.unpin(live, target);
+    }
     const agent = this.targetAgent(target);
     const key = agentKey(target);
     let conversation =
@@ -1292,15 +1318,32 @@ export class Runtime {
       // Between conversations, an unstar still clears the one it was bound to.
       if (!starred) conversation = ws.star_bindings.get(key) ?? null;
       ws.star_bindings.delete(key);
-      if (!conversation) return;
     }
-    ws.starred_sessions.set(conversation.provider, conversation.session, starred);
-    for (const other of live) {
-      const state = this.targetAgent(other);
-      if (state?.provider !== conversation.provider || state.sessionId() !== conversation.session) continue;
-      if (starred && !ws.pinned_agents.has(other)) ws.pinned_agents.pin(live, other, null);
-      else if (!starred) ws.pinned_agents.unpin(live, other);
+    if (conversation) {
+      ws.starred_sessions.set(conversation.provider, conversation.session, starred);
+      for (const other of live) {
+        const state = this.targetAgent(other);
+        if (state?.provider !== conversation.provider || state.sessionId() !== conversation.session) continue;
+        if (starred && !ws.pinned_agents.has(other)) ws.pinned_agents.pin(live, other, null);
+        else if (!starred) {
+          if (ws.pinned_agents.has(other)) unpinned.push(other);
+          ws.pinned_agents.unpin(live, other);
+        }
+      }
     }
+    for (const item of unpinned) this.placeUnstarred(ws, live, item);
+  }
+  /** Places a newly unstarred agent at the top of the unstarred non-running
+   * conversations in `recent_order`, right after any leading running ones. */
+  private placeUnstarred(ws: Workspace, live: Target[], target: Target): void {
+    this.seedRecent(ws);
+    const before =
+      ws.recent_order.without(live, target).items.find(t => {
+        if (ws.pinned_agents.has(t) || ws.starting.has(agentKey(t))) return false;
+        const kind = this.agentSection(t);
+        return kind !== null && kind !== "working";
+      }) ?? null;
+    ws.recent_order.move(live, target, before);
   }
   private targetAgent(target: Target): Agent | null {
     return "pane" in target
@@ -1359,6 +1402,7 @@ export class Runtime {
             before = checkout === null ? undefined : ordered.find(t => this.agentWorktree(ws, t) === checkout);
           ws.agent_order.move(live, target, before ?? ordered[0] ?? null);
           placed.push(target);
+          if (!restored && !this.isDormant(target)) this.raiseRecent(ws, target);
           changed = true;
         }
         // A restored agent keeps its place until it moves on.
@@ -1374,6 +1418,38 @@ export class Runtime {
       changed = this.syncAgentOrder(ws) || changed;
     }
     return changed;
+  }
+  /** Seeds `recent_order` from `agent_order` before its first edit. */
+  seedRecent(ws: Workspace): void {
+    if (!ws.recent_order.len && ws.agent_order.len) ws.recent_order.items = ws.agent_order.slice();
+  }
+  /** Moves `target` to the top of `ws`'s recent order. */
+  raiseRecent(ws: Workspace, target: Target): boolean {
+    const live = this.agentTargets(ws);
+    if (index(live, target) === null) return false;
+    this.seedRecent(ws);
+    const before = ws.recent_order.items;
+    ws.recent_order.raise(live, target);
+    return before.length !== ws.recent_order.items.length || before.some((t, i) => !equal(t, ws.recent_order.items[i]));
+  }
+  /** Moves every live agent showing `actor` to the top of its workspace's recent order. */
+  raiseActorRecent(actor: Actor): boolean {
+    if (actor.parent !== null) return false;
+    let changed = false;
+    for (const pane of this.panes) {
+      if (pane.dormant || pane.terminal.exited || pane.attachment.actor !== actor) continue;
+      const ws = this.workspaces.owner(pane.id);
+      if (ws) changed = this.raiseRecent(ws, { pane: pane.id }) || changed;
+    }
+    for (const session of this.sessions) {
+      if (session.exited || session.corgi || session.attachment.actor !== actor) continue;
+      const ws = this.workspaces.get(session.workspace_id);
+      if (ws) changed = this.raiseRecent(ws, { headless: session.id }) || changed;
+    }
+    return changed;
+  }
+  private isDormant(target: Target): boolean {
+    return "pane" in target && this.pane(target.pane)?.dormant === true;
   }
   private agentWorktree(ws: Workspace, target: Target) {
     if ("pane" in target) {
@@ -1422,7 +1498,7 @@ export class Runtime {
       return agent?.provider ? section(agent.state, agent.attention, agent.paused) : null;
     }
     const s = this.sessions.find(s => s.id === target.headless);
-    return s ? section(s.status(), s.attention()) : null;
+    return s ? section(s.status(), s.attention(), s.attachment.agent()?.paused === true) : null;
   }
   agentTargets(ws: Workspace, out: Target[] = []) {
     const headless = this.sessions.filter(s => s.workspace_id === ws.id && !s.corgi);

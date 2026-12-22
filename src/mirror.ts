@@ -603,6 +603,7 @@ export interface Workspace {
   pinned_agents: ({ pane: number } | { headless: number })[];
   starred_sessions: StarredSession[];
   activity_order: ({ pane: number } | { headless: number })[];
+  recent_order: ({ pane: number } | { headless: number })[];
   /** Agents the daemon holds in working until their first turn. */
   starting_agents: ({ pane: number } | { headless: number })[];
   last_agent: Provider | null;
@@ -657,6 +658,7 @@ function workspace(value: any): Workspace {
     pinned_agents: value.pinned_agents ?? [],
     starred_sessions: starredSessions(value.starred_sessions),
     activity_order: value.activity_order ?? [],
+    recent_order: value.recent_order ?? [],
     starting_agents: value.starting_agents ?? [],
     last_agent: Provider.parse(value.last_agent),
     launcher_hidden: strings(value.launcher_hidden).flatMap(text => Row.parse(text) ?? []),
@@ -802,6 +804,7 @@ export class Runtime {
   launcher_added: string[] = [];
   /** The accounts whose rows have their own YOLO on, and those the picker hides. */
   account_yolo: string[] = [];
+  account_inventory_revision = 0;
   account_hidden: string[] = [];
   agent_commands: CommandEntry[] = Array.from({ length: 6 }, () => commandEntry());
   /** The accounts Corgi knows besides each provider's default. */
@@ -906,6 +909,7 @@ export class Runtime {
     this.agent_hidden = byProvider(p => snapshot.agent_hidden?.[p] === true);
     this.launcher_added = strings(snapshot.launcher_added);
     this.account_yolo = strings(snapshot.account_yolo);
+    this.account_inventory_revision = Number(snapshot.account_inventory_revision ?? 0);
     this.account_hidden = strings(snapshot.account_hidden);
     this.agent_commands = Array.from({ length: 6 }, (_, i) => commandEntry(snapshot.agent_commands?.[i]));
     this.accounts = (Array.isArray(snapshot.accounts) ? snapshot.accounts : []).flatMap(account);

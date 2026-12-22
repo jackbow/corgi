@@ -25,34 +25,20 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { Provider, adapter, byProvider } from "./providers";
 import type { Login } from "./providers/adapter";
-import { atomicWrite } from "./os";
+import * as files from "./account_files";
+import * as inventory from "./account_inventory";
 import * as agentName from "./agent_name";
+import * as accountLabel from "./account_label";
 import * as agentOptions from "./agent_options";
 
 /** An account Corgi knows. `managed` when Corgi made its folder. */
 export type Known = { provider: Provider; dir: string; name: string; managed: boolean };
-/** The accounts besides the defaults, the folders the user removed, and
- * the names given to each provider's default account, whichever folder or
- * login that is. `removed` says whose and what each removed folder was, so
- * it can be added back. */
-type Saved = {
-  accounts: (Known & { created?: string })[];
-  forgotten: string[];
-  removed: { provider: Provider; dir: string; name: string }[];
-  defaults: Partial<Record<Provider, string>>;
-  launch: { provider: Provider; account: string; options: agentOptions.Options }[];
-};
-
-/** Where the user's accounts are listed. Like integrations.json it sits under
- * the base state directory, so every environment sees the same accounts. */
-function base() {
-  const e = process.env;
-  return join(e.CORGI_ENV_BASE ?? e.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "corgi");
-}
-export const path = () => join(base(), "accounts.json");
+type Saved = files.State;
+export const path = () => files.path();
+const base = () => dirname(path());
 
 /** A folder as typed in `cwd`, as an absolute path with links resolved. */
-function canonical(dir: string, cwd = process.cwd()) {
+export function canonical(dir: string, cwd = process.cwd()) {
   const home = process.env.HOME ?? homedir();
   let full = dir.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, home).replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, cwd);
   if (!isAbsolute(full)) full = resolve(cwd, full);
@@ -112,53 +98,18 @@ export function environment(provider: Provider, account: string, from: NodeJS.Pr
   return account ? { ...from, [adapter(provider).accounts.env]: account } : from;
 }
 
-let saved: { stamp: string; value: Saved } | null = null;
-function load(): Saved {
-  let stamp = "";
-  try {
-    const s = statSync(path(), { throwIfNoEntry: false });
-    if (s) stamp = `${s.ino}:${s.size}:${s.mtimeMs}`;
-  } catch {}
-  if (saved?.stamp === stamp) return saved.value;
-  const value: Saved = { accounts: [], forgotten: [], removed: [], defaults: {}, launch: [] };
-  if (stamp)
-    try {
-      const raw = JSON.parse(readFileSync(path(), "utf8"));
-      for (const a of Array.isArray(raw?.accounts) ? raw.accounts : []) {
-        const provider = Provider.parse(a?.provider);
-        if (!provider || typeof a.dir !== "string" || !isAbsolute(a.dir) || !valid(a.name)) continue;
-        value.accounts.push({
-          provider,
-          dir: a.dir,
-          name: a.name,
-          managed: a.managed === true,
-          ...(typeof a.created === "string" ? { created: a.created } : {}),
-        });
-      }
-      for (const entry of Array.isArray(raw?.launch) ? raw.launch : []) {
-        const provider = Provider.parse(entry?.provider),
-          options = agentOptions.read(entry?.options);
-        if (provider && typeof entry.account === "string" && (!entry.account || isAbsolute(entry.account)) && options)
-          value.launch.push({ provider, account: entry.account, options });
-      }
-      for (const dir of Array.isArray(raw?.forgotten) ? raw.forgotten : [])
-        if (typeof dir === "string") value.forgotten.push(dir);
-      for (const a of Array.isArray(raw?.removed) ? raw.removed : []) {
-        const provider = Provider.parse(a?.provider);
-        if (provider && typeof a.dir === "string" && isAbsolute(a.dir) && valid(a.name))
-          value.removed.push({ provider, dir: a.dir, name: a.name });
-      }
-      for (const provider of Provider.all)
-        if (valid(raw?.defaults?.[provider])) value.defaults[provider] = raw.defaults[provider];
-    } catch {}
-  saved = { stamp, value };
-  return value;
+const load = () => files.read().state;
+export function registration(doc: inventory.Document, provider: Provider, dir: string) {
+  const entries = Object.entries(doc.accounts);
+  return (
+    entries.find(([, a]) => a.provider === provider && a.dir && inventory.directory(a) === dir) ??
+    (!dir ? entries.find(([, a]) => a.provider === provider && !a.dir) : undefined)
+  );
 }
-function store(value: Saved) {
-  atomicWrite(path(), JSON.stringify(value, null, 2) + "\n", 0o600, false);
-  saved = null;
-  found = null;
-  gone = null;
+function register(pair: files.Files, a: Known) {
+  const existing = registration(pair.inventory, a.provider, a.dir);
+  if (existing) inventory.setLabel(existing[0], existing[1], a.name, pair.state);
+  else files.put(pair, a.name, { provider: a.provider, dir: a.dir });
 }
 
 /** Names the CLI and the launcher can spell. */
@@ -189,29 +140,29 @@ function omarchy(provider: Provider): { dir: string; name: string }[] {
       out.push({ dir: a.home, name: [a.label, a.id].find(valid) ?? "account" });
   return out;
 }
-let found: { at: number; stamp: unknown; accounts: Known[] } | null = null;
+let found: { at: number; stamp: unknown; inventory: inventory.Account[]; accounts: Known[] } | null = null;
 /** Every account Corgi knows besides the defaults, for each provider in turn. */
 export function known(): Known[] {
   const value = load(),
+    entries = inventory.list(),
     now = Date.now();
-  if (found && found.stamp === value && now - found.at < 5000) return found.accounts;
+  if (found && found.inventory === entries && found.stamp === value && now - found.at < 5000) return found.accounts;
   const accounts: Known[] = [];
   for (const provider of Provider.all) {
     if (!adapter(provider).accounts.signin) continue;
-    const name = value.defaults[provider],
+    const name = entries.find(a => a.provider === provider && !a.dir)?.name,
       taken = new Set<string>(name ? [name] : []),
       add = (dir: string, name: string, managed: boolean) => {
         const account = normalize(provider, dir);
         if (!account || accounts.some(a => a.provider === provider && a.dir === account)) return;
-        let unique = name;
-        for (let i = 2; taken.has(unique); i++) unique = `${name}-${i}`;
+        const unique = agentName.available(name, taken);
         taken.add(unique);
         accounts.push({ provider, dir: account, name: unique, managed: managed && owns({ provider, dir }, value) });
       };
-    for (const a of value.accounts) if (a.provider === provider) add(a.dir, a.name, a.managed);
-    for (const a of omarchy(provider)) if (!value.forgotten.includes(canonical(a.dir))) add(a.dir, a.name, false);
+    for (const a of entries) if (a.provider === provider && !suppressed(a, value)) add(a.dir, a.name, true);
+    for (const a of omarchy(provider)) if (!forgotten(canonical(a.dir))) add(a.dir, a.name, false);
   }
-  found = { at: now, stamp: value, accounts };
+  found = { at: now, stamp: value, inventory: entries, accounts };
   return accounts;
 }
 export function find(provider: Provider, account: string): Known | null {
@@ -256,24 +207,47 @@ export async function signedInElsewhere(
 
 /** Whether the user removed `account`, which Corgi then leaves alone. */
 export function forgotten(account: string): boolean {
-  return account.length > 0 && load().forgotten.includes(account);
+  const value = load();
+  return (
+    account.length > 0 &&
+    (value.forgotten.includes(account) || inventory.list().some(a => a.dir === account && suppressed(a, value)))
+  );
+}
+export function suppressed(a: inventory.Account, saved: Saved) {
+  return saved.forgotten.includes(a.dir) || saved.removed.some(r => r.provider === a.provider && r.inventory === a.key);
+}
+export function inventoryAccount(provider: Provider, dir: string) {
+  const a = inventory.find(provider, dir);
+  return a && !suppressed(a, load()) ? a : undefined;
 }
 /** Lists a folder an agent ran in, once someone signed in there, so its
  * hooks and history stay with Corgi after the agent is gone; not one the user
  * removed. True when it was new. */
 export async function remember(provider: Provider, account: string): Promise<boolean> {
-  if (!account || forgotten(account) || find(provider, account) || (await identity(provider, account)) === null)
+  if (
+    !account ||
+    files.readonlyOwner() ||
+    files.seen(load(), provider, account) ||
+    forgotten(account) ||
+    find(provider, account) ||
+    (await identity(provider, account)) === null
+  )
     return false;
-  const value = load();
   try {
-    store({
-      ...value,
-      accounts: [...value.accounts, { provider, dir: account, name: nameOf(provider, account), managed: false }],
+    return files.update(pair => {
+      if (
+        pair.state.readonly ||
+        files.seen(pair.state, provider, account) ||
+        forgotten(account) ||
+        find(provider, account)
+      )
+        return false;
+      register(pair, { provider, dir: account, name: nameOf(provider, account), managed: false });
+      return true;
     });
   } catch {
     return false;
   }
-  return true;
 }
 /** Throws unless `name` can be a new name for one of `provider`'s accounts:
  * besides the one whose folder is `except`, "" for the default. */
@@ -288,19 +262,16 @@ export function unused(provider: Provider, name: string, except: string | null =
 /** What `provider`'s default account is called; "" while it goes by its
  * agent's name. */
 export function defaultName(provider: Provider): string {
-  return load().defaults[provider] ?? "";
+  return inventoryAccount(provider, "")?.name ?? "";
 }
 export function defaultNames(): Record<Provider, string> {
-  const value = load();
-  return byProvider(provider => value.defaults[provider] ?? "");
+  return byProvider(defaultName);
 }
 /** Evidence of setup: someone signed in to the default account
  * (`signed_in`), a named default, saved launch options, or the provider's own
  * settings for `cwd`. */
 export async function configured(provider: Provider, cwd: string, signed_in: boolean): Promise<boolean> {
-  const value = load();
-  if (signed_in || value.defaults[provider] || value.launch.some(a => a.provider === provider && !a.account))
-    return true;
+  if (signed_in || inventoryAccount(provider, "")) return true;
   const account = adapter(provider).accounts;
   try {
     return (await account.configured?.(account.home(), cwd)) === true;
@@ -311,39 +282,59 @@ export async function configured(provider: Provider, cwd: string, signed_in: boo
 /** Calls `provider`'s default account `name`, or nothing for "". The name
  * stays with the default, whoever signs in to it. */
 export function renameDefault(provider: Provider, name: string) {
-  if (name) unused(provider, name, "");
-  const value = load();
-  store({ ...value, defaults: { ...value.defaults, [provider]: name || undefined } });
+  files.update(pair => {
+    if (pair.state.readonly) throw Error("InventoryReadOnly");
+    if (name) unused(provider, name, "");
+    if (!name && !registration(pair.inventory, provider, "")) return;
+    const [key, def] = accountFor(pair, provider, "");
+    inventory.setLabel(key, def, name, pair.state);
+  });
 }
-/** Extra launch settings for an account, shared by every workspace and environment. */
+/** An empty directory follows the provider's default even when its home changes. */
+export function accountFor(pair: files.Files, provider: Provider, account: string, name?: string) {
+  const existing = registration(pair.inventory, provider, account);
+  if (existing) return existing;
+  const wanted = account ? (name ?? folder(provider, account).split("/").at(-1)!) : provider + "/default";
+  return files.put(pair, wanted, { provider, dir: account });
+}
 export function launchOptions(provider: Provider, account: string): agentOptions.Options {
-  const options = load().launch.find(a => a.provider === provider && a.account === account)?.options;
-  return options ? { ...options, env: options.env.map(([key, value]) => [key, value]) } : agentOptions.empty();
+  return inventory.effective(inventoryAccount(provider, account)?.options);
 }
-/** Save the edit form as one private, atomic accounts.json update. */
-export function configure(provider: Provider, account: string, name: string, options: agentOptions.Options): void {
+export function setInventoryYolo(provider: Provider, account: string, enabled: boolean) {
+  if (files.readonlyOwner() || !inventoryAccount(provider, account)) return;
+  files.update(pair => {
+    if (pair.state.readonly) return;
+    const entry = registration(pair.inventory, provider, account)?.[1];
+    if (entry) (entry.launches?.default?.yolo !== undefined ? entry.launches.default : entry).yolo = enabled;
+  });
+}
+/** Save the account name and its launch options together. */
+export function configure(
+  provider: Provider,
+  account: string,
+  name: string,
+  options: agentOptions.Options,
+  yolo?: boolean,
+): void {
   const clean = agentOptions.read(options);
   if (!clean) throw Error("InvalidAgentOptions");
   if (clean.env.some(([key]) => key === adapter(provider).accounts.env)) throw Error("AccountEnvironmentOverride");
-  if (account || name) unused(provider, name, account);
-  const known = account ? find(provider, account) : null;
-  if (account && !known) throw Error("AccountNotFound");
-  const value = load(),
-    listed = value.accounts.find(a => a.provider === provider && canonical(a.dir) === account);
-  store({
-    ...value,
-    accounts: known
-      ? listed
-        ? value.accounts.map(a => (a === listed ? { ...a, name } : a))
-        : [...value.accounts, { ...known, name }]
-      : value.accounts,
-    defaults: account ? value.defaults : { ...value.defaults, [provider]: name || undefined },
-    launch: [
-      ...value.launch.filter(a => a.provider !== provider || a.account !== account),
-      ...(clean.flags || clean.env.length || clean.model || clean.effort
-        ? [{ provider, account, options: clean }]
-        : []),
-    ],
+  files.update(pair => {
+    const { state } = pair;
+    if (state.readonly) throw Error("InventoryReadOnly");
+    if (account || name) unused(provider, name, account);
+    if (account && !find(provider, account)) throw Error("AccountNotFound");
+    const [key, def] = accountFor(pair, provider, account, name);
+    const previousModel = inventory.primary(def).model;
+    inventory.setLabel(key, def, name, state);
+    if (clean.model !== previousModel)
+      inventory.setPinned(
+        state,
+        provider,
+        account,
+        inventory.isNonFrontier(state, provider, account, clean.model, previousModel),
+      );
+    inventory.setOptions(def, clean, yolo);
   });
 }
 /** Mail hosts whose addresses are people's own, which name an account by
@@ -424,32 +415,36 @@ export function suggest(provider: Provider, login: Login | null, except: string 
 }
 /** Calls `account` `name` from now on; its folder stays where it is. */
 export function rename(account: Known, name: string): Known {
-  unused(account.provider, name, account.dir);
-  const value = load(),
-    listed = value.accounts.find(a => a.provider === account.provider && canonical(a.dir) === account.dir),
-    renamed = { ...(listed ?? account), name };
-  // An account Omarchy keeps gets its name in Corgi's list, which comes first.
-  store({
-    ...value,
-    accounts: listed ? value.accounts.map(a => (a === listed ? renamed : a)) : [...value.accounts, renamed],
+  files.update(pair => {
+    if (pair.state.readonly) throw Error("InventoryReadOnly");
+    unused(account.provider, name, account.dir);
+    register(pair, { ...account, name });
   });
   return { ...account, name };
 }
+function unforget(value: Saved, provider: Provider, dir: string) {
+  const entry = inventory.find(provider, dir);
+  const matching = value.removed.filter(
+    r => r.provider === provider && (r.dir === dir || (entry && r.inventory === entry.key)),
+  );
+  return {
+    removed: value.removed.filter(r => !matching.includes(r)),
+    forgotten: value.forgotten.filter(d => d !== dir && !matching.some(r => r.dir === d)),
+  };
+}
 function list(account: Known, created?: string) {
-  const value = load();
-  store({
-    ...value,
-    accounts: [
-      ...value.accounts.filter(a => !(a.provider === account.provider && a.dir === account.dir)),
-      { ...account, ...(created === undefined ? {} : { created }) },
-    ],
-    forgotten: value.forgotten.filter(d => d !== account.dir),
-    removed: value.removed.filter(r => !(r.provider === account.provider && r.dir === account.dir)),
+  files.update(pair => {
+    if (pair.state.readonly) throw Error("InventoryReadOnly");
+    unused(account.provider, account.name, account.dir);
+    register(pair, account);
+    if (created) pair.state.owners.push({ provider: account.provider, dir: account.dir, created });
+    Object.assign(pair.state, unforget(pair.state, account.provider, account.dir));
   });
   return account;
 }
 /** Lists `dir`, a folder the user has, as an account called `name`. */
 export function add(provider: Provider, name: string, dir: string): Known {
+  files.assertWritable();
   if (!adapter(provider).accounts.signin) throw Error("AccountManagementUnsupported");
   unused(provider, name);
   const folder = canonical(dir);
@@ -489,9 +484,7 @@ export function owns(account: Pick<Known, "provider" | "dir">, value = load()): 
   const created = folderIdentity(account.dir);
   return (
     created !== null &&
-    value.accounts.some(
-      a => a.provider === account.provider && a.dir === account.dir && a.managed && a.created === created,
-    ) &&
+    value.owners.some(a => a.provider === account.provider && a.dir === account.dir && a.created === created) &&
     dirname(account.dir) === canonical(made(account.provider)) &&
     canonical(account.dir) === account.dir
   );
@@ -508,6 +501,7 @@ function folderIdentity(dir: string): string | null {
  * which the caller then signs in to. Its number is the first free one; a
  * cancelled sign-in's leftover link, whose folder is gone, frees its own. */
 export function stage(provider: Provider, name: string | null = null): Staged {
+  files.assertWritable();
   if (!adapter(provider).accounts.signin) throw Error("AccountManagementUnsupported");
   if (name !== null) unused(provider, name);
   const parent = made(provider);
@@ -526,6 +520,7 @@ export function stage(provider: Provider, name: string | null = null): Staged {
 /** Moves a staged account's folder in, once its sign-in worked out, and
  * lists it as `name`: the one asked for, or one its login suggests. */
 export async function adopt(s: Staged, name?: string): Promise<Known> {
+  files.assertWritable();
   name ??= s.name ?? suggest(s.provider, await identity(s.provider, s.dir));
   if (!placeholder(s.dir, s.temp) || !staging(s.temp)) throw Error("NotStaged");
   unused(s.provider, name);
@@ -592,40 +587,47 @@ function copy(from: string, to: string) {
  * once its agent has signed out; another is forgotten, its folder left
  * alone, and Corgi doesn't list it again until it's added back. */
 export async function remove(account: Known): Promise<boolean> {
+  files.assertWritable();
   const dir = canonical(account.dir),
-    owned = owns(account);
+    owned = owns(account),
+    provider = account.provider;
   if (owned) await rm(account.dir, { recursive: true });
-  // Other accounts may have changed while the folder was being deleted.
-  const value = load();
-  store({
-    ...value,
-    accounts: value.accounts.filter(
-      a => !(a.provider === account.provider && (a.dir === account.dir || canonical(a.dir) === dir)),
-    ),
-    forgotten: owned || value.forgotten.includes(dir) ? value.forgotten : [...value.forgotten, dir],
-    removed: [
-      ...value.removed.filter(r => !(r.provider === account.provider && r.dir === dir)),
-      ...(owned ? [] : [{ provider: account.provider, dir, name: account.name }]),
-    ],
-    launch: value.launch.filter(a => a.provider !== account.provider || a.account !== account.dir),
+  files.update(pair => {
+    if (pair.state.readonly) throw Error("InventoryReadOnly");
+    const match = registration(pair.inventory, provider, dir);
+    if (match) delete pair.inventory.accounts[match[0]];
+    const state = pair.state;
+    state.owners = state.owners.filter(a => a.provider !== provider || a.dir !== dir);
+    state.removed = state.removed.filter(r => r.provider !== provider || r.dir !== dir);
+    if (!owned) {
+      if (!state.forgotten.includes(dir)) state.forgotten.push(dir);
+      state.removed.push({
+        provider,
+        dir,
+        name: account.name,
+        ...(match ? { inventory: match[0], definition: match[1] } : {}),
+      });
+    }
+    inventory.clearAccountModelState(state, provider, dir);
   });
   return owned;
 }
 /** The accounts the user removed whose folders are still there, which
  * Manage agents offers to add back: those Corgi recorded, then those Omarchy
  * keeps. */
-let gone: { at: number; stamp: unknown; accounts: Known[] } | null = null;
+let gone: { at: number; stamp: unknown; inventory: inventory.Account[]; accounts: Known[] } | null = null;
 export function removed(): Known[] {
   const value = load(),
     now = Date.now();
-  if (gone && gone.stamp === value && now - gone.at < 5000) return gone.accounts;
+  const entries = inventory.list();
+  if (gone && gone.stamp === value && gone.inventory === entries && now - gone.at < 5000) return gone.accounts;
   const out: Known[] = [];
   for (const provider of Provider.all) {
     if (!adapter(provider).accounts.signin) continue;
     const add = (dir: string, name: string) => {
       const account = canonical(dir);
       if (
-        value.forgotten.includes(account) &&
+        forgotten(account) &&
         account !== home(provider) &&
         existsSync(account) &&
         !out.some(a => a.provider === provider && a.dir === account) &&
@@ -634,27 +636,35 @@ export function removed(): Known[] {
         out.push({ provider, dir: account, name, managed: false });
     };
     for (const r of value.removed) if (r.provider === provider) add(r.dir, r.name);
+    for (const a of entries) if (a.provider === provider && a.dir) add(a.dir, a.name);
     for (const a of omarchy(provider)) add(a.dir, a.name);
   }
-  gone = { at: now, stamp: value, accounts: out };
+  gone = { at: now, stamp: value, inventory: entries, accounts: out };
   return out;
 }
 /** Lists a removed account again, by the name it had when there's no other
  * account by that name. */
 export function restore(provider: Provider, dir: string): Known {
-  const gone = removed().find(a => a.provider === provider && a.dir === dir);
-  if (!gone) throw Error("AccountNotFound");
-  const taken = new Set([...known().flatMap(a => (a.provider === provider ? [a.name] : [])), defaultName(provider)]);
-  let name = gone.name;
-  for (let i = 2; taken.has(name); i++) name = numbered(gone.name, i);
-  return list({ ...gone, name });
-}
-/** `name` numbered `n`, cut short so the whole stays a valid name. */
-function numbered(name: string, n: number): string {
-  const suffix = `-${n}`,
-    chars = [...name];
-  while (chars.length > 1 && Buffer.byteLength(chars.join("") + suffix) > agentName.limit) chars.pop();
-  return chars.join("").trimEnd() + suffix;
+  const restored = files.update(pair => {
+    if (pair.state.readonly) throw Error("InventoryReadOnly");
+    const gone = removed().find(a => a.provider === provider && a.dir === dir);
+    if (!gone) throw Error("AccountNotFound");
+    const entry = registration(pair.inventory, provider, dir),
+      prior = pair.state.removed.find(r => r.provider === provider && r.dir === dir),
+      key = entry?.[0] ?? prior?.inventory ?? gone.name,
+      definition = entry?.[1] ?? prior?.definition ?? { provider, dir },
+      before = accountLabel.name(key, definition.label),
+      wanted = entry ? before : gone.name;
+    const taken = new Set([...known().flatMap(a => (a.provider === provider ? [a.name] : [])), defaultName(provider)]);
+    // Keep the restored account name distinct from its named launches.
+    for (const launch of Object.keys(definition.launches ?? {})) if (launch !== "default") taken.add(launch);
+    const name = agentName.available(wanted, taken);
+    inventory.setLabel(key, definition, name, pair.state);
+    if (!entry) files.put(pair, key, definition);
+    Object.assign(pair.state, unforget(pair.state, provider, dir));
+    return { ...gone, name };
+  });
+  return find(provider, dir) ?? restored;
 }
 /** Fills an account's folder with links to the setup the default account
  * shares; its login and conversations stay its own. A folder the default
@@ -673,7 +683,8 @@ function make(provider: Provider, dir: string) {
 /** Forgets what `known` and `home` read, after the environment changes. */
 export function reset() {
   defaults.clear();
-  saved = null;
+  homes = ["", ""];
+  files.reset();
   found = null;
   gone = null;
 }

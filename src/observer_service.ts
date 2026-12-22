@@ -8,7 +8,7 @@ import { Worker as SummaryWorker } from "./activity/worker";
 import { Text as SummaryText } from "./activity/summary";
 import { clip } from "./activity/tools";
 import { Provider, adapter } from "./providers";
-import { Path } from "./agents";
+import { Path, type Agent } from "./agents";
 import { ResumeHint } from "./resume_hint";
 import { Counts } from "./usage/tokens";
 import * as setup from "./inference/setup";
@@ -23,6 +23,7 @@ import type { Snapshot, Lost, Request as ObserverRequest } from "./providers/sna
 import type { Request, AttentionTarget } from "./protocol";
 import { Model } from "./providers/model";
 import * as accounts from "./accounts";
+import * as inventory from "./account_inventory";
 import * as integration from "./integration";
 import * as os from "./os";
 import * as agentRetry from "./agent_retry";
@@ -79,6 +80,7 @@ export function start(server: Server) {
     settling: 0,
   };
   if (!server.summaries) workers.summaries.selected = setup.loadSelection(setup.path(server.socket));
+  workers.summaries.catalog.onInventoryChanged = () => server.inventoryChanged();
   server.summaries = workers.summaries;
   server.usage = workers.usage;
   services.set(server, workers);
@@ -157,8 +159,9 @@ function running(server: Server, pane: Pane) {
   pane.recovery_command = null;
   changed(server);
 }
-function attention(server: Server, ding: boolean, state: string, target: AttentionTarget) {
-  server.attention(ding, state, target);
+/** Rings for what was just seen of `agent`, which holds whether it already rang for input. */
+function attention(server: Server, ding: boolean, agent: Agent, target: AttentionTarget, watched = false) {
+  server.attention(agent.ring(ding, watched), agent.state, target);
 }
 
 /** Keep delayed results on the pane and attachment the observer actually read. */
@@ -355,7 +358,18 @@ function detect(server: Server, pane: Pane, observedJob?: detection.Job | null) 
     const shown = pane.agent(),
       previous_state = shown.state,
       completed = shown.observation.completed;
-    if (seen.shown && speaks && (claim || job)) ding = pane.detection.show(target, seen.shown, watched);
+    if (seen.shown && speaks && (claim || job)) {
+      ding = pane.detection.show(target, seen.shown, watched);
+      if (
+        (actor === null || pane.detection.screen_only) &&
+        !seen.compacting &&
+        previous_state === "idle" &&
+        pane.agent().state === "working"
+      ) {
+        const ws = runtime.workspaces.owner(pane.id);
+        if (ws) runtime.raiseRecent(ws, { pane: pane.id });
+      }
+    }
     if (actor) {
       if (target !== actor.state) actor.screen(pane.attachment.provisional, ding, now);
       if (actor.state.state === "working") actor.observeCompactionScreen(seen.compacting, now);
@@ -386,10 +400,11 @@ function detect(server: Server, pane: Pane, observedJob?: detection.Job | null) 
   attention(
     server,
     ding,
-    pane.agent().state,
+    pane.agent(),
     pane.attachment.actor
       ? { conversation: pane.attachment.actor.id }
       : { pane: pane.id, binding: pane.attachment.generation },
+    watched,
   );
 }
 /** The live pane that shows `provider`'s `session`, if one does. */
@@ -475,12 +490,21 @@ function apply(server: Server, actor: Actor, held: Held, now: number) {
   const runtime = server.runtime,
     workers = start(server);
   if (held.pid > 0) actor.pid = held.pid;
+  const prompted = held.event.kind === "prompt" && !held.event.continuation && held.seq > actor.state.last_seq;
+  const watched = actorWatched(server, actor.id);
   attention(
     server,
-    runtime.conversations.observeHook(actor, held.event, held.seq, actorWatched(server, actor.id), now, held.presence),
-    actor.state.state,
+    runtime.conversations.observeHook(actor, held.event, held.seq, watched, now, held.presence),
+    actor.state,
     { conversation: actor.id },
+    watched,
   );
+  if (held.event.model) {
+    const pane = runtime.panes.find(p => p.attachment.actor === actor);
+    if (pane && inventory.observeModels(actor.provider(), pane.account(), [{ id: held.event.model }]))
+      server.inventoryChanged();
+  }
+  if (prompted && actor.state.last_seq === held.seq) runtime.raiseActorRecent(actor);
   workers.summaries.reconcile(runtime.conversations.items, runtime.panes);
   if (held.event.initial_request) workers.summaries.names.offer(actor, held.event.initial_request);
   changed(server);
@@ -615,12 +639,31 @@ export async function tick(server: Server) {
           clock.milliTimestamp(),
           Date.now() / 1000,
         );
+        const previous_state = actor.state.state,
+          previous_turn = actor.state.turnId(),
+          previous_seq = actor.state.last_seq,
+          binding = previous_seq === 0n;
+        const watched = actorWatched(server, actor.id);
         attention(
           server,
-          actor.observeSnapshot(snapshot, actorWatched(server, actor.id), clock.microTimestamp(), retry_at > 0),
-          actor.state.state,
+          actor.observeSnapshot(snapshot, watched, clock.microTimestamp(), retry_at > 0),
+          actor.state,
           { conversation: actor.id },
+          watched,
         );
+        if (snapshot.model && inventory.observeModels(provider, account, [{ id: snapshot.model }]))
+          server.inventoryChanged();
+        if (
+          snapshot.lifecycle &&
+          !binding &&
+          !retry_at &&
+          !snapshot.compacting &&
+          snapshot.state === "working" &&
+          BigInt(snapshot.observed_at) > previous_seq &&
+          actor.state.last_seq === BigInt(snapshot.observed_at) &&
+          (previous_state === "idle" || (snapshot.turn.len > 0 && snapshot.turn.text() !== previous_turn))
+        )
+          runtime.raiseActorRecent(actor);
         if (snapshot.lifecycle || snapshot.children_complete || snapshot.children.length) {
           observeChildren(server, actor, snapshot, clock.microTimestamp());
         }
@@ -691,7 +734,7 @@ export async function tick(server: Server) {
         actor.confirmStop(result.seq, result.outcome, clock.microTimestamp()) &&
           !actor.state.paused &&
           !actorWatched(server, actor.id),
-        actor.state.state,
+        actor.state,
         { conversation: actor.id },
       );
       changed(server);
@@ -707,8 +750,7 @@ export async function tick(server: Server) {
   for (const session of runtime.sessions) {
     const seq = session.next_seq,
       ding = session.poll(runtime.conversations);
-    attention(
-      server,
+    server.attention(
       ding && !session.corgi,
       session.status(),
       session.attachment.actor ? { conversation: session.attachment.actor.id } : { headless: session.id },

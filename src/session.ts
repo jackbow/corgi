@@ -12,6 +12,7 @@ import { logicalKey } from "./keys";
 import * as viewerNative from "./viewer_native";
 import * as accounts from "./accounts";
 import * as agentName from "./agent_name";
+import type { Target } from "./agent_order";
 import * as launcherConfig from "./launcher_config";
 import * as profiles from "./agent_profiles";
 import * as launcherOrder from "./launch/order";
@@ -93,6 +94,28 @@ function spawnOptions(r: Runtime, ctx: Context, workspace: number, from: number 
     dir = p.cwd;
   }
   return { workspace, cwd: dir || ws.cwd, cols: 80, rows: 24, ...ctx };
+}
+function agentIdentity(r: Runtime, target: Target): protocol.AgentIdentity | null {
+  if ("pane" in target) {
+    const pane = r.pane(target.pane);
+    if (!pane) return null;
+    const agent = pane.agent();
+    if (!agent.provider) return null;
+    return {
+      provider: agent.provider,
+      session: agent.sessionId(),
+      conversation: pane.attachment.actor?.id ?? 0,
+      binding: pane.attachment.generation,
+    };
+  }
+  const session = r.sessions.find(s => s.id === target.headless);
+  if (!session) return null;
+  return {
+    provider: session.provider,
+    session: session.session,
+    conversation: session.attachment.actor?.id ?? 0,
+    binding: null,
+  };
 }
 async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Promise<Result> {
   const request = protocol.command(cmd);
@@ -243,7 +266,7 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
             ? { "agent.move": { workspace: q.workspace, target, before } }
             : q.mode === "place"
               ? { "agent.place": { workspace: q.workspace, target, before } }
-              : { "agent.pin": { workspace: q.workspace, target, before, pinned: true } },
+              : { "agent.pin": { workspace: q.workspace, target, before, pinned: true, expected: null } },
         );
       break;
     }
@@ -272,8 +295,9 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
       break;
     }
     case "agent.pin": {
-      const ws = r.getWorkspace(request.payload.workspace);
-      r.starAgent(ws, request.payload.target, request.payload.pinned, request.payload.before ?? null);
+      const { expected, target, workspace, pinned, before } = request.payload;
+      if (expected && !protocol.sameAgent(expected, agentIdentity(r, target))) throw Error("StaleAgent");
+      r.starAgent(r.getWorkspace(workspace), target, pinned, before);
       break;
     }
     case "agent.place": {
@@ -281,8 +305,19 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
       ws.activity_order.move(r.agentTargets(ws), request.payload.target, request.payload.before ?? null);
       break;
     }
+    case "agent.recent": {
+      const ws = r.getWorkspace(request.payload.workspace);
+      r.seedRecent(ws);
+      ws.recent_order.move(r.agentTargets(ws), request.payload.target, request.payload.before ?? null);
+      break;
+    }
     case "agent.message": {
       const { target, delivery, queued } = await agentMessage.send(r, request.payload.target, request.payload.text);
+      const ws =
+        "pane" in target
+          ? r.workspaces.owner(target.pane)
+          : r.workspaces.get(r.sessions.find(s => s.id === target.headless)?.workspace_id ?? 0);
+      if (ws && r.raiseRecent(ws, target)) r.changed();
       // Delivered is delivered, even if the pane closed while the channel answered.
       if ("pane" in target) return { ...(r.pane(target.pane) ? location(r, target.pane) : {}), delivery, queued };
       const headless = r.sessions.find(s => s.id === target.headless);
@@ -415,6 +450,7 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
       const { provider } = request.payload,
         enabled = adapter(provider).bypass !== false && request.payload.enabled,
         account = named(provider, request.payload.account);
+      accounts.setInventoryYolo(provider, account, enabled);
       if (!account) r.agent_yolo[provider] = enabled;
       else r.account_yolo = [...r.account_yolo.filter(a => a !== account), ...(enabled ? [account] : [])];
       r.changed();
@@ -437,7 +473,19 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
           ...spawnOptions(r, ctx, request.payload.workspace, null, request.payload.cwd ?? ""),
           asleep: request.payload.asleep === true,
         },
-        closed = r.closedConversation(request.payload.provider, request.payload.session);
+        existing = request.payload.session
+          ? r.panes.find(
+              p =>
+                (!p.terminal.exited || p.dormant) &&
+                p.agent().provider === request.payload.provider &&
+                p.agent().sessionId() === request.payload.session,
+            )
+          : undefined;
+      if (existing) {
+        if (existing.dormant && !opts.asleep) await r.wake(existing.id, ctx, false);
+        return location(r, existing.id);
+      }
+      const closed = r.closedConversation(request.payload.provider, request.payload.session);
       if (closed !== null) return location(r, await r.reopenClosed(closed, opts));
       const h = new ResumeHint();
       h.provider = request.payload.provider;
@@ -536,10 +584,13 @@ async function executeInner(r: Runtime, ctx: Context, cmd: protocol.Command): Pr
     case "pane.hibernate":
       r.hibernate(request.payload.targets);
       break;
-    case "pane.close":
-      location(r, request.payload.target);
-      r.close(request.payload.target);
-      return { closed_panes: [request.payload.target] };
+    case "pane.close": {
+      const { expected, target } = request.payload;
+      if (expected && !protocol.sameAgent(expected, agentIdentity(r, { pane: target }))) throw Error("StaleAgent");
+      location(r, target);
+      r.close(target);
+      return { closed_panes: [target] };
+    }
     case "tab.close": {
       const ws = tabOwner(r, request.payload.target),
         root = ws.model.tabs[tabIndex(ws.model, request.payload.target)].root,
@@ -934,6 +985,7 @@ function build(r: Runtime, viewer: boolean) {
     revision: viewer ? 0n : r.revision,
     last_agent: r.last_agent,
     agent_yolo: r.agent_yolo,
+    account_inventory_revision: r.account_inventory_revision,
     agent_hidden: r.agent_hidden,
     launcher_added: r.launcher_added,
     account_yolo: r.account_yolo,
@@ -947,6 +999,7 @@ function build(r: Runtime, viewer: boolean) {
       pinned_agents: w.pinned_agents.slice(),
       starred_sessions: w.starred_sessions.slice(),
       activity_order: w.activity_order.slice(),
+      recent_order: w.recent_order.slice(),
       starting_agents: r.startingAgents(w),
       last_agent: w.last_agent,
       launcher_hidden: w.launcher_hidden,

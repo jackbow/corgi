@@ -33,6 +33,10 @@ export class Since {
   /** Drops of a held agent the daemon hasn't answered, newest last. The
    * newest holds it in place of its anchor until answered. */
   private drops = new Map<string, Anchor[]>();
+  /** A preview can observe activity and place held rows without changing the live order. */
+  clone(): Since {
+    return Object.assign(new Since(), structuredClone(this));
+  }
   /** An agent first seen dates from `start`, the daemon's word for when its state began. */
   observe(key: string, kind: Section, start: number, now: number): number {
     const last = this.seen.get(key);
@@ -175,8 +179,9 @@ function header<T, W>(
   worktree: sidebar.Entry<T, W>["worktree"],
   gap = false,
 ) {
-  const group = { agents: 0, working: 0, attention: 0, folded, current: false, gap };
-  for (const item of rows) sidebar.tally(group, item.entry.state, item.entry.attention, item.entry.paused);
+  const group = { agents: 0, working: 0, attention: 0, unread: 0, folded, current: false, gap };
+  for (const item of rows)
+    if (sidebar.tally(group, item.entry.state, item.entry.attention, item.entry.paused) === "unread") group.unread += 1;
   return sidebar.entry<sidebar.Heading<W>, W>({
     target,
     name,
@@ -218,6 +223,20 @@ export function arrange<T, W>(items: Item<T, W>[], o: Options<W>): sidebar.Entry
     out.push(...labelled(placed, kind, o.all, o.label));
   }
   return out;
+}
+
+/** A workspace's activity groups share a single tree with no section headers. */
+export function arrangeFlat<T, W>(
+  items: Item<T, W>[],
+  label: Options<W>["label"],
+): sidebar.Entry<T | sidebar.Heading<W>, W>[] {
+  const placed: Placed<T, W>[] = [];
+  for (const kind of order) {
+    const members = items.filter(item => (item.pin === null ? item.section : "starred") === kind);
+    members.sort((a, b) => (kind === "starred" ? a.pin! - b.pin! : before(a, b)));
+    for (const item of members) placed.push({ ...item, entry: row(item, kind) });
+  }
+  return labelled(placed, null, false, label);
 }
 
 /** An agent row, in the workspace and checkout it belongs to. */

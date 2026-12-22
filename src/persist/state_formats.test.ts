@@ -59,6 +59,21 @@ test("the paused-turn revision preserves the fork's task and workspace metadata"
   expect(state_formats.history.down(metadata, previous)).toEqual(metadata);
 });
 
+test("sidebar order upgrades and downgrades keep active fork tasks, sessions, groups and archives", () => {
+  const previous = "5a7b20b69bc1",
+    metadata = {
+      runtime: {
+        sessions: [{ id: 1, session: "thread" }],
+        tasks: { tasks: [{ id: "2", fork_source: "thread", prompt: "continue" }] },
+        workspaces: [{ agent_groups: [{ members: [{ headless: 1 }] }], archived_chats: [{ session: "closed" }] }],
+      },
+    };
+  expect(formats.select(state_formats.history, [previous, formats.baseline])).toBe(previous);
+  const upgraded = state_formats.history.up(metadata, previous);
+  expect(upgraded).toEqual(metadata);
+  expect(state_formats.history.down(upgraded, previous)).toEqual(metadata);
+});
+
 test("every revision is registered with its original parent and structure fixture", async () => {
   const files = readdirSync(join(root, "src/persist/revisions")).filter(name => name.endsWith(".ts")),
     ids = await Promise.all(files.map(async file => (await import(`./revisions/${file}`)).revision.id));

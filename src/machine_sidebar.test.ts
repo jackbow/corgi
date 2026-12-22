@@ -8,9 +8,11 @@ import { Endpoint, type Status } from "./machine_connection";
 import { Probe } from "./terminal_info";
 import { Host } from "./host";
 import * as sidebar from "./sidebar";
+import * as sidebarFocus from "./sidebar_focus";
 import * as corgiBadge from "./corgi_badge";
 import { Writer } from "./text";
 import { Terminal } from "./pane/terminal";
+import * as terminalInput from "./terminal_input";
 import { Controller } from "./controller";
 import * as preferences from "./preferences";
 import * as palette from "./palette";
@@ -143,6 +145,7 @@ test("a connecting machine's glimmer asks for a frame at its next step", () => {
     endpoints: [local, remote],
     view,
   } = world("local", "work");
+  view.prefs.sidebar_render = "dual_workspace";
   local.status = "online";
   view.width = 100;
   view.height = 30;
@@ -353,6 +356,22 @@ test("a removed machine leaves the sidebar, its filter and the dropdown; its hea
   // The machine shown can't be let go.
   view.forget(local.machine);
   expect(view.machines).toEqual([local.machine]);
+});
+
+test("a remote machine with forwarding offers Forward port in its header menu", async () => {
+  const {
+    endpoints: [, remote],
+    view,
+  } = world("local", "work");
+  remote.machine.forwards = {} as any;
+  const opened: { name: string; x: number; y: number }[] = [];
+  view.onRemoveMachine = () => {};
+  view.onForwardPort = (machine, anchor) => opened.push({ name: machine.name, x: anchor.x, y: anchor.y });
+  view.openMachineMenu(remote.machine, 5, 6);
+  expect(view.tab_menu!.entries().map(entry => entry.label)).toEqual(["Fold", "Forward port", "Remove machine"]);
+  await Reflect.get(view, "key").call(view, "p".charCodeAt(0));
+  expect(opened).toEqual([{ name: "work", x: 5, y: 6 }]);
+  expect(view.tab_menu).toBeNull();
 });
 
 test("under a divider, the dropdown lists the SSH config's other hosts, searches as typed, and ↵ adds one in place", () => {
@@ -662,6 +681,7 @@ test("workspaces can be interleaved across disconnected machines and keep their 
     endpoints: [local, remote],
     view,
   } = world("local", "work");
+  view.prefs.sidebar_render = "dual_workspace";
   local.updated = remote.updated = 1;
   local.workspaces.push(sidebar.workspaceEntry({ id: 2, name: "second local", cwd: "/second", active: false }));
   view.width = 100;
@@ -796,4 +816,119 @@ test("new machines expose controls and error badges before their first successfu
   expect(x).toBeGreaterThan(0);
   expect(sidebar.machineDiagnosticAt(side, rows, x, y)).toBe(true);
   expect(sidebar.machineDiagnosticAt(side, rows, 3, y)).toBe(false);
+});
+
+test("folding an interleaved machine in compact view emits its heading once and keeps later workspaces reachable", () => {
+  const {
+    endpoints: [local, remote],
+    view,
+  } = world("local", "work");
+  local.status = remote.status = "online";
+  view.prefs.sidebar_render = "unified_workspace";
+  view.prefs.sidebar_sorts = { unified_workspace: "activity" };
+  const empty = { nodes: [], tabs: [], revision: 0 };
+  view.receiveSnapshot(
+    {
+      workspaces: [
+        { id: 1, name: "local project", cwd: "/local-1", model: empty },
+        { id: 2, name: "local second", cwd: "/local-2", model: empty },
+      ],
+      panes: [],
+    },
+    local.machine,
+  );
+  view.receiveSnapshot(
+    {
+      workspaces: [
+        { id: 1, name: "work project", cwd: "/remote-1", model: empty },
+        { id: 2, name: "remote second", cwd: "/remote-2", model: empty },
+      ],
+      panes: [],
+    },
+    remote.machine,
+  );
+  const remoteA = view.workspaceRef(1, remote.machine),
+    localA = view.workspaceRef(1, local.machine),
+    remoteB = view.workspaceRef(2, remote.machine),
+    localB = view.workspaceRef(2, local.machine);
+  view.prefs.workspace_order = [remoteA, localA, remoteB, localB].map(id =>
+    JSON.stringify([view.rowOf(id)!.machine.order_scope, view.rowOf(id)!.id]),
+  );
+
+  view.toggleMachine(remote.machine);
+  const entries = view.agentEntries();
+  const machineHeadings = entries.filter(e => sidebar.isMachine(e.target)).map(e => e.name);
+  expect(machineHeadings).toEqual(["work", "local"]);
+  expect(entries.filter(e => sidebar.isGroup(e.target)).map(e => e.name)).toEqual(["local project", "local second"]);
+
+  // Keyboard navigation steps through the folded remote heading and both local workspaces without jumping back.
+  const focus = new sidebarFocus.State({ entry: { machine: "work" } });
+  const visited: unknown[] = [focus.cursor];
+  for (let i = 0; i < 2; i++) {
+    focus.move([], entries, true);
+    visited.push(focus.cursor);
+  }
+  expect(visited).toEqual([{ entry: { machine: "work" } }, { entry: { group: localA } }, { entry: { group: localB } }]);
+  local.machine.runtime.destroy();
+  remote.machine.runtime.destroy();
+});
+
+test("ctrl+click on a compact workspace copies its folded state only to workspaces on the same machine", async () => {
+  const {
+    endpoints: [local, remote],
+    view,
+  } = world("local", "work");
+  local.status = remote.status = "online";
+  view.input_state.attached = true;
+  view.width = 120;
+  view.height = 40;
+  view.prefs.sidebar_position = "left";
+  view.prefs.sidebar_render = "unified_workspace";
+  view.prefs.sidebar_sorts = { unified_workspace: "activity" };
+  const empty = { nodes: [], tabs: [], revision: 0 };
+  view.receiveSnapshot(
+    {
+      workspaces: [
+        { id: 1, name: "local one", cwd: "/local-1", model: empty },
+        { id: 2, name: "local two", cwd: "/local-2", model: empty },
+      ],
+      panes: [],
+    },
+    local.machine,
+  );
+  view.receiveSnapshot(
+    {
+      workspaces: [
+        { id: 1, name: "remote one", cwd: "/remote-1", model: empty },
+        { id: 2, name: "remote two", cwd: "/remote-2", model: empty },
+      ],
+      panes: [],
+    },
+    remote.machine,
+  );
+  const ctrlClick = async (ref: ReturnType<typeof view.workspaceRef>) => {
+    const entries = view.agentEntries();
+    const slot = view.sidebarView(entries, view.workspaceRows()).compactWorkspaceSlot(ref)!;
+    const parser = new terminalInput.Parser();
+    await view.input(parser.feed(Buffer.from(`\x1b[<16;6;${slot.y + 1}M\x1b[<16;6;${slot.y + 1}m`)));
+  };
+  const localA = view.workspaceRef(1, local.machine),
+    localB = view.workspaceRef(2, local.machine),
+    remoteA = view.workspaceRef(1, remote.machine);
+  try {
+    await ctrlClick(localA);
+    expect([...local.machine.folded_groups].sort((a, b) => a - b)).toEqual([1, 2]);
+    expect(remote.machine.folded_groups).toEqual([]);
+
+    await ctrlClick(remoteA);
+    expect([...local.machine.folded_groups].sort((a, b) => a - b)).toEqual([1, 2]);
+    expect([...remote.machine.folded_groups].sort((a, b) => a - b)).toEqual([1, 2]);
+
+    await ctrlClick(localB);
+    expect(local.machine.folded_groups).toEqual([]);
+    expect([...remote.machine.folded_groups].sort((a, b) => a - b)).toEqual([1, 2]);
+  } finally {
+    local.machine.runtime.destroy();
+    remote.machine.runtime.destroy();
+  }
 });

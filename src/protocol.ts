@@ -99,6 +99,17 @@ export type Delivery = "message" | "typed";
 /** What `agent.message` addresses: a pane, a headless session, or a live
  * conversation by provider and session ID. */
 export type MessageTarget = Target | { conversation: { provider: Provider; session: string } };
+/** The agent shown when a viewer selected a target. Only panes have a binding in the snapshot. */
+export type AgentIdentity = Normalized<typeof structures.agentIdentity>;
+export function sameAgent(expected: AgentIdentity, actual: AgentIdentity | null): boolean {
+  return (
+    actual !== null &&
+    expected.binding === actual.binding &&
+    expected.conversation === actual.conversation &&
+    expected.provider === actual.provider &&
+    expected.session === actual.session
+  );
+}
 export type Result = {
   pane: number;
   tab: number;
@@ -134,6 +145,8 @@ export const operations = [
   "account.signin.open",
   "account.signin.sync",
   "account.signin.close",
+  "account.refresh",
+  "account.unlock",
   "account.restore",
   "account.remove",
   "session.snapshot",
@@ -280,6 +293,8 @@ export function once(op: Op): boolean {
     case "task.message":
     case "task.fork":
     case "task.cancel":
+    case "account.refresh":
+    case "account.unlock":
     case "account.restore":
     case "account.remove":
     case "session.command":
@@ -299,6 +314,53 @@ export function once(op: Op): boolean {
     default:
       return false;
   }
+}
+/** Requests whose reply time reflects server-side work, waiting, or auth rather
+ * than established-path round-trip latency. */
+const non_rtt_ops: ReadonlySet<string> = new Set<Op>([
+  "hello",
+  "server.reload",
+  "review.read",
+  "review.diffs",
+  "review.summary",
+  "review.recognize",
+  "git.push",
+  "git.branches",
+  "worktree.add",
+  "worktree.remove",
+  "worktree.brief",
+  "workspace.archive.preview",
+  "file.scan",
+  "file.thumbnail",
+  "file.count",
+  "job.poll",
+  "folder.list",
+  "folder.find",
+  "folder.open",
+  "conversation.grep",
+  "onboarding.copy",
+  "headless.start",
+  "launcher.models",
+  "launcher.catalog",
+  "agent.discover",
+  "agent.preview",
+  "agent.subscribe",
+  "agent.track_usage",
+  "account.remove",
+  "account.signin.sync",
+  "recovery.save",
+]);
+/** Deferred session commands whose reply waits on provider work rather than RTT. */
+const non_rtt_commands: ReadonlySet<string> = new Set<CommandName>(["agent.message", "agent.fork"]);
+/** Whether `message`'s reply duration represents path round-trip latency. */
+export function learnsLatency(message: { op?: unknown; command?: unknown }): boolean {
+  if (typeof message.op !== "string") return true;
+  if (non_rtt_ops.has(message.op)) return false;
+  if (message.op === "session.command" && message.command && typeof message.command === "object") {
+    const cmd = Object.keys(message.command as Record<string, unknown>)[0];
+    if (cmd && non_rtt_commands.has(cmd)) return false;
+  }
+  return true;
 }
 export function envelope(op: string, payload: Record<string, unknown> = {}): object {
   const fields = op === "viewer.open" ? { cwd: "", onboarding: false, theme: null, ...payload } : payload;
@@ -376,8 +438,15 @@ const commands = {
   "group.fold": { workspace: "u32", group: "u32", folded: "bool" },
   "group.transfer": { workspace: "u32", group: "u32", destination: "u32" },
   "group.ungroup": { workspace: "u32", group: "u32" },
-  "agent.pin": { workspace: "u32", target: "target", before: ["?target", null], pinned: ["bool", true] },
+  "agent.pin": {
+    workspace: "u32",
+    target: "target",
+    before: ["?target", null],
+    pinned: ["bool", true],
+    expected: ["?agentIdentity", null],
+  },
   "agent.place": { workspace: "u32", target: "target", before: ["?target", null] },
+  "agent.recent": { workspace: "u32", target: "target", before: ["?target", null] },
   "agent.message": { target: "messageTarget", text: "string" },
   "agent.command": {
     index: "u64",
@@ -445,7 +514,7 @@ const commands = {
     command: ["?string", null],
     title: ["string", ""],
   },
-  "pane.close": { target: "u32" },
+  "pane.close": { target: "u32", expected: ["?agentIdentity", null] },
   "tab.close": { target: "u32" },
   "pane.restore": { workspace: "u32" },
   "pane.wake": { target: "u32", shell: ["bool", false] },
@@ -722,6 +791,7 @@ const structures = {
   },
   beside: { other: "u32", direction: ["left|right|up|down", "right"] },
   conversation: { provider: "provider", session: "string" },
+  agentIdentity: { provider: "provider", session: "string", conversation: "u32", binding: "?u64" },
   rgb: { r: "u8", g: "u8", b: "u8" },
   stamp: { identity: "u64", revision: "u64", offset: "?u64" },
   cell: { width: "u16", height: "u16" },
@@ -843,6 +913,8 @@ const requests = {
     y: ["i32", -1],
   },
   "account.signin.close": { id: "string" },
+  "account.refresh": { input: ["?string", null], readonly: ["?string", null] },
+  "account.unlock": {},
   "account.restore": { provider: "provider", account: "string" },
   "account.remove": { provider: "provider", account: "string" },
   "launcher.catalog": { workspace: ["u32", 0], cwd: ["string", ""], preview: ["bool", true] },
@@ -1143,6 +1215,8 @@ export interface ReplyPayloads {
   "account.signin.open": Ok;
   "account.signin.sync": Ok & { state: import("./signin_service").Snapshot | null };
   "account.signin.close": Ok;
+  "account.refresh": Ok & { written?: { path: string; contents: string } };
+  "account.unlock": Ok;
   "account.restore": Ok & { account: import("./accounts").Known };
   "account.remove": Ok & { deleted: boolean };
   "launcher.models": Ok & { models: import("./agent_models").Choice[] };

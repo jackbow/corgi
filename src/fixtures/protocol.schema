@@ -36,6 +36,12 @@ $.requests|session.command.command|agent.pin.before?: one of
 $.requests|session.command.command|agent.pin.before?|pane: u32
 $.requests|session.command.command|agent.pin.before?|headless: u32
 $.requests|session.command.command|agent.pin.pinned: bool
+$.requests|session.command.command|agent.pin.expected: optional
+$.requests|session.command.command|agent.pin.expected?.provider: provider
+$.requests|session.command.command|agent.pin.expected?.session: string
+$.requests|session.command.command|agent.pin.expected?.conversation: u32
+$.requests|session.command.command|agent.pin.expected?.binding: optional
+$.requests|session.command.command|agent.pin.expected?.binding?: u64
 $.requests|session.command.command|agent.place.workspace: u32
 $.requests|session.command.command|agent.place.target: one of
 $.requests|session.command.command|agent.place.target|pane: u32
@@ -44,6 +50,14 @@ $.requests|session.command.command|agent.place.before: optional
 $.requests|session.command.command|agent.place.before?: one of
 $.requests|session.command.command|agent.place.before?|pane: u32
 $.requests|session.command.command|agent.place.before?|headless: u32
+$.requests|session.command.command|agent.recent.workspace: u32
+$.requests|session.command.command|agent.recent.target: one of
+$.requests|session.command.command|agent.recent.target|pane: u32
+$.requests|session.command.command|agent.recent.target|headless: u32
+$.requests|session.command.command|agent.recent.before: optional
+$.requests|session.command.command|agent.recent.before?: one of
+$.requests|session.command.command|agent.recent.before?|pane: u32
+$.requests|session.command.command|agent.recent.before?|headless: u32
 $.requests|session.command.command|agent.message.target: one of
 $.requests|session.command.command|agent.message.target|pane: u32
 $.requests|session.command.command|agent.message.target|headless: u32
@@ -142,6 +156,12 @@ $.requests|session.command.command|pane.split.command: optional
 $.requests|session.command.command|pane.split.command?: string
 $.requests|session.command.command|pane.split.title: string
 $.requests|session.command.command|pane.close.target: u32
+$.requests|session.command.command|pane.close.expected: optional
+$.requests|session.command.command|pane.close.expected?.provider: provider
+$.requests|session.command.command|pane.close.expected?.session: string
+$.requests|session.command.command|pane.close.expected?.conversation: u32
+$.requests|session.command.command|pane.close.expected?.binding: optional
+$.requests|session.command.command|pane.close.expected?.binding?: u64
 $.requests|session.command.command|tab.close.target: u32
 $.requests|session.command.command|pane.restore.workspace: u32
 $.requests|session.command.command|pane.wake.target: u32
@@ -205,6 +225,11 @@ $.requests|session.list: {}
 $.requests|launcher.catalog.workspace: u32
 $.requests|launcher.catalog.cwd: string
 $.requests|launcher.catalog.preview: bool
+$.requests|account.refresh.input: optional
+$.requests|account.refresh.input?: string
+$.requests|account.refresh.readonly: optional
+$.requests|account.refresh.readonly?: string
+$.requests|account.unlock: {}
 $.requests|account.restore.provider: enum claude codex pi omp opencode2
 $.requests|account.restore.account: string
 $.requests|account.remove.provider: enum claude codex pi omp opencode2
@@ -563,6 +588,7 @@ $.snapshot.agent_yolo{provider}: bool
 $.snapshot.agent_hidden{provider}: bool
 $.snapshot.launcher_added[]: string
 $.snapshot.account_yolo[]: string
+$.snapshot.account_inventory_revision: u64
 $.snapshot.account_hidden[]: string
 $.snapshot.agent_commands[6].command: custom bounded_text.BoundedText(2048)
 $.snapshot.agent_commands[6].original: custom bounded_text.BoundedText(2048)
@@ -680,6 +706,7 @@ $.snapshot.ports.workspaces[].id: u32
 $.snapshot.ports.workspaces[].background: usize
 $.snapshot.ports.workspaces[].endpoints[].label: string
 $.snapshot.ports.workspaces[].endpoints[].label_pending: bool
+$.snapshot.ports.workspaces[].endpoints[].needs_attention: bool
 $.snapshot.ports.workspaces[].endpoints[].pid: i32
 $.snapshot.ports.workspaces[].endpoints[].pane: u32
 $.snapshot.ports.workspaces[].endpoints[].name: string
@@ -823,6 +850,9 @@ $.snapshot.workspaces[].starred_sessions[].session: string
 $.snapshot.workspaces[].activity_order[]: one of
 $.snapshot.workspaces[].activity_order[]|pane: u32
 $.snapshot.workspaces[].activity_order[]|headless: u32
+$.snapshot.workspaces[].recent_order[]: one of
+$.snapshot.workspaces[].recent_order[]|pane: u32
+$.snapshot.workspaces[].recent_order[]|headless: u32
 $.snapshot.workspaces[].starting_agents[]: one of
 $.snapshot.workspaces[].starting_agents[]|pane: u32
 $.snapshot.workspaces[].starting_agents[]|headless: u32

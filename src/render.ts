@@ -1,4 +1,5 @@
 import type * as handoffDialog from "./handoff_dialog";
+import type { PointerShape } from "./file_pane";
 import type * as viewerRef from "./viewer_ref";
 import type { Template as Action } from "./action";
 import type * as workspaceArchive from "./workspace_archive";
@@ -26,7 +27,6 @@ import {
   type Entry,
   type WorkspaceEntry,
   type Search,
-  type Scope,
   type Section,
   type RenameState,
 } from "./sidebar";
@@ -198,6 +198,8 @@ export interface Ui {
   /** Draws the file a pane's `view` names at `rect`, dimmed as a pane is
    * behind a dialog, or false while it has none to draw. */
   file_pane: (pane: number, rect: Rect, w: Writer, dim: boolean) => boolean;
+  /** Pointer shape for a file pane after it paints, and whether it is mid-drag. */
+  file_pane_pointer: (pane: number, rect: Rect) => { shape: PointerShape; dragging: boolean } | null;
   /** Whether a path a pane's text shows is a file, which hovering underlines. */
   file_link: (pane: number, link: { uri: string; path?: boolean }) => boolean;
   resources: any;
@@ -242,12 +244,19 @@ export interface Ui {
   prefix: boolean;
   /** The sidebar list with the keyboard instead of the focused pane. */
   sidebar_focus: Section | null;
+  agent_selection: SidebarView["selection"];
   ghost: Ghost | null;
   workspace_ghost: WorkspaceGhost | null;
   menu: ResizeView | null;
   tab_menu: TabMenu | null;
   port_menu: PortMenu | null;
   scope_menu: ScopeMenu | null;
+  sidebar_preview:
+    | (Pick<Ui, "agents" | "sidebar_compact" | "sidebar_offset" | "scope_label"> & {
+        sidebar_columns?: sidebar.Columns | null;
+        agent_selection?: SidebarView["selection"];
+      })
+    | null;
   scope_label: string;
   workspace_scope: string;
   agent_search: Search | null;
@@ -260,6 +269,8 @@ export interface Ui {
   inline_rename: RenameState | null;
   sidebar_open: boolean;
   sidebar_band: number;
+  /** Whether the sidebar shows the compact tree. */
+  sidebar_compact: boolean;
   /** The folded sidebar's list that shows as a drawer over the panes. */
   sidebar_drawer: Section | null;
   corgi_badge: corgiBadge.Mode;
@@ -272,12 +283,15 @@ export interface Ui {
   dragged_workspace: Preview | null;
   dragged_agent: number | null;
   agent_drop: number | null;
+  agent_drop_column: 0 | 1 | null;
   grouping_agent: sidebar.Target | null;
   agent_archive: boolean;
   archived_chat_count: number | null;
   /** The axis of a divider or sidebar edge being dragged. */
   resizing: Axis | null;
   sidebar_offset: number;
+  sidebar_header_push: sidebar.HeaderPush | null;
+  sidebar_columns: sidebar.Columns | null;
   agents: Entry[];
   conversations: subagentTooltip.Conversation[];
   system_model: string;
@@ -324,6 +338,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     link_card: null,
     file_peek: null,
     file_pane: () => false,
+    file_pane_pointer: () => null,
     file_link: () => false,
     resources: { workspaces: [] },
     resource_hover: null,
@@ -352,12 +367,14 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     signin_exit: null,
     prefix: false,
     sidebar_focus: null,
+    agent_selection: null,
     ghost: null,
     workspace_ghost: null,
     menu: null,
     tab_menu: null,
     port_menu: null,
     scope_menu: null,
+    sidebar_preview: null,
     scope_label: "",
     workspace_scope: "",
     agent_search: null,
@@ -370,6 +387,7 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     inline_rename: null,
     sidebar_open: true,
     sidebar_band: 0,
+    sidebar_compact: false,
     sidebar_drawer: null,
     corgi_badge: "none",
     supports_kitty_graphics: false,
@@ -379,11 +397,14 @@ export function ui(fields: Partial<Ui> & { message: string; copy_mode: boolean }
     dragged_workspace: null,
     dragged_agent: null,
     agent_drop: null,
+    agent_drop_column: null,
     grouping_agent: null,
     agent_archive: false,
     archived_chat_count: null,
     resizing: null,
     sidebar_offset: 0,
+    sidebar_header_push: null,
+    sidebar_columns: null,
     agents: [],
     conversations: [],
     system_model: "",
@@ -428,6 +449,9 @@ export function tabBrand(p: Pane): Brand | null {
   return (p.agent.provider !== null && brandOf(p.agent.provider)) || p.brand;
 }
 /** A brand mark a tab shows at column `x` of the top row. */
+export function tabNumber(index: number, preset: keymap.Preset): number {
+  return index + (preset === "tmux" ? 0 : 1);
+}
 /** A tab is a half cell of bar, its number, the badge's half cell, then its
  * label and a space. Untitled tabs keep one width, so they don't move when an
  * agent renames itself; a renamed tab fits its whole title. */
@@ -667,7 +691,7 @@ export function drawPrefixBar(w: Writer, area: Rect, preset: bindings.Source, pr
 }
 /** The sidebar a frame of `u` draws, so hit tests find what it shows. */
 export function sidebarView(u: Ui, width: number, height: number): SidebarView {
-  const entries = u.agents;
+  const entries = u.sidebar_compact && u.dragged_workspace ? u.dragged_workspace.applyCompact(u.agents) : u.agents;
   let side = SidebarView.init(
     width,
     height,
@@ -676,6 +700,7 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
     entries.length,
     u.prefs.sidebar_split,
     u.sidebar_band,
+    u.sidebar_compact,
   )
     .withSearch(u.agent_search)
     .withWidth(u.prefs.sidebar_width)
@@ -685,8 +710,38 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   side.gpus = resourceTooltip.gpuCount(u.resources) > 0;
   side.drawer = u.sidebar_drawer;
   side.focus = u.sidebar_focus;
+  side.selection = u.agent_selection;
   side = side.withArchives(u.archived_workspaces.length, u.archived_expanded, u.archived_offset, u.archived_focused);
-  const workspaces = u.dragged_workspace ? u.dragged_workspace.apply(u.workspaces) : u.workspaces;
+  const workspaces = !u.sidebar_compact && u.dragged_workspace ? u.dragged_workspace.apply(u.workspaces) : u.workspaces;
+  let columns = u.sidebar_columns;
+  if (columns && u.sidebar_compact && u.dragged_workspace) {
+    // Keep workspace blocks intact across the column boundary during compact drag preview.
+    const left_groups = columns.left.reduce((n, idx) => n + Number(sidebar.isGroup(u.agents[idx].target)), 0);
+    if (left_groups > 0) {
+      let seen = 0;
+      const left: number[] = [];
+      const right: number[] = [];
+      let pending_machines: number[] = [];
+      for (let i = 0; i < entries.length; i++) {
+        if (sidebar.isMachine(entries[i].target)) {
+          pending_machines.push(i);
+          continue;
+        }
+        if (sidebar.isGroup(entries[i].target)) {
+          seen++;
+          const target = seen <= left_groups ? left : right;
+          target.push(...pending_machines, i);
+          pending_machines = [];
+          continue;
+        }
+        const target = seen <= left_groups ? left : right;
+        target.push(...pending_machines, i);
+        pending_machines = [];
+      }
+      if (pending_machines.length > 0) (seen < left_groups ? left : right).push(...pending_machines);
+      columns = { ...columns, left, right };
+    }
+  }
   side = side
     .withWorkspaces(
       workspaces.length,
@@ -694,7 +749,8 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
       workspaces.map(row => row.machine),
       workspaces.map(row => row.collapsed),
     )
-    .withEntries(entries)
+    .withEntries(entries, u.sidebar_header_push)
+    .withColumns(columns)
     .withRename(u.inline_rename);
   side.corgi_badge = u.corgi_badge;
   if (u.review_fullscreen) {
@@ -719,6 +775,7 @@ export function sidebarView(u: Ui, width: number, height: number): SidebarView {
   side.corgi_intensity = u.corgi_setup?.previewIntensity(u.prefs) ?? u.prefs.corgi_intensity;
   side.dragged = u.dragged_agent;
   side.drop_y = u.agent_drop;
+  side.drop_column = u.agent_drop_column;
   side.grouping = u.grouping_agent;
   side.archived = u.agent_archive;
   side.archive_count = u.archived_chat_count;
@@ -738,8 +795,8 @@ export function frame(
   const view = layout ?? new LayoutView(new Model(), new Selection());
   const model = view.model;
   const w = new Writer();
-  const entries = u.agents;
-  const workspaces = u.dragged_workspace ? u.dragged_workspace.apply(u.workspaces) : u.workspaces;
+  const entries = u.sidebar_compact && u.dragged_workspace ? u.dragged_workspace.applyCompact(u.agents) : u.agents;
+  const workspaces = !u.sidebar_compact && u.dragged_workspace ? u.dragged_workspace.apply(u.workspaces) : u.workspaces;
   const dragging =
     u.dragged_agent !== null ||
     u.grouping_agent !== null ||
@@ -826,13 +883,16 @@ export function frame(
     card_rect.contains(u.pointer.x, u.pointer.y) &&
     side.hit(u.pointer.x, u.pointer.y).tag !== "workspace";
   // The machine card hides the links beneath it too.
-  const on_machine_card = u.pointer !== null && !!u.connection_card?.rect.contains(u.pointer.x, u.pointer.y);
+  const on_machine_card =
+    u.pointer !== null && noOverlay(u) && !!u.connection_card?.rect.contains(u.pointer.x, u.pointer.y);
   const link_button =
     on_link_card && u.link_card ? linkTooltip.buttonAt(link_rect!, u.link_card, u.pointer!.x, u.pointer!.y) : null;
   if (u.pointer) {
     const pointer = u.pointer;
     if (on_link_card) {
       link_pointer = link_button !== null;
+    } else if (on_machine_card) {
+      link_pointer = false;
     } else if (on_git) {
       link_pointer = gitTooltip.rowAt(git_rect!, git_ws!, height, pointer.x, pointer.y) !== null;
     } else if (on_card) {
@@ -844,7 +904,7 @@ export function frame(
     } else if (u.scope_menu !== null) {
       link_pointer =
         side.hit(pointer.x, pointer.y).tag === "agent_scope" ||
-        ScopeMenu.hit(side, width, height, pointer.x, pointer.y) !== null;
+        u.scope_menu.hit(side, width, height, pointer.x, pointer.y, u.prefs.sidebar_sorts) !== null;
     } else if (
       u.agent_launcher === null &&
       u.corgi_setup === null &&
@@ -865,9 +925,10 @@ export function frame(
           break;
         }
       } else {
+        const port = sidebar.portAt(side, u.workspaces, pointer.x, pointer.y);
         link_pointer =
           sidebar.worktreeAt(side, u.workspaces, pointer.x, pointer.y) !== null ||
-          sidebar.portWorkspace(side, u.workspaces, pointer.x, pointer.y) !== null ||
+          port !== null ||
           corgiBadge.hit(u.corgi_badge, side.width, pointer.x, pointer.y);
         const found = side.hit(pointer.x, pointer.y);
         switch (found.tag) {
@@ -877,6 +938,8 @@ export function frame(
           case "agent_scope":
           case "agent_new":
           case "agent_options":
+          case "agent_selection":
+          case "link_pane":
           case "active":
           case "archives":
           case "archived_workspace":
@@ -892,9 +955,7 @@ export function frame(
         const git = sidebar.gitActionWorkspace(side, u.workspaces, u.git_hover, pointer.x, pointer.y);
         if (git) link_pointer = link_pointer || git.git_push.phase === "idle" || git.git_push.phase === "failed";
         if (on_create || on_none !== null) link_pointer = true;
-        const port = sidebar.portWorkspace(side, u.workspaces, pointer.x, pointer.y),
-          port_url = sidebar.portLink(side, u.workspaces, pointer.x, pointer.y);
-        hovered_uri = port && port_url ? sidebar.linkStatus(port, port_url) : null;
+        hovered_uri = port?.url ? sidebar.linkStatus(port.workspace, port.url) : null;
         // The sidebar's last column drags its width, ahead of any control there.
         const grip = side.grip(pointer.x, pointer.y);
         if (grip) resize_hover = grip === "width" ? "horizontal" : "vertical";
@@ -940,6 +1001,8 @@ export function frame(
       found === "agent_new" ||
       found === "agent_options";
   }
+  let file_pane_drag_shape: PointerShape | null = null;
+  let file_pane_hover_shape: PointerShape | null = null;
   for (const place of view.placements(area)) {
     if (place.rect.w === 0 || place.rect.h === 0) continue;
     const p = panes.find(pane => pane.id === place.id);
@@ -953,6 +1016,9 @@ export function frame(
     }
     if (p.view && u.file_pane(p.id, r, w, dimsPanes(u))) {
       w.write("\x1b[0m");
+      const ptr = u.file_pane_pointer(p.id, r);
+      if (ptr?.dragging) file_pane_drag_shape = ptr.shape;
+      else if (ptr && u.pointer && r.contains(u.pointer.x, u.pointer.y)) file_pane_hover_shape = ptr.shape;
       continue;
     }
     p.terminal.updateRender();
@@ -1048,18 +1114,37 @@ export function frame(
   if (u.docking) for (const rect of drawDocking(w, u.docking, panes, side.area())) cover(rect);
   // The host may leave its last mouse report at the window edge.
   if (u.pointer && u.pointer.x > 0 && !dragging && !on_card && noOverlay(u)) {
-    side.hovered = sidebar.agentIndexAt(side, entries, u.pointer.x, u.pointer.y);
+    side.hovered = sidebar.hoverIndexAt(side, entries, u.pointer.x, u.pointer.y);
     if (!on_link_card && !on_peek && !on_git && !u.connection_card?.rect.contains(u.pointer.x, u.pointer.y))
       side.machine_hover = sidebar.machineHeaderAt(side, u.pointer.x, u.pointer.y)?.rect.y ?? null;
   }
   side.spotlight = u.worktree_spotlight;
-  const archive_marks: { brand: Brand; x: number; y: number }[] = [];
+  const sidebar_marks: { brand: Brand; x: number; y: number }[] = [];
   const dim_sidebar = none !== null && u.archived_workspaces.length === 0;
-  if (!dim_sidebar && u.pictures && u.cell_pixels)
-    side.archive_marks = (brand, x, y) => {
-      archive_marks.push({ brand, x, y });
-    };
-  if (dim_sidebar) {
+  const collect_brand = (brand: Brand, x: number, y: number) => {
+    sidebar_marks.push({ brand, x, y });
+  };
+  if (!dim_sidebar && !u.sidebar_preview && u.pictures && u.cell_pixels) side.brand_marks = collect_brand;
+  if (u.sidebar_preview) {
+    const preview = u.sidebar_preview;
+    const ghost = sidebarView(
+      {
+        ...u,
+        ...preview,
+        sidebar_header_push: null,
+        sidebar_columns: preview.sidebar_columns ?? null,
+      },
+      width,
+      height,
+    );
+    if (!dim_sidebar && u.pictures && u.cell_pixels) {
+      ghost.brand_marks = collect_brand;
+      if (signalBars.fits(u.cell_pixels)) ghost.signal_marks = (quality, x, y) => void signals.push({ quality, x, y });
+    }
+    const dimmed = new Writer();
+    ghost.draw(dimmed, preview.agents, workspaces, u.archived_workspaces);
+    sidebar.writeExit(w, dimmed.buffered(), 0.35);
+  } else if (dim_sidebar) {
     const dimmed = new Writer();
     side.draw(dimmed, entries, workspaces, u.archived_workspaces);
     sidebar.writeExit(w, dimmed.buffered(), noWorkspace.dim);
@@ -1068,7 +1153,7 @@ export function frame(
     side.draw(w, entries, workspaces, u.archived_workspaces);
     if (none) side.drawTitleRow(w, create_lit);
   }
-  if (u.git_hover !== null) sidebar.drawGitAction(w, side, u.workspaces, u.git_hover);
+  if (u.git_hover !== null && !u.sidebar_preview) sidebar.drawGitAction(w, side, u.workspaces, u.git_hover);
   u.conversation_prs_draw?.(w);
   if (u.review_draw) {
     u.review_draw(w);
@@ -1087,6 +1172,15 @@ export function frame(
     // A card that doesn't fit its pane says why in the status line instead.
     const unplaced = u.paste_card !== null && paste_at === null ? u.paste_card.body.text() : null;
     const search = u.sidebar_focus === "agents" && u.sidebar_drawer === null ? i18n.t`/ search  ` : "";
+    const toggle = u.agent_selection?.toggle ?? "",
+      range = u.agent_selection?.range ?? "";
+    const escape = u.agent_selection?.count ? i18n.t`Esc clear` : i18n.t`Esc back`;
+    const sidebar_hint =
+      u.sidebar_focus === "agents" && u.agent_selection
+        ? u.agent_selection.visual
+          ? i18n.t`↑↓ select more  ${range}/Enter done  Esc cancel`
+          : i18n.t`↑↓ move  ${toggle} select  ↵ open  ${escape}`
+        : i18n.t`SIDEBAR  ↑↓/j/k move  ↵ open  ${search}Esc back`;
     const text =
       hovered_uri ??
       unplaced ??
@@ -1095,7 +1189,7 @@ export function frame(
         : u.copy_mode
           ? i18n.t`SCROLL  j/k move  y copy viewport  q exit`
           : u.sidebar_focus
-            ? i18n.t`SIDEBAR  ↑↓/j/k move  ↵ open  ${search}Esc back`
+            ? sidebar_hint
             : "");
     // Beside the sidebar while it has focus, clear of its box's bottom edge.
     const waiting =
@@ -1104,7 +1198,7 @@ export function frame(
         : null;
     const chip_width = waiting?.rect.x ?? width;
     if (text || !u.prompt_cue)
-      cover(writeChip(w, text, chip_width, height, u.pointer, u.sidebar_focus ? side.width : 0));
+      cover(writeChip(w, text, chip_width, height, u.pointer, u.sidebar_focus ? side.beside() : 0));
     else cover(writeChip(w, u.prompt_cue.text, chip_width, height, u.pointer, 0, cue_mark[u.prompt_cue.tone]));
     if (waiting) {
       startupCard.drawBanner(w, waiting);
@@ -1274,14 +1368,19 @@ export function frame(
     cover(new Rect(box.x, box.y, box.width, box.height));
   }
   if (u.scope_menu) {
-    u.scope_menu.draw(w, side, width, height, u.workspaces, u.prefs.agents as Scope, u.prefs.agentSort());
-    cover(ScopeMenu.bounds(side, width, height));
+    u.scope_menu.draw(w, side, width, height, u.prefs.agentListMode(), u.prefs.sidebar_sorts);
+    cover(
+      u.scope_menu.transition.active
+        ? ScopeMenu.bounds(side, width, height, false)
+        : u.scope_menu.bounds(side, width, height),
+    );
   }
-  const managed = u.corgi_setup?.managing()
-    ? u.corgi_setup.agents
-    : u.agent_launcher?.managing
-      ? u.agent_launcher
-      : null;
+  const managed =
+    u.corgi_setup?.item === "agents" && u.corgi_setup.agents
+      ? u.corgi_setup.agents
+      : u.agent_launcher?.managing
+        ? u.agent_launcher
+        : null;
   if (managed) {
     managed.manager.cell = u.supports_kitty_graphics ? u.cell_pixels : null;
     managed.manager.pointer_at = u.pointer;
@@ -1347,9 +1446,10 @@ export function frame(
   // Hidden under an overlay, it takes no keys.
   if (u.connection_card) u.connection_card.shown = noOverlay(u);
   if (u.connection_card && noOverlay(u)) {
-    connectivityCard.draw(w, u.connection_card);
+    const card_cursor = connectivityCard.draw(w, u.connection_card);
     cover(u.connection_card.rect);
-    pane_cursor = null;
+    pane_cursor = card_cursor;
+    if (card_cursor) cursor_style = "default";
   }
   if (u.automations) {
     const box = u.automations.draw(w, width, height);
@@ -1379,10 +1479,14 @@ export function frame(
       grips.map(g => g.rect).filter(r => r.w === 4),
       u.cell_pixels!,
     );
+  const preview_fade = u.sidebar_preview ? 0.35 : 0;
   if (u.pictures && u.cell_pixels && !u.signal_bars_hidden && !u.signin_draw && !u.signin_exit)
-    for (const { quality, x, y } of signals) signalBars.place(u.pictures, quality, x, y, u.cell_pixels);
-  if (u.pictures && u.cell_pixels && !u.agent_launcher && !u.corgi_setup && !u.signin_draw && !u.signin_exit)
-    for (const { brand, x, y } of archive_marks) tabIcons.place(u.pictures, brand, x, y, u.cell_pixels);
+    for (const { quality, x, y } of signals)
+      signalBars.place(u.pictures, quality, x, y, u.cell_pixels, false, preview_fade);
+  if (u.pictures && u.cell_pixels && !u.agent_launcher && !u.corgi_setup && !u.signin_draw && !u.signin_exit) {
+    for (const { brand, x, y } of sidebar_marks)
+      tabIcons.place(u.pictures, brand, x, y, u.cell_pixels, false, preview_fade);
+  }
   if (dragging) {
     w.write("\x1b[?25l");
     pane_cursor = null;
@@ -1417,37 +1521,60 @@ export function frame(
       (manager_box.contains(u.pointer.x, u.pointer.y) || managed.manager.drag?.active)
         ? managed.manager.pointerShape(manager_box, managed.manageModel(), u.pointer.x, u.pointer.y)
         : null;
+  const pointerName = (s: PointerShape): string =>
+    s === "pointer"
+      ? handShape(u.iterm2_pointer)
+      : (s === "grab" || s === "grabbing") && u.iterm2_pointer
+        ? "fleur"
+        : s === "text" && u.iterm2_pointer
+          ? "xterm"
+          : s;
+  const hover_file_shape =
+    file_pane_hover_shape !== null &&
+    u.pointer !== null &&
+    noOverlay(u) &&
+    !on_card &&
+    !on_machine_card &&
+    !on_link_card &&
+    !on_peek &&
+    !covered.some(b => b.contains(u.pointer!.x, u.pointer!.y))
+      ? file_pane_hover_shape
+      : null;
+  const machine_card_shape =
+    on_machine_card && u.connection_card
+      ? (connectivityCard.pointerShape(u.connection_card, u.pointer!.x, u.pointer!.y) ?? "default")
+      : null;
   const shape = u.handoff
     ? u.pointer && u.handoff.hit(u.pointer.x, u.pointer.y)
       ? handShape(u.iterm2_pointer)
       : "default"
     : manager_shape !== null
-      ? manager_shape === "pointer"
-        ? handShape(u.iterm2_pointer)
-        : (manager_shape === "grab" || manager_shape === "grabbing") && u.iterm2_pointer
-          ? "fleur"
-          : manager_shape === "text" && u.iterm2_pointer
-            ? "xterm"
-            : manager_shape
-      : dragging
-        ? u.iterm2_pointer
-          ? "fleur"
-          : "grabbing"
-        : over_grip
+      ? pointerName(manager_shape)
+      : machine_card_shape !== null
+        ? pointerName(machine_card_shape)
+        : dragging
           ? u.iterm2_pointer
             ? "fleur"
-            : "grab"
-          : axis !== null
-            ? axis === "horizontal"
+            : "grabbing"
+          : file_pane_drag_shape !== null
+            ? pointerName(file_pane_drag_shape)
+            : over_grip
               ? u.iterm2_pointer
-                ? "sb_h_double_arrow"
-                : "ew-resize"
-              : u.iterm2_pointer
-                ? "sb_v_double_arrow"
-                : "ns-resize"
-            : link_pointer || hovered_uri !== null
-              ? handShape(u.iterm2_pointer)
-              : "default";
+                ? "fleur"
+                : "grab"
+              : axis !== null
+                ? axis === "horizontal"
+                  ? u.iterm2_pointer
+                    ? "sb_h_double_arrow"
+                    : "ew-resize"
+                  : u.iterm2_pointer
+                    ? "sb_v_double_arrow"
+                    : "ns-resize"
+                : link_pointer || hovered_uri !== null
+                  ? handShape(u.iterm2_pointer)
+                  : hover_file_shape !== null
+                    ? pointerName(hover_file_shape)
+                    : "default";
   w.write(`\x1b]22;${shape}\x1b\\`);
   w.write("\x1b[?2026l");
   if (retained) for (const rect of covered) retained.cover(rect);

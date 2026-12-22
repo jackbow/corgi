@@ -139,22 +139,22 @@
   " Retry !": " Повторить !",
   " Save · Ctrl+S ": " Сохранить · Ctrl+S ",
   " Search ${count} agent": {
-    "plural": "count",
     "forms": {
-      "one": " Найти ${count} агента",
       "few": " Найти ${count} агентов",
       "many": " Найти ${count} агентов",
+      "one": " Найти ${count} агента",
       "other": " Найти ${count} агента"
-    }
+    },
+    "plural": "count"
   },
   " Search ${count} agents": {
-    "plural": "count",
     "forms": {
-      "one": " Найти ${count} агента",
       "few": " Найти ${count} агентов",
       "many": " Найти ${count} агентов",
+      "one": " Найти ${count} агента",
       "other": " Найти ${count} агента"
-    }
+    },
+    "plural": "count"
   },
   " Search every folder": " Искать во всех папках",
   " Shift+↑ Move up ": " Shift+↑ Выше ",
@@ -202,258 +202,279 @@
   " vs ": " против ",
   " z: files ": " z: файлы ",
   " · ${fresh} new": {
-    "plural": "fresh",
     "forms": {
-      "one": " · ${fresh} новая строка",
       "few": " · ${fresh} новые строки",
       "many": " · ${fresh} новых строк",
+      "one": " · ${fresh} новая строка",
       "other": " · ${fresh} новой строки"
-    }
+    },
+    "plural": "fresh"
   },
   " · ${total} here": " · здесь: ${total}",
   " · none here": " · здесь нет",
   " · over SSH": " · по SSH",
   " · release to cancel": " · отпустите для отмены",
   " … ${count} more characters": {
-    "plural": "count",
     "forms": {
-      "one": " … ещё ${count} символ",
       "few": " … ещё ${count} символа",
       "many": " … ещё ${count} символов",
+      "one": " … ещё ${count} символ",
       "other": " … ещё ${count} символа"
-    }
+    },
+    "plural": "count"
   },
   " ⇧⌘-click opens · click copies ": " ⇧⌘-клик открыть · клик скопировать ",
   " ⋯ ${hidden} lines ": {
-    "plural": "hidden",
     "forms": {
-      "one": " ⋯ ${hidden} строка ",
       "few": " ⋯ ${hidden} строки ",
       "many": " ⋯ ${hidden} строк ",
+      "one": " ⋯ ${hidden} строка ",
       "other": " ⋯ ${hidden} строки "
-    }
+    },
+    "plural": "hidden"
   },
   "$${name} isn't a variable": "$${name} — не переменная",
   "$${name} isn't a variable; did you mean ${suggestion}?": "$${name} — не переменная; возможно, вы имели в виду ${suggestion}?",
   "${agent} reads the clipboard on ${host}.": "${agent} читает буфер обмена на ${host}.",
   "${bytesLabel} · modified ${age}": "${bytesLabel} · изменено ${age}",
+  "${changed} agents updated · ${skipped} skipped · ${failed} failed": "Обновлено: ${changed} · пропущено: ${skipped} · ошибок: ${failed}",
   "${count} GPU": "${count} GPU",
   "${count} GPUs": "${count} GPU",
   "${count} agent": {
-    "plural": "count",
     "forms": {
-      "one": "${count} агент",
       "few": "${count} агента",
       "many": "${count} агентов",
+      "one": "${count} агент",
       "other": "${count} агента"
-    }
+    },
+    "plural": "count"
   },
   "${count} agents": {
-    "plural": "count",
     "forms": {
-      "one": "${count} агент",
       "few": "${count} агента",
       "many": "${count} агентов",
+      "one": "${count} агент",
       "other": "${count} агента"
-    }
+    },
+    "plural": "count"
   },
   "${count} archived": "В архиве: ${count}",
   "${count} changed": "изменено: ${count}",
+  "${count} chars": {
+    "forms": {
+      "few": "${count} символа",
+      "many": "${count} символов",
+      "one": "${count} символ",
+      "other": "${count} символа"
+    },
+    "plural": "count"
+  },
   "${count} comments · ${updated}": "Комментарии: ${count} · ${updated}",
   "${count} commit": {
-    "plural": "count",
     "forms": {
-      "one": "${count} коммит",
       "few": "${count} коммита",
       "many": "${count} коммитов",
+      "one": "${count} коммит",
       "other": "${count} коммита"
-    }
+    },
+    "plural": "count"
   },
   "${count} commits": {
-    "plural": "count",
     "forms": {
-      "one": "${count} коммит",
       "few": "${count} коммита",
       "many": "${count} коммитов",
+      "one": "${count} коммит",
       "other": "${count} коммита"
-    }
+    },
+    "plural": "count"
   },
   "${count} file": {
-    "plural": "count",
     "forms": {
-      "one": "${count} файл",
       "few": "${count} файла",
       "many": "${count} файлов",
+      "one": "${count} файл",
       "other": "${count} файла"
-    }
+    },
+    "plural": "count"
   },
   "${count} files": {
-    "plural": "count",
     "forms": {
-      "one": "${count} файл",
       "few": "${count} файла",
       "many": "${count} файлов",
+      "one": "${count} файл",
       "other": "${count} файла"
-    }
+    },
+    "plural": "count"
   },
   "${count} hunk": {
-    "plural": "count",
     "forms": {
-      "one": "${count} блок изменений",
       "few": "${count} блока изменений",
       "many": "${count} блоков изменений",
+      "one": "${count} блок изменений",
       "other": "${count} блока изменений"
-    }
+    },
+    "plural": "count"
   },
   "${count} hunks": {
-    "plural": "count",
     "forms": {
-      "one": "${count} блок изменений",
       "few": "${count} блока изменений",
       "many": "${count} блоков изменений",
+      "one": "${count} блок изменений",
       "other": "${count} блока изменений"
-    }
+    },
+    "plural": "count"
   },
   "${count} in ${scope}": "${scope} · ${count}",
   "${count} leading process ${ageLabel} ago": {
-    "plural": "count",
     "forms": {
-      "one": "${count} ведущий процесс ${ageLabel} назад",
       "few": "${count} ведущих процесса ${ageLabel} назад",
       "many": "${count} ведущих процессов ${ageLabel} назад",
+      "one": "${count} ведущий процесс ${ageLabel} назад",
       "other": "${count} ведущих процесса ${ageLabel} назад"
-    }
+    },
+    "plural": "count"
   },
   "${count} leading processes ${ageLabel} ago": {
-    "plural": "count",
     "forms": {
-      "one": "${count} ведущий процесс ${ageLabel} назад",
       "few": "${count} ведущих процесса ${ageLabel} назад",
       "many": "${count} ведущих процессов ${ageLabel} назад",
+      "one": "${count} ведущий процесс ${ageLabel} назад",
       "other": "${count} ведущих процесса ${ageLabel} назад"
-    }
+    },
+    "plural": "count"
+  },
+  "${count} lines": {
+    "forms": {
+      "few": "${count} строки",
+      "many": "${count} строк",
+      "one": "${count} строка",
+      "other": "${count} строки"
+    },
+    "plural": "count"
   },
   "${count} lines · ${bytes}": {
-    "plural": "count",
     "forms": {
-      "one": "${count} строка · ${bytes}",
       "few": "${count} строки · ${bytes}",
       "many": "${count} строк · ${bytes}",
+      "one": "${count} строка · ${bytes}",
       "other": "${count} строки · ${bytes}"
-    }
+    },
+    "plural": "count"
   },
   "${count} more outside ${scope} · tab widens": "Ещё ${count} вне области «${scope}» · tab расширить",
   "${count} note": {
-    "plural": "count",
     "forms": {
-      "one": "${count} заметка",
       "few": "${count} заметки",
       "many": "${count} заметок",
+      "one": "${count} заметка",
       "other": "${count} заметки"
-    }
+    },
+    "plural": "count"
   },
   "${count} notes": {
-    "plural": "count",
     "forms": {
-      "one": "${count} заметка",
       "few": "${count} заметки",
       "many": "${count} заметок",
+      "one": "${count} заметка",
       "other": "${count} заметки"
-    }
+    },
+    "plural": "count"
   },
   "${count} process on gpu ${devices} ${ageLabel} ago": {
-    "plural": "count",
     "forms": {
-      "one": "${count} процесс на GPU ${devices} ${ageLabel} назад",
       "few": "${count} процесса на GPU ${devices} ${ageLabel} назад",
       "many": "${count} процессов на GPU ${devices} ${ageLabel} назад",
+      "one": "${count} процесс на GPU ${devices} ${ageLabel} назад",
       "other": "${count} процесса на GPU ${devices} ${ageLabel} назад"
-    }
+    },
+    "plural": "count"
   },
   "${count} processes": {
-    "plural": "count",
     "forms": {
-      "one": "${count} процесс",
       "few": "${count} процесса",
       "many": "${count} процессов",
+      "one": "${count} процесс",
       "other": "${count} процесса"
-    }
+    },
+    "plural": "count"
   },
   "${count} processes on gpu ${devices} ${ageLabel} ago": {
-    "plural": "count",
     "forms": {
-      "one": "${count} процесс на GPU ${devices} ${ageLabel} назад",
       "few": "${count} процесса на GPU ${devices} ${ageLabel} назад",
       "many": "${count} процессов на GPU ${devices} ${ageLabel} назад",
+      "one": "${count} процесс на GPU ${devices} ${ageLabel} назад",
       "other": "${count} процесса на GPU ${devices} ${ageLabel} назад"
-    }
+    },
+    "plural": "count"
   },
   "${count} row": {
-    "plural": "count",
     "forms": {
-      "one": "${count} строка",
       "few": "${count} строки",
       "many": "${count} строк",
+      "one": "${count} строка",
       "other": "${count} строки"
-    }
+    },
+    "plural": "count"
   },
   "${count} rows": {
-    "plural": "count",
     "forms": {
-      "one": "${count} строка",
       "few": "${count} строки",
       "many": "${count} строк",
+      "one": "${count} строка",
       "other": "${count} строки"
-    }
+    },
+    "plural": "count"
   },
+  "${count} selected": "Выбрано: ${count}",
   "${count} tagged": "отмечено: ${count}",
   "${count} tagged processes": {
-    "plural": "count",
     "forms": {
-      "one": "${count} отмеченный процесс",
       "few": "${count} отмеченных процесса",
       "many": "${count} отмеченных процессов",
+      "one": "${count} отмеченный процесс",
       "other": "${count} отмеченных процесса"
-    }
+    },
+    "plural": "count"
   },
   "${count} unmodified line": {
-    "plural": "count",
     "forms": {
-      "one": "${count} неизменённая строка",
       "few": "${count} неизменённые строки",
       "many": "${count} неизменённых строк",
+      "one": "${count} неизменённая строка",
       "other": "${count} неизменённой строки"
-    }
+    },
+    "plural": "count"
   },
   "${count} unmodified lines": {
-    "plural": "count",
     "forms": {
-      "one": "${count} неизменённая строка",
       "few": "${count} неизменённые строки",
       "many": "${count} неизменённых строк",
+      "one": "${count} неизменённая строка",
       "other": "${count} неизменённой строки"
-    }
+    },
+    "plural": "count"
   },
   "${count} unread →": "непрочитано: ${count} →",
   "${count} waiting": "Ожидают: ${count}",
   "${count} worktree": {
-    "plural": "count",
     "forms": {
-      "one": "${count} рабочее дерево",
       "few": "${count} рабочих дерева",
       "many": "${count} рабочих деревьев",
+      "one": "${count} рабочее дерево",
       "other": "${count} рабочего дерева"
-    }
+    },
+    "plural": "count"
   },
   "${count} worktrees": {
-    "plural": "count",
     "forms": {
-      "one": "${count} рабочее дерево",
       "few": "${count} рабочих дерева",
       "many": "${count} рабочих деревьев",
+      "one": "${count} рабочее дерево",
       "other": "${count} рабочего дерева"
-    }
+    },
+    "plural": "count"
   },
+  "${count} · ${hidden} hidden": "${count} · скрыто ${hidden}",
   "${days} d": "${days} дн.",
   "${details} for details · ${all} for everything": "${details} — подробности · ${all} — все команды",
   "${done}/${total} done": "готово ${done}/${total}",
@@ -482,22 +503,22 @@
   "${name} is read-only; Corgi leaves it as it is": "${name} доступен только для чтения; Corgi его не меняет",
   "${name} isn't connected": "${name}: нет подключения",
   "${name} · ${count} worktree": {
-    "plural": "count",
     "forms": {
-      "one": "${name} · ${count} рабочее дерево",
       "few": "${name} · ${count} рабочих дерева",
       "many": "${name} · ${count} рабочих деревьев",
+      "one": "${name} · ${count} рабочее дерево",
       "other": "${name} · ${count} рабочего дерева"
-    }
+    },
+    "plural": "count"
   },
   "${name} · ${count} worktrees": {
-    "plural": "count",
     "forms": {
-      "one": "${name} · ${count} рабочее дерево",
       "few": "${name} · ${count} рабочих дерева",
       "many": "${name} · ${count} рабочих деревьев",
+      "one": "${name} · ${count} рабочее дерево",
       "other": "${name} · ${count} рабочего дерева"
-    }
+    },
+    "plural": "count"
   },
   "${name}, the pane's agent": "${name}, агент этой панели",
   "${path} not found · ${shell}": "${path} не найден · ${shell}",
@@ -505,6 +526,7 @@
   "${prefix_name} twice sends it through.": "Двойное нажатие ${prefix_name} передаёт его в терминал.",
   "${program} sits between Corgi and your terminal.": "${program} находится между Corgi и вашим терминалом.",
   "${program} sits in between.": "Между ними работает ${program}.",
+  "${removed} selected agents are no longer available": "Выбранные агенты больше недоступны: ${removed}",
   "${rightKey} Right": "${rightKey} Вправо",
   "${sent}; ${gone} had already exited": "${sent}; уже завершились: ${gone}",
   "${shellName} · ${providerName} · empty saves delete": "${shellName} · ${providerName} · сохраните пустым для удаления",
@@ -525,28 +547,29 @@
   "+ New shell": "+ Новая оболочка",
   "+${count} more": "ещё ${count}",
   "+${count} more commands": {
-    "plural": "count",
     "forms": {
-      "one": "ещё ${count} команда",
       "few": "ещё ${count} команды",
       "many": "ещё ${count} команд",
+      "one": "ещё ${count} команда",
       "other": "ещё ${count} команды"
-    }
+    },
+    "plural": "count"
   },
   "+${count} more pending": "ещё ${count} в ожидании",
   "+${count}+ more commands": "ещё команд: ${count}+",
   "... ${hidden} more agents": {
-    "plural": "hidden",
     "forms": {
-      "one": "... ещё ${hidden} агент",
       "few": "... ещё ${hidden} агента",
       "many": "... ещё ${hidden} агентов",
+      "one": "... ещё ${hidden} агент",
       "other": "... ещё ${hidden} агента"
-    }
+    },
+    "plural": "hidden"
   },
   "/": "/",
   "/ search  ": "/ поиск  ",
   "0 Off": "0 Выкл.",
+  "1 char": "1 символ",
   "100 Bright": "100 Ярко",
   "? keymap": "? клавиши",
   "@${login} (you) · ${state}": "@${login} (вы) · ${state}",
@@ -567,9 +590,11 @@
   "Account": "Аккаунт",
   "Account unknown": "Аккаунт неизвестен",
   "Acknowledgements": "Благодарности",
+  "Actions": "Действия",
   "Active": "Активные",
   "Activity summaries": "Описания действий",
   "Activity text stays blank; links say Open Link": "Действия не описываются; ссылки подписаны «Открыть ссылку»",
+  "Adaptive": "Адаптивно",
   "Add $NAME, so each worktree gets a folder of its own": "Добавьте $NAME, чтобы у каждого рабочего дерева была своя папка",
   "Add ${path} to PATH to run corgi by name.": "Добавьте ${path} в PATH, чтобы запускать corgi по имени.",
   "Add a machine with corgi machine add NAME": "Добавьте компьютер командой corgi machine add NAME",
@@ -585,12 +610,22 @@
   "Agent launch command": "Команда запуска агента",
   "Agent or new terminal": "Агент или новый терминал",
   "Agent settings are shared; order and visibility belong to each workspace.": "Настройки агентов общие; порядок и видимость задаются отдельно для каждого пространства.",
+  "Agent sort options": "Сортировка агентов",
   "Agent states unavailable": "Состояния агентов неизвестны",
   "Agents": "Агенты",
   "Agents (${count})": "Агенты (${count})",
   "Agents and processes will stop and release memory. Layout and history stay; unsaved state is lost.": "Агенты и процессы будут остановлены, а память освобождена. Раскладка и история сохранятся; несохранённое состояние будет потеряно.",
+  "Agents are managed by ": "Агентами управляет ",
+  "Agents: clear selection": "Агенты: снять выделение",
+  "Agents: extend selection down": "Агенты: расширить выделение вниз",
+  "Agents: extend selection up": "Агенты: расширить выделение вверх",
+  "Agents: select all shown": "Агенты: выбрать все показанные",
+  "Agents: select consecutive agents": "Агенты: выбрать несколько подряд",
+  "Agents: selection actions": "Агенты: действия с выделением",
+  "Agents: toggle selection": "Агенты: переключить выделение",
   "All": "Все",
   "All ${count} workspaces in this session move together.": "Все пространства этого сеанса (${count}) переносятся вместе.",
+  "All agents": "Все агенты",
   "All discussion · u": "Все обсуждения · u",
   "All files (${shown} of ${total})": "Все файлы (${shown} из ${total})",
   "All keys": "Все клавиши",
@@ -637,7 +672,7 @@
   "Build ${commit} built on ${time}": "Сборка ${commit} от ${time}",
   "Build: ": "Сборка: ",
   "Builds": "Сборки",
-  "By activity": "По активности",
+  "By Workspace": "По пространствам",
   "Bye! To reinstall: ${command}": "Пока! Чтобы установить снова: ${command}",
   "COPY": "КОПИРОВАТЬ",
   "CORGI": "CORGI",
@@ -655,6 +690,7 @@
   "Change navigation": "Переход по изменениям",
   "Check failed": "Проверка не удалась",
   "Check flag quotes; shell operators and expansions aren't supported.": "Проверьте кавычки во флагах; операторы и подстановки оболочки не поддерживаются.",
+  "Checking again. Try ${key} in a moment.": "Проверяем ещё раз. Через несколько секунд нажмите ${key}.",
   "Checking signed-in models…": "Проверка доступных моделей…",
   "Checking…": "Проверка…",
   "Checks": "Проверки",
@@ -715,22 +751,22 @@
   "Control Corgi panes, agents, or workspaces:": "Управление панелями, агентами и пространствами Corgi:",
   "Copied": "Скопировано",
   "Copied ${count} note.": {
-    "plural": "count",
     "forms": {
-      "one": "Скопирована ${count} заметка.",
       "few": "Скопированы ${count} заметки.",
       "many": "Скопировано ${count} заметок.",
+      "one": "Скопирована ${count} заметка.",
       "other": "Скопировано ${count} заметки."
-    }
+    },
+    "plural": "count"
   },
   "Copied ${count} notes.": {
-    "plural": "count",
     "forms": {
-      "one": "Скопирована ${count} заметка.",
       "few": "Скопированы ${count} заметки.",
       "many": "Скопировано ${count} заметок.",
+      "one": "Скопирована ${count} заметка.",
       "other": "Скопировано ${count} заметки."
-    }
+    },
+    "plural": "count"
   },
   "Copies the conversation into a new tab": "Копирует диалог в новую вкладку",
   "Copies the workspaces; their processes stay in Herdr.": "Копирует пространства; процессы остаются в Herdr.",
@@ -750,6 +786,7 @@
   "Corgi background": "Фон Corgi",
   "Corgi can't read your Ghostty config.": "Corgi не может прочитать настройки Ghostty.",
   "Corgi checksum mismatch": "Контрольная сумма Corgi не совпадает",
+  "Corgi couldn't enable image paste.": "Corgi не удалось включить вставку изображений.",
   "Corgi is running from ${path} (PIDs ${pids}).\n    Quit it, then run this again. corgi shutdown stops it and every pane in it.": "Corgi запущен из ${path} (PID: ${pids}).\n    Завершите его и повторите попытку. corgi shutdown остановит его и все его панели.",
   "Corgi keeps your background when it's dark and paints its own otherwise.": "Corgi сохраняет тёмный фон терминала, иначе использует свой.",
   "Corgi pastes PNG, JPEG, GIF and WebP images": "Corgi вставляет изображения PNG, JPEG, GIF и WebP",
@@ -816,6 +853,7 @@
   "Downloading corgi": "Скачивание corgi",
   "Draft": "Черновик",
   "Drop an agent here": "Перетащите агента сюда",
+  "Dual View": "Две панели",
   "Duplicate variable: ${key}": "Повторяющаяся переменная: ${key}",
   "EDITED": "ИЗМЕНЕНО",
   "Edit": "Изменить",
@@ -836,6 +874,7 @@
   "Esc Back": "Esc Назад",
   "Esc Back · Space select · E expand": "Esc Назад · Space выбрать · E развернуть",
   "Esc back": "Esc назад",
+  "Esc clear": "Esc сбросить",
   "Esc close": "Esc закрыть",
   "Esc · Space select · E expand · H handoff": "Esc · Space выбрать · E развернуть · H передать",
   "Escape is reserved for canceling Corgi controls": "Escape зарезервирован для отмены действий в Corgi",
@@ -873,6 +912,7 @@
   "Fork": "Ответвить",
   "Fork this agent": "Ответвить диалог",
   "Forking…": "Ответвление диалога…",
+  "Forward port": "Пробросить порт",
   "Frame pacing": "Плавность кадров",
   "Free": "Бесплатно",
   "From": "Из",
@@ -985,17 +1025,18 @@
   "Make the terminal taller to manage agents.": "Увеличьте высоту терминала для управления агентами.",
   "Manage": "Управление",
   "Manage agents": "Управление агентами",
+  "Managed by ": "Управляет ",
   "Manual": "Вручную",
   "Mark as unread": "Отметить непрочитанным",
   "Mark ready": "Готово к ревью",
   "Mentioned in ${mentioned} more": {
-    "plural": "mentioned",
     "forms": {
-      "one": "Упоминается ещё в ${mentioned} беседе",
       "few": "Упоминается ещё в ${mentioned} беседах",
       "many": "Упоминается ещё в ${mentioned} беседах",
+      "one": "Упоминается ещё в ${mentioned} беседе",
       "other": "Упоминается ещё в ${mentioned} беседы"
-    }
+    },
+    "plural": "mentioned"
   },
   "Merge": "Слить",
   "Merge ${target}?": "Слить ${target}?",
@@ -1051,6 +1092,7 @@
   "Next pane": "Следующая панель",
   "Next tab": "Следующая вкладка",
   "Next workspace": "Следующее пространство",
+  "No active agents": "Нет активных агентов",
   "No active agents or processes.": "Нет активных агентов или процессов.",
   "No agents yet this session; using your last one": "В этом сеансе ещё нет агентов; используется последний",
   "No archived chats": "Нет архивных чатов",
@@ -1080,6 +1122,7 @@
   "No notes yet. v selects lines, c comments.": "Заметок пока нет. v — выделить строки, c — комментировать.",
   "No overrides; inherits your environment.": "Нет переопределений; используется ваше окружение.",
   "No processes": "Нет процессов",
+  "No ready or idle agents": "Нет готовых или ожидающих агентов",
   "No related PRs found for these branches": "Для этих веток связанные PR не найдены",
   "No shortcuts": "Нет сочетаний",
   "No such workspace": "Нет такого пространства",
@@ -1123,6 +1166,8 @@
   "Other agents": "Другие агенты",
   "Other…": "Другое…",
   "Over SSH, images paste only from terminals that send them": "Через SSH вставка изображений доступна только из терминалов, которые их отправляют",
+  "Override": "Разблокировать",
+  "Override and unlock": "Переопределить и разблокировать",
   "Overview": "Обзор",
   "P  Continue with portable Herdr keys": "P  Использовать переносимые клавиши Herdr",
   "P = prefix · Cmd = hold": "P = префикс · Cmd = удерживать",
@@ -1254,6 +1299,7 @@
   "Run Corgi outside ${program} to enable paste with ${key}.": "Запустите Corgi вне ${program} для вставки через ${key}.",
   "Running": "Выполняется",
   "Running a tool": "Выполняет инструмент",
+  "Running work in these panes will stop.": "Работа в этих панелях будет остановлена.",
   "Runs: ": "Запуск: ",
   "SCROLL  j/k move  y copy viewport  q exit": "ПРОКРУТКА  j/k движение  y копировать экран  q выход",
   "SCROLL / COPY": "ПРОКРУТКА / КОПИЯ",
@@ -1276,22 +1322,22 @@
   "Select workspace": "Выбрать пространство",
   "Send to agent": "Отправить агенту",
   "Sent ${count} note to ${name}. Enter there submits them.": {
-    "plural": "count",
     "forms": {
-      "one": "Агенту ${name} отправлена ${count} заметка. Нажмите Enter в его панели для отправки запроса.",
       "few": "Агенту ${name} отправлены ${count} заметки. Нажмите Enter в его панели для отправки запроса.",
       "many": "Агенту ${name} отправлено ${count} заметок. Нажмите Enter в его панели для отправки запроса.",
+      "one": "Агенту ${name} отправлена ${count} заметка. Нажмите Enter в его панели для отправки запроса.",
       "other": "Агенту ${name} отправлено ${count} заметки. Нажмите Enter в его панели для отправки запроса."
-    }
+    },
+    "plural": "count"
   },
   "Sent ${count} notes to ${name}. Enter there submits them.": {
-    "plural": "count",
     "forms": {
-      "one": "Агенту ${name} отправлена ${count} заметка. Нажмите Enter в его панели для отправки запроса.",
       "few": "Агенту ${name} отправлены ${count} заметки. Нажмите Enter в его панели для отправки запроса.",
       "many": "Агенту ${name} отправлено ${count} заметок. Нажмите Enter в его панели для отправки запроса.",
+      "one": "Агенту ${name} отправлена ${count} заметка. Нажмите Enter в его панели для отправки запроса.",
       "other": "Агенту ${name} отправлено ${count} заметки. Нажмите Enter в его панели для отправки запроса."
-    }
+    },
+    "plural": "count"
   },
   "Sent ${signalName} to ${what}": "Сигнал ${signalName} отправлен: ${what}",
   "Served links": "Обслуживаемые ссылки",
@@ -1318,7 +1364,8 @@
   "Show resources": "Показать ресурсы",
   "Show startup waits": "Показать ожидающие запуски",
   "Show worktrees": "Показать рабочие деревья",
-  "Sidebar": "Боковая панель",
+  "Sidebar position": "Положение боковой панели",
+  "Sidebar style": "Стиль боковой панели",
   "Sign in": "Войти",
   "Sign in to a model provider through ${providerName}": "Войдите в аккаунт провайдера через ${providerName}",
   "Signed out": "Выход выполнен",
@@ -1327,7 +1374,6 @@
   "Smart Links": "Умные ссылки",
   "Some checks have not passed": "Некоторые проверки не пройдены",
   "Some pane or tab details couldn't be read": "Не удалось прочитать часть данных о панелях или вкладках",
-  "Sort": "Сортировка",
   "Sort agents by recent activity": "Сортировать агентов по недавней активности",
   "Sort, reverse": "Сортировать, обратить",
   "Source control": "Контроль версий",
@@ -1337,6 +1383,7 @@
   "Split right": "Разделить вправо",
   "Squash and merge": "Объединить коммиты и слить",
   "Stack": "Стек",
+  "Stack trace in server output": "Трассировка стека в выводе сервера",
   "Stack · base → dependent PRs": "Стек · база → зависимые PR",
   "Staged the update from ${version}; automatic updates are off. Run corgi update to apply it.": "Обновление с ${version} подготовлено; автообновления выключены. Выполните corgi update для установки.",
   "Staging in ${path}": "Подготовка в ${path}",
@@ -1400,6 +1447,7 @@
   "Title": "Заголовок",
   "Today": "Сегодня",
   "Toggle PR viewer": "Показать / скрыть PR",
+  "Toggle compact sidebar": "Переключить компактную боковую панель",
   "Toggle sidebar": "Показать / скрыть боковую панель",
   "Toggle workspace / all agents": "Переключить агентов рабочего пространства / всех агентов",
   "Tokens": "Токены",
@@ -1425,7 +1473,9 @@
   "Undo": "Отменить",
   "Undo layout change": "Отменить изменение раскладки",
   "Unfold": "Развернуть",
+  "Unified": "Единый",
   "Unified / split diff": "Единый / раздельный diff",
+  "Unified View": "Единый вид",
   "Unknown": "Неизвестно",
   "Unknown error": "Неизвестная ошибка",
   "Unresolved only · u": "Только нерешённые · u",
@@ -1441,7 +1491,7 @@
   "Usage · resets": "Использование · сброс",
   "Usage · resets in": "Использование · сброс через",
   "Usage:": "Использование:",
-  "Usage: corgi account COMMAND\n\n  list                          the accounts Corgi knows and who signed in\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it's\n                                named from the login unless you name it\n  add PROVIDER NAME --dir DIR   use an account folder you already have\n  login NAME                    sign in to an account again\n  rename NAME NEW               call an account something else; NAME can be\n                                default, or claude/default, for the default\n  remove NAME                   remove an account: one Corgi made is signed\n                                out and deleted, another forgotten\n\nPROVIDER is ${providers}. Name an account claude/work when two\nproviders both have one called work. Signing in runs the agent's own sign-in\nin the account's folder; agents then start there from the launcher, or with\n${variables} set.\n": "Использование: corgi account COMMAND\n\n  list                          показать известные Corgi аккаунты и вошедших пользователей\n  add [PROVIDER] [NAME]         создать аккаунт и войти в него; если имя не задано,\n                                оно определяется по данным входа\n  add PROVIDER NAME --dir DIR   использовать существующую папку аккаунта\n  login NAME                    повторно войти в аккаунт\n  rename NAME NEW               переименовать аккаунт; для основного аккаунта NAME\n                                может быть default или claude/default\n  remove NAME                   удалить аккаунт: созданный Corgi — с выходом и удалением папки,\n                                остальные — только из списка Corgi\n\nPROVIDER — ${providers}. Если у двух провайдеров есть аккаунт work,\nукажите его как claude/work. Вход выполняется средствами самого агента в папке аккаунта;\nзатем запускайте агента из меню запуска или задайте\n${variables}, чтобы использовать этот аккаунт.\n",
+  "Usage: corgi account COMMAND\n\n  refresh [-i FILE|- [--readonly NAME]]\n                                reload the inventory; replace it from FILE or stdin with -i;\n                                --readonly NAME disables Corgi writes while NAME manages it\n  list                          the accounts Corgi knows and who signed in\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it's\n                                named from the login unless you name it\n  add PROVIDER NAME --dir DIR   use an account folder you already have\n  login NAME                    sign in to an account again\n  rename NAME NEW               call an account something else; NAME can be\n                                default, or claude/default, for the default\n  remove NAME                   remove an account: one Corgi made is signed\n                                out and deleted, another forgotten\n\nPROVIDER is ${providers}. Name an account claude/work when two\nproviders both have one called work. Signing in runs the agent's own sign-in\nin the account's folder; agents then start there from the launcher, or with\n${variables} set.\n": "Использование: corgi account COMMAND\n\n  refresh [-i FILE|- [--readonly NAME]]\n                                перечитать инвентарь; с -i заменить его из FILE или stdin;\n                                --readonly NAME запрещает запись из Corgi под управлением NAME\n  list                          известные Corgi аккаунты и вошедшие пользователи\n  add [PROVIDER] [NAME]         создать новый аккаунт и войти в него; без имени\n                                оно выбирается по данным входа\n  add PROVIDER NAME --dir DIR   использовать существующую папку аккаунта\n  login NAME                    повторно войти в аккаунт\n  rename NAME NEW               переименовать аккаунт; для основного используйте\n                                default или claude/default\n  remove NAME                   удалить аккаунт: созданный Corgi выйдет и удалится,\n                                остальные просто исчезнут из списка\n\nPROVIDER — ${providers}. Если у двух провайдеров есть аккаунт work, укажите\nclaude/work. Вход запускает собственный вход агента в папке аккаунта; далее\nагенты запускаются там из лаунчера или с переменной ${variables}.\n",
   "Usage: corgi integration COMMAND [${providers}] [--account NAME]\n\n  status      show what Corgi has added to each agent's settings\n  install     add what each agent needs to report to Corgi\n  uninstall   remove everything Corgi added; startup won't add it back\n\nWithout an agent, a command covers ${names}, in\nevery account Corgi knows; --account picks one (\"default\" for your own).\n": "Использование: corgi integration COMMAND [${providers}] [--account NAME]\n\n  status      показать, что Corgi добавил в настройки каждого агента\n  install     добавить настройки для передачи состояния агента в Corgi\n  uninstall   удалить всё, что добавил Corgi; при запуске это не восстановится\n\nБез указания агента команда охватывает ${names}\nво всех известных Corgi аккаунтах; --account выбирает один аккаунт (default — основной).\n",
   "Usage: install.sh [uninstall | --no-omarchy]": "Использование: install.sh [uninstall | --no-omarchy]",
   "Use": "Применить",
@@ -1515,8 +1565,10 @@
   "[ P change ]": "[ P изменить ]",
   "[ S Skip import ]": "[ S Пропустить импорт ]",
   "[!] Import stopped · Enter returns to selection": "[!] Импорт остановлен · Enter вернуться к выбору",
+  "[${menu} Actions]": "[${menu} Действия]",
   "[Add]": "[Добавить]",
   "[Cancel]": "[Отмена]",
+  "[Clear]": "[Сбросить]",
   "[Esc Back]": "[Esc Назад]",
   "[Hide alts Ctrl+L]": "[Скрыть варианты Ctrl+L]",
   "[Hide command]": "[Скрыть команду]",
@@ -1573,22 +1625,22 @@
   "command / name": "команда / имя",
   "comment": "комментарий",
   "comment on ${count} row": {
-    "plural": "count",
     "forms": {
-      "one": "комментарий к ${count} строке",
       "few": "комментарий к ${count} строкам",
       "many": "комментарий к ${count} строкам",
+      "one": "комментарий к ${count} строке",
       "other": "комментарий к ${count} строки"
-    }
+    },
+    "plural": "count"
   },
   "comment on ${count} rows": {
-    "plural": "count",
     "forms": {
-      "one": "комментарий к ${count} строке",
       "few": "комментарий к ${count} строкам",
       "many": "комментарий к ${count} строкам",
+      "one": "комментарий к ${count} строке",
       "other": "комментарий к ${count} строки"
-    }
+    },
+    "plural": "count"
   },
   "commit": "коммит",
   "commits ${caret}": "коммиты ${caret}",
@@ -1624,6 +1676,8 @@
   "focus": "перейти",
   "focus agents": "к агентам",
   "fold": "свернуть",
+  "fold all": "свернуть всё",
+  "follow": "следить",
   "fork": "ответвить",
   "from": "из",
   "full file": "весь файл",
@@ -1698,8 +1752,6 @@
   "pick": "выбрать",
   "pin": "закрепить",
   "play": "играть",
-  "q close  e edit  F follow  space page  g/G top/end": "q закрыть  e правка  F следить  space страница  g/G начало/конец",
-  "q close  e edit  z fold  Z fold all  space page  g/G top/end": "q закрыть  e правка  z свернуть  Z свернуть всё  space страница  g/G начало/конец",
   "rate limited": "лимит запросов",
   "ready": "готово",
   "reconnecting": "переподключение",
@@ -1752,6 +1804,7 @@
   "to search all": "искать везде",
   "toggle": "переключить",
   "top on a portrait window": "сверху в вертикальном окне",
+  "top/end": "начало/конец",
   "turn off": "выключить",
   "turn on": "включить",
   "type a path": "введите путь",
@@ -1789,22 +1842,22 @@
   "← keys": "← клавиши",
   "←→ sources · ↑↓ choose · PgUp/PgDn scroll · R refresh · S skip": "←→ источники · ↑↓ выбор · PgUp/PgDn прокрутка · R обновить · S пропустить",
   "↑ ${commits} unpushed commit": {
-    "plural": "commits",
     "forms": {
-      "one": "↑ ${commits} неотправленный коммит",
       "few": "↑ ${commits} неотправленных коммита",
       "many": "↑ ${commits} неотправленных коммитов",
+      "one": "↑ ${commits} неотправленный коммит",
       "other": "↑ ${commits} неотправленных коммита"
-    }
+    },
+    "plural": "commits"
   },
   "↑ ${commits} unpushed commits": {
-    "plural": "commits",
     "forms": {
-      "one": "↑ ${commits} неотправленный коммит",
       "few": "↑ ${commits} неотправленных коммита",
       "many": "↑ ${commits} неотправленных коммитов",
+      "one": "↑ ${commits} неотправленный коммит",
       "other": "↑ ${commits} неотправленных коммита"
-    }
+    },
+    "plural": "commits"
   },
   "↑ Update ${staged} ready · relaunch Corgi": "↑ Обновление ${staged} готово · перезапустите Corgi",
   "↑ Update ready": "↑ Обновление готово",
@@ -1817,7 +1870,9 @@
   "↑↓ browse · Enter ${enter} · e review · hold ⌫ remove · r refresh · Esc close": "↑↓ выбор · Enter ${enter} · e изменения · удерживать ⌫ удалить · r обновить · Esc закрыть",
   "↑↓ browse · Esc close": "↑↓ выбор · Esc закрыть",
   "↑↓ choose": "↑↓ выбрать",
+  "↑↓ move  ${toggle} select  ↵ open  ${escape}": "↑↓ переход  ${toggle} выбрать  ↵ открыть  ${escape}",
   "↑↓ select  ←→ sort  space tag  c tag tree  u untag  esc close": "↑↓ выбор  ←→ сортировка  space отметить  c дерево  u снять  esc закрыть",
+  "↑↓ select more  ${range}/Enter done  Esc cancel": "↑↓ расширить выбор  ${range}/Enter готово  Esc отмена",
   "→ theme": "→ тема",
   "↓ ${remaining} more": "↓ ещё ${remaining}",
   "↗ Browser link": "↗ Ссылка для браузера",

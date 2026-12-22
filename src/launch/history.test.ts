@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { clip, source, Store, Worker, type Entry } from "./history";
 import * as accounts from "../accounts";
 import * as profiles from "../agent_profiles";
@@ -146,16 +146,16 @@ test("a removed agent's sessions leave the list, and come back when it's added b
     await w.follow(removed);
     expect(w.snapshot().entries).toEqual([]);
     // A saved agent that runs in it keeps its sessions listed.
-    mkdirSync(dirname(profiles.path()), { recursive: true });
-    writeFileSync(
-      profiles.path(),
-      JSON.stringify([
-        { id: "claude-fast", provider: "claude", account: "", name: "Claude fast", options: { flags: "", env: [] } },
-      ]),
-    );
+    const saved = profiles.save({
+      provider: "claude",
+      account: "",
+      name: "Claude fast",
+      options: { flags: "", env: [] },
+      yolo: false,
+    });
     await w.sync();
     expect(w.snapshot().entries.map(e => e.session)).toEqual([session]);
-    rmSync(profiles.path());
+    profiles.remove(saved.id);
     await w.sync();
     expect(w.snapshot().entries).toEqual([]);
     // So does a saved command.
@@ -191,6 +191,49 @@ test("an account added later lists its sessions once it has any, and takes them 
     await accounts.remove(work);
     await w.sync();
     expect(w.snapshot().entries).toEqual([]);
+  } finally {
+    await w.stop();
+  }
+});
+test("sync picks up transcripts in a newly created project folder even if fs.watch misses them", async () => {
+  using isolated = isolatedHome();
+  const { home } = isolated,
+    session = "44444444-4444-4444-8444-444444444444";
+  mkdirSync(join(home, ".claude", "projects"), { recursive: true });
+  const w = Worker.start();
+  try {
+    await w.refreshing;
+    expect(w.snapshot().entries).toEqual([]);
+    // Create a new project folder and transcript right after startup without relying on watch events.
+    const project = join(home, ".claude", "projects", "fixture");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(
+      join(project, `${session}.jsonl`),
+      JSON.stringify({ type: "user", cwd: home, message: { role: "user", content: "hello" } }) + "\n",
+    );
+    await w.sync();
+    expect(w.snapshot().entries.map(e => e.session)).toEqual([session]);
+  } finally {
+    await w.stop();
+  }
+});
+test("readChanged performs a full refresh when a watcher event omits the relative path", async () => {
+  using isolated = isolatedHome();
+  const { home } = isolated,
+    session = "55555555-5555-4555-8555-555555555555";
+  mkdirSync(join(home, ".claude", "projects"), { recursive: true });
+  const w = Worker.start();
+  try {
+    await w.refreshing;
+    const project = join(home, ".claude", "projects", "anon");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(
+      join(project, `${session}.jsonl`),
+      JSON.stringify({ type: "user", cwd: home, message: { role: "user", content: "full refresh" } }) + "\n",
+    );
+    w.full_refresh = true;
+    await w.readChanged();
+    expect(w.snapshot().entries.map(e => e.session)).toEqual([session]);
   } finally {
     await w.stop();
   }

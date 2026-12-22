@@ -1,38 +1,56 @@
 import type * as viewerRef from "./viewer_ref";
-import { isAgent, isGroup, isSection, isSubhead, isSubgroup, type Sort, type View, type Target } from "./sidebar";
+import type { Section } from "./agent_order";
+import {
+  hasFlatActivity,
+  hasSections,
+  isAgent,
+  isGroup,
+  isLink,
+  isMachine,
+  isSection,
+  isSubhead,
+  isSubgroup,
+  type AgentListMode,
+  type View,
+  type Target,
+} from "./sidebar";
 import { sameTarget } from "./agent_navigation";
 
 const scroll_delay_ms = 400;
 const scroll_step_ms = 180;
-/** Reorder the manual list, starred agents, or an activity section. */
-export type Action = "move" | "starred" | "place";
+/** Reorder the manual list, starred agents, an activity section, or the compact recent list. */
+export type Action = "move" | "starred" | "place" | "recent";
 /** An agent row dragged in the list. Hand-sorted, it moves within its workspace.
- * By activity, it stays in its section. Dragging never changes its star. */
+ * By activity, it stays in its group. Dragging never changes its star. */
 export class Drag {
   /** A conversation's name groups; its bottom separator reorders. */
   grouping: Target | null = null;
   dragging = false;
   cancelled = false;
-  drop: { index: number; y: number } | null = null;
+  drop: { index: number; y: number; column?: 0 | 1 } | null = null;
   preview: number | null = null;
   action: Action = "move";
   cols: number;
   rows: number;
   width: number;
+  compact: boolean;
   count: number;
   ids: Target[];
   target: Target;
   /** The rows the agent can move among: its workspace's when sorted by hand,
-   * its section's by activity, past the worktree labels in either. */
+   * or its section by activity, past the worktree labels in each. */
   first: number;
   end: number;
   starred: boolean;
+  private sections: (Section | null)[] | null;
   /** Each row's workspace, by the subhead over it; null where none says. */
   owners: (viewerRef.Workspace | null)[];
   private pointer: { x: number; y: number } | null = null;
   private scroll_direction: -1 | 0 | 1 = 0;
   private scroll_at = 0;
   source_end: number;
+  /** The column last scrolled by `scroll()`, 0 in single-column mode. */
+  scroll_column: 0 | 1 = 0;
   constructor(
     view: View,
     public source: number,
@@ -40,11 +58,13 @@ export class Drag {
     public start_y: number,
     public workspace: viewerRef.Workspace,
     public current: number,
-    public sort: Sort | "recent" = "manual",
+    public mode: AgentListMode = { render: "dual_all", sort: "manual" },
+    public recency = false,
   ) {
     this.cols = view.cols;
     this.rows = view.rows;
     this.width = view.width;
+    this.compact = view.compact;
     this.count = view.entries.length;
     this.ids = view.entries.map(e => e.target);
     this.target = this.ids[source];
@@ -52,16 +72,44 @@ export class Drag {
     if (isSubgroup(this.target))
       while (this.source_end < view.entries.length && view.entries[this.source_end].subgroup === this.target.subgroup)
         this.source_end++;
-    // Hand-sorted, an agent stays with its workspace; worktree labels never stop it.
-    const bound = sort === "manual" ? isGroup : isSection;
-    this.first = source;
-    while (this.first > 0 && !bound(view.entries[this.first - 1].target)) this.first--;
-    this.end = source + 1;
-    while (this.end < view.entries.length && !bound(view.entries[this.end].target)) this.end++;
-    this.starred = view.entries[source].section === "starred";
+    // Hand-sorted and flat-adaptive rows stay with their workspace; worktree labels never stop them.
+    const flat_recent = hasFlatActivity(mode);
+    const bound = hasSections(mode) ? isSection : (t: Target) => isGroup(t) || isMachine(t) || isLink(t);
+    let first = source;
+    while (first > 0 && !bound(view.entries[first - 1].target)) first--;
+    let end = source + 1;
+    while (end < view.entries.length && !bound(view.entries[end].target)) end++;
+    this.sections =
+      mode.render === "unified_workspace" && mode.sort === "activity" ? view.entries.map(e => e.section) : null;
+    this.starred =
+      flat_recent && !this.sections ? view.entries[source].starred : view.entries[source].section === "starred";
+    if (this.sections) {
+      const section = this.sections[source];
+      this.first = first;
+      for (let i = source - 1; i >= first; i--)
+        if (isAgent(this.ids[i]) && this.sections[i] !== section) {
+          this.first = i + 1;
+          break;
+        }
+      this.end = source + 1;
+      for (let i = source + 1; i < end; i++) {
+        if (!isAgent(this.ids[i])) continue;
+        if (this.sections[i] !== section) break;
+        this.end = i + 1;
+      }
+    } else if (flat_recent) {
+      let last_starred = -1;
+      for (let i = first; i < end; i++)
+        if (isAgent(view.entries[i].target) && view.entries[i].starred) last_starred = i;
+      this.first = this.starred ? first : last_starred >= 0 ? last_starred + 1 : first;
+      this.end = this.starred ? last_starred + 1 : end;
+    } else {
+      this.first = first;
+      this.end = end;
+    }
     let owner: viewerRef.Workspace | null = null;
     this.owners = view.entries.map(e => {
-      if (isSection(e.target) || isGroup(e.target)) owner = null;
+      if (isSection(e.target) || isGroup(e.target) || isMachine(e.target)) owner = null;
       else if (isSubhead(e.target)) owner = e.target.workspace;
       return owner;
     });
@@ -73,22 +121,36 @@ export class Drag {
     y: number,
     workspace: viewerRef.Workspace,
     current: number,
-    sort?: Sort | "recent",
+    mode?: AgentListMode,
+    recency = false,
   ) {
-    return new Drag(view, source, x, y, workspace, current, sort);
+    return new Drag(view, source, x, y, workspace, current, mode, recency);
   }
   valid(view: View, current: number) {
     if (
       this.cols !== view.cols ||
       this.rows !== view.rows ||
       this.width !== view.width ||
+      this.compact !== view.compact ||
       this.current !== current ||
       this.count !== view.entries.length
     )
       this.cancelled = true;
     if (!this.cancelled)
       for (let i = 0; i < view.entries.length; i++)
-        if (!sameTarget(this.ids[i], view.entries[i].target) || view.entries[i].exit != null) this.cancelled = true;
+        if (
+          !sameTarget(this.ids[i], view.entries[i].target) ||
+          view.entries[i].exit != null ||
+          (this.sections && this.sections[i] !== view.entries[i].section)
+        )
+          this.cancelled = true;
+    if (
+      !this.cancelled &&
+      !this.sections &&
+      hasFlatActivity(this.mode) &&
+      view.entries[this.source].starred !== this.starred
+    )
+      this.cancelled = true;
     if (this.cancelled) {
       this.drop = null;
       this.preview = null;
@@ -106,7 +168,8 @@ export class Drag {
     const edge = view.agentDragEdge(x, y),
       agents = view.agents();
     let drop = view.agentDrop(x, y);
-    if (x - view.agentsX() >= 8 && edge === 0 && !isSubgroup(this.target)) {
+    const local_x = x - view.agentsX() - (drop?.column === 1 ? agents.lists().columnSplit() : 0);
+    if (local_x >= 8 && edge === 0 && !isSubgroup(this.target)) {
       const hit = view.hit(x, y);
       if (hit.tag === "entry" && hit.entry !== this.source) {
         const entry = view.entries[hit.entry],
@@ -129,21 +192,30 @@ export class Drag {
     }
     if (edge !== 0) y = Math.max(agents.middle() + 2, Math.min(y, agents.listEnd() - 1));
     drop = view.agentDrop(x, y);
-    if (!drop || this.sort === "recent") return;
+    if (!drop || this.recency) return;
     if (isSubgroup(this.target) && view.entries[drop.index]?.subgroup !== undefined) {
       const group = view.entries[drop.index].subgroup;
       let at = drop.index;
       while (at > 0 && view.entries[at].subgroup === group) at--;
       const top = this.rowY(view, at);
       if (top === null) return;
-      drop = { index: at, y: top - 1 };
+      drop = { ...drop, index: at, y: top - 1 };
+      if (view.hasColumns()) drop.column = view.entryColumn(at);
     }
-    if (this.sort === "manual") {
+    if (!hasSections(this.mode)) {
       if (drop.index < this.first || drop.index > this.end) return;
-      this.reorder(drop, "move");
+      const action = this.sections
+        ? this.starred
+          ? "starred"
+          : "place"
+        : hasFlatActivity(this.mode)
+          ? "recent"
+          : "move";
+      this.reorder(drop, action);
       return;
     }
-    if (drop.index === this.first - 1 && isSection(this.ids[drop.index])) drop = { index: this.first, y: drop.y + 1 };
+    if (drop.index === this.first - 1 && isSection(this.ids[drop.index]))
+      drop = { ...drop, index: this.first, y: drop.y + 1 };
     if (drop.index >= this.first && drop.index <= this.end && this.own(drop.index))
       this.reorder(drop, this.starred ? "starred" : "place");
   }
@@ -152,9 +224,10 @@ export class Drag {
     return this.dragging && this.scroll_direction !== 0;
   }
   private rowY(view: View, index: number): number | null {
-    view = view.agents();
-    for (let y = view.middle() + 2; y < view.listEnd(); y++) {
-      const hit = view.hit(5, y);
+    const column = view.entryColumn(index);
+    const x = view.agentsX() + (column ? view.agents().lists().columnSplit() : 0) + 5;
+    for (let y = view.agents().middle() + 2; y < view.agents().listEnd(); y++) {
+      const hit = view.hit(x, y);
       if (hit.tag === "entry" && hit.entry === index) return y;
     }
     return null;
@@ -166,8 +239,10 @@ export class Drag {
     this.update(view, current, this.pointer.x, this.pointer.y, now);
     if (this.scroll_direction === 0 || now < this.scroll_at) return null;
     this.scroll_at = now + scroll_step_ms;
-    const offset = Math.max(0, Math.min(view.offset + this.scroll_direction, view.agents().maxOffset()));
-    return offset === view.offset ? null : offset;
+    this.scroll_column = view.hasColumns() ? view.agentColumnAt(this.pointer.x) : 0;
+    const target = view.hasColumns() ? view.agentColumnView(this.scroll_column) : view.agents();
+    const offset = Math.max(0, Math.min(target.offset + this.scroll_direction, target.maxOffset()));
+    return offset === target.offset ? null : offset;
   }
   /** Recompute the drop after the viewport moves beneath the pointer. */
   scrolled(view: View, current: number, now: number): void {

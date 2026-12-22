@@ -23,7 +23,7 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 
 ## Conversation archive
 
-- Codex polls all eligible conversations in rotating batches so newer panes pick up thread names even with more than 64 sessions. Typed rename recognizes an empty composer above a wrapped status line.
+- Codex typed rename recognizes an empty composer above a wrapped status line.
 - Selecting an expired Claude or Codex chat in the sidebar or Resume shows its saved summary as Markdown in a dialog about two-thirds of the pane width. The Resume and Start fresh footer buttons show their conversation tokens above baseline and their estimated standard uncached input costs, including the baseline (33,000 Claude or 21,200 Codex). Fresh assumes the same model and estimates one token per four summary bytes. The hover also shows the conversation tokens and cold cost. Estimates exclude output and billing discounts. Click the footer actions or use Enter or Esc to dismiss for this visit, C to permanently clear this summary, or F to start fresh with it. New summaries still appear. R resumes the original chat when it needs opening or waking. Clicking a different sidebar chat switches immediately. Clicking or scrolling the pane outside the dialog uncovers the conversation. A dormant pane with a handoff waits for Resume chat before waking. Detailed handoffs preserve decisions, rationale, verification, exact references, and outstanding work. Visible idle agents request it in a separate fork at minute 59 or 29, or earlier at high context pressure. Chats with only a transcript excerpt open directly.
 
 - Each workspace has Live and Archive tabs above the conversation list. Archive replaces the live list with that workspace's archived chats, including closed sessions; switching workspaces shows the selected workspace's archive.
@@ -152,7 +152,7 @@ The bottom ribbon shows tool shortcuts and opens each tool on click. Cmd+Shift+/
 - Sleeping agents show the time since their last user or assistant message beside the dog. Eight colors fade from green to readable dim gray at 15, 45, 90, 180 and 360 minutes, then 1 and 2 days. Older chats use hours or days; tool output does not reset the age.
 - New workspaces are created with a single press, without a countdown or holding Enter.
 - Right-clicking a tab or agent offers **Move tab to workspace…**, preserving the tab's splits and running processes and following it to the destination.
-- Cmd+Shift+A toggles between the workspace-specific agent list and all agents, remembering the preference across viewer restarts.
+- Cmd+Shift+A toggles between the workspace-specific agent list and all agents within Dual or Unified View. Each view remembers its own sort order.
 - The top-left bitmap icon is replaced with a themed `>_` terminal mark.
 - Agent rows and tabs share their visual order. Reordering either updates the other; docking, moving, and restoring tabs preserve that order.
 - Ctrl+Tab and Ctrl+Shift+Tab cycle through agents in visual order.

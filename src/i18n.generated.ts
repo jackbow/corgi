@@ -268,12 +268,15 @@ export const messages: Record<TranslatedLocale, Record<string, Message>> = {
     '["$"," isn\'t a variable; did you mean ","?"]': (v0, v1) => `$${v0} 不是有效变量；你是指 ${v1} 吗？`,
     '[""," reads the clipboard on ","."]': (v0, v1) => `${v0} 读取的是 ${v1} 上的剪贴板。`,
     '[""," · modified ",""]': (v0, v1) => `${v0} · 修改于${v1}`,
+    '[""," agents updated · "," skipped · "," failed"]': (v0, v1, v2) =>
+      `已更新 ${v0} 个智能体 · 跳过 ${v1} 个 · 失败 ${v2} 个`,
     '[""," GPU"]': v0 => `${v0} 个 GPU`,
     '[""," GPUs"]': v0 => `${v0} 个 GPU`,
     '[""," agent"]': v0 => `${v0} 个智能体`,
     '[""," agents"]': v0 => `${v0} 个智能体`,
     '[""," archived"]': v0 => `${v0} 个已归档`,
     '[""," changed"]': v0 => `${v0} 处更改`,
+    '[""," chars"]': v0 => `${v0} 个字符`,
     '[""," comments · ",""]': (v0, v1) => `${v0} 条评论 · ${v1}`,
     '[""," commit"]': v0 => `${v0} 次提交`,
     '[""," commits"]': v0 => `${v0} 次提交`,
@@ -284,6 +287,7 @@ export const messages: Record<TranslatedLocale, Record<string, Message>> = {
     '[""," in ",""]': (v0, v1) => `${v1} 中有 ${v0} 个`,
     '[""," leading process "," ago"]': (v0, v1) => `前 ${v0} 个进程 · ${v1}前`,
     '[""," leading processes "," ago"]': (v0, v1) => `前 ${v0} 个进程 · ${v1}前`,
+    '[""," lines"]': v0 => `${v0} 行`,
     '[""," lines · ",""]': (v0, v1) => `${v0} 行 · ${v1}`,
     '[""," more outside "," · tab widens"]': (v0, v1) => `${v1} 之外另有 ${v0} 个 · Tab 扩大范围`,
     '[""," note"]': v0 => `${v0} 条批注`,
@@ -293,6 +297,7 @@ export const messages: Record<TranslatedLocale, Record<string, Message>> = {
     '[""," processes on gpu "," "," ago"]': (v0, v1, v2) => `GPU ${v1} 上的 ${v0} 个进程 · ${v2}前`,
     '[""," row"]': v0 => `${v0} 行`,
     '[""," rows"]': v0 => `${v0} 行`,
+    '[""," selected"]': v0 => `已选 ${v0} 个`,
     '[""," tagged"]': v0 => `已标记 ${v0} 个`,
     '[""," tagged processes"]': v0 => `${v0} 个已标记进程`,
     '[""," unmodified line"]': v0 => `${v0} 行未更改`,
@@ -301,6 +306,7 @@ export const messages: Record<TranslatedLocale, Record<string, Message>> = {
     '[""," waiting"]': v0 => `${v0} 个等待中`,
     '[""," worktree"]': v0 => `${v0} 个工作树`,
     '[""," worktrees"]': v0 => `${v0} 个工作树`,
+    '[""," · "," hidden"]': (v0, v1) => `${v0} · 隐藏 ${v1} 个`,
     '[""," d"]': v0 => `${v0}天`,
     '[""," for details · "," for everything"]': (v0, v1) => `${v0} 查看详情 · ${v1} 查看全部`,
     '["","/"," done"]': (v0, v1) => `已完成 ${v0}/${v1}`,
@@ -335,6 +341,7 @@ export const messages: Record<TranslatedLocale, Record<string, Message>> = {
     '[""," twice sends it through."]': v0 => `连按两次 ${v0} 可将其发送到窗格。`,
     '[""," sits between Corgi and your terminal."]': v0 => `${v0} 位于 Corgi 和终端之间。`,
     '[""," sits in between."]': v0 => `${v0} 在中间转接。`,
+    '[""," selected agents are no longer available"]': v0 => `${v0} 个已选智能体已不可用`,
     '[""," Right"]': v0 => `${v0} 向右`,
     '["","; "," had already exited"]': (v0, v1) => `${v0}；其中 ${v1} 个此前已退出`,
     '[""," · "," · empty saves delete"]': (v0, v1) => `${v0} · ${v1} · 留空保存即删除`,
@@ -362,6 +369,7 @@ export const messages: Record<TranslatedLocale, Record<string, Message>> = {
     '["/"]': () => `/`,
     '["/ search  "]': () => `/ 搜索  `,
     '["0 Off"]': () => `0 关闭`,
+    '["1 char"]': () => `1 个字符`,
     '["100 Bright"]': () => `100 明亮`,
     '["? keymap"]': () => `? 键位图`,
     '["@"," (you) · ",""]': (v0, v1) => `@${v0}（你） · ${v1}`,
@@ -384,9 +392,11 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Account"]': () => `账号`,
     '["Account unknown"]': () => `账号未知`,
     '["Acknowledgements"]': () => `鸣谢`,
+    '["Actions"]': () => `操作`,
     '["Active"]': () => `已启用`,
     '["Activity summaries"]': () => `活动摘要`,
     '["Activity text stays blank; links say Open Link"]': () => `不显示活动摘要；链接显示为“打开链接”`,
+    '["Adaptive"]': () => `自适应`,
     '["Add $NAME, so each worktree gets a folder of its own"]': () => `请加入 $NAME，让每个工作树拥有独立文件夹`,
     '["Add a machine with corgi machine add NAME"]': () => `使用 corgi machine add NAME 添加机器`,
     '["Add a shortcut with +"]': () => `用 + 添加快捷键`,
@@ -401,13 +411,23 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Agent or new terminal"]': () => `智能体或新终端`,
     '["Agent settings are shared; order and visibility belong to each workspace."]': () =>
       `智能体设置全局共享；顺序和可见性则属于各自的工作区。`,
+    '["Agent sort options"]': () => `智能体排序选项`,
     '["Agent states unavailable"]': () => `代理状态不可用`,
     '["Agents"]': () => `智能体`,
     '["Agents (",")"]': v0 => `智能体（${v0}）`,
     '["Agents and processes will stop and release memory. Layout and history stay; unsaved state is lost."]': () =>
       `智能体和进程将停止并释放内存。布局和历史记录会保留，未保存的状态将丢失。`,
+    '["Agents are managed by "]': () => `智能体由以下工具管理：`,
+    '["Agents: clear selection"]': () => `智能体：清除选择`,
+    '["Agents: extend selection down"]': () => `智能体：向下扩展选择`,
+    '["Agents: extend selection up"]': () => `智能体：向上扩展选择`,
+    '["Agents: select all shown"]': () => `智能体：选择所有显示的项`,
+    '["Agents: select consecutive agents"]': () => `智能体：连续选择智能体`,
+    '["Agents: selection actions"]': () => `智能体：所选项操作`,
+    '["Agents: toggle selection"]': () => `智能体：切换选择`,
     '["All"]': () => `全部`,
     '["All "," workspaces in this session move together."]': v0 => `此会话中的 ${v0} 个工作区将一并迁移。`,
+    '["All agents"]': () => `所有智能体`,
     '["All discussion · u"]': () => `全部讨论 · u`,
     '["All files ("," of ",")"]': (v0, v1) => `所有文件 (显示 ${v0}，共 ${v1})`,
     '["All keys"]': () => `所有按键`,
@@ -455,7 +475,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Build "," built on ",""]': (v0, v1) => `构建 ${v0}（${v1}）`,
     '["Build: "]': () => `构建版本：`,
     '["Builds"]': () => `构建`,
-    '["By activity"]': () => `按活动排序`,
+    '["By Workspace"]': () => `按工作区`,
     '["COPY"]': () => `复制`,
     '["CORGI"]': () => `CORGI`,
     '["CORGI_LANG overrides this setting when set."]': () => `设置 CORGI_LANG 后，它会覆盖此选项。`,
@@ -475,6 +495,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Check failed"]': () => `检查失败`,
     '["Check flag quotes; shell operators and expansions aren\'t supported."]': () =>
       `请检查参数中的引号；不支持 Shell 运算符和展开。`,
+    '["Checking again. Try "," in a moment."]': v0 => `正在重新检查。请稍后再按 ${v0}。`,
     '["Checking signed-in models…"]': () => `正在检查已登录账号的模型…`,
     '["Checking…"]': () => `正在检查…`,
     '["Checks"]': () => `检查`,
@@ -559,6 +580,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Corgi and your agents keep running."]': () => `Corgi 和智能体会继续运行。`,
     '["Corgi background"]': () => `Corgi 背景`,
     '["Corgi can\'t read your Ghostty config."]': () => `Corgi 无法读取你的 Ghostty 配置。`,
+    '["Corgi couldn\'t enable image paste."]': () => `Corgi 未能启用图片粘贴。`,
     '["Corgi keeps your background when it\'s dark and paints its own otherwise."]': () =>
       `终端背景为深色时 Corgi 会保留它，否则使用自己的背景色。`,
     '["Corgi pastes PNG, JPEG, GIF and WebP images"]': () => `Corgi 支持粘贴 PNG、JPEG、GIF 和 WebP 图片`,
@@ -616,6 +638,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Download: "]': () => `下载：`,
     '["Draft"]': () => `草稿`,
     '["Drop an agent here"]': () => `将智能体拖到这里`,
+    '["Dual View"]': () => `双栏视图`,
     '["Duplicate variable: ",""]': v0 => `重复变量：${v0}`,
     '["EDITED"]': () => `上次修改`,
     '["Edit"]': () => `编辑`,
@@ -635,6 +658,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Esc Back"]': () => `Esc 返回`,
     '["Esc Back · Space select · E expand"]': () => `Esc 返回 · Space 选择 · E 展开`,
     '["Esc back"]': () => `Esc 返回`,
+    '["Esc clear"]': () => `Esc 清除`,
     '["Esc close"]': () => `Esc 关闭`,
     '["Esc · Space select · E expand · H handoff"]': () => `Esc · Space 选择 · E 展开 · H 接管`,
     '["Escape is reserved for canceling Corgi controls"]': () => `Escape 专用于取消 Corgi 操作`,
@@ -672,6 +696,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Fork"]': () => `派生`,
     '["Fork this agent"]': () => `派生此智能体`,
     '["Forking…"]': () => `正在派生会话…`,
+    '["Forward port"]': () => `转发端口`,
     '["Frame pacing"]': () => `帧调度`,
     '["Free"]': () => `免费`,
     '["From"]': () => `基于`,
@@ -778,6 +803,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Make the terminal taller to manage agents."]': () => `请增大终端高度以管理智能体。`,
     '["Manage"]': () => `管理`,
     '["Manage agents"]': () => `管理智能体`,
+    '["Managed by "]': () => `管理方：`,
     '["Manual"]': () => `手动`,
     '["Mark as unread"]': () => `标为未读`,
     '["Mark ready"]': () => `标记为就绪`,
@@ -839,6 +865,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Next pane"]': () => `下一个窗格`,
     '["Next tab"]': () => `下一个标签页`,
     '["Next workspace"]': () => `下一个工作区`,
+    '["No active agents"]': () => `没有活动的智能体`,
     '["No active agents or processes."]': () => `没有活动的智能体或进程。`,
     '["No agents yet this session; using your last one"]': () => `本次会话尚无智能体；沿用上次选择`,
     '["No archived chats"]': () => `没有已归档的对话`,
@@ -868,6 +895,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["No notes yet. v selects lines, c comments."]': () => `暂无批注。按 v 选行，按 c 批注。`,
     '["No overrides; inherits your environment."]': () => `无覆盖配置；继承当前环境。`,
     '["No processes"]': () => `无进程`,
+    '["No ready or idle agents"]': () => `没有就绪或空闲的智能体`,
     '["No related PRs found for these branches"]': () => `未找到这些分支的相关 PR`,
     '["No shortcuts"]': () => `无快捷键`,
     '["No such workspace"]': () => `工作区不存在`,
@@ -911,6 +939,8 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Other…"]': () => `其他…`,
     '["Over SSH, images paste only from terminals that send them"]': () =>
       `通过 SSH 连接时，只有支持发送图片的终端才能粘贴图片`,
+    '["Override"]': () => `解锁`,
+    '["Override and unlock"]': () => `覆盖并解锁`,
     '["Overview"]': () => `概览`,
     '["P  Continue with portable Herdr keys"]': () => `P  使用通用 Herdr 按键继续`,
     '["P = prefix · Cmd = hold"]': () => `P = 前缀键 · Cmd = 按住`,
@@ -1035,6 +1065,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Run Corgi outside "," to enable paste with ","."]': (v0, v1) => `在 ${v0} 外运行 Corgi，即可用 ${v1} 粘贴。`,
     '["Running"]': () => `运行中`,
     '["Running a tool"]': () => `正在使用工具`,
+    '["Running work in these panes will stop."]': () => `这些窗格中正在运行的工作将停止。`,
     '["Runs: "]': () => `执行：`,
     '["SCROLL  j/k move  y copy viewport  q exit"]': () => `滚动  j/k 移动  y 复制可见内容  q 退出`,
     '["SCROLL / COPY"]': () => `滚动 / 复制`,
@@ -1087,7 +1118,8 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Show resources"]': () => `显示资源`,
     '["Show startup waits"]': () => `显示启动等待`,
     '["Show worktrees"]': () => `显示工作树`,
-    '["Sidebar"]': () => `侧栏`,
+    '["Sidebar position"]': () => `侧栏位置`,
+    '["Sidebar style"]': () => `侧栏样式`,
     '["Sign in"]': () => `登录`,
     '["Sign in to a model provider through ",""]': v0 => `通过 ${v0} 登录模型服务商`,
     '["Signed out"]': () => `已退出登录`,
@@ -1096,7 +1128,6 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Smart Links"]': () => `智能链接`,
     '["Some checks have not passed"]': () => `部分检查尚未通过`,
     '["Some pane or tab details couldn\'t be read"]': () => `部分窗格或标签页详情无法读取`,
-    '["Sort"]': () => `排序`,
     '["Sort agents by recent activity"]': () => `按最近活动排序智能体`,
     '["Sort, reverse"]': () => `排序、反转`,
     '["Source control"]': () => `版本控制`,
@@ -1106,6 +1137,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Split right"]': () => `向右分屏`,
     '["Squash and merge"]': () => `压缩并合并`,
     '["Stack"]': () => `堆叠`,
+    '["Stack trace in server output"]': () => `服务器输出中有堆栈跟踪`,
     '["Stack · base → dependent PRs"]': () => `堆叠 · 基础 → 依赖 PR`,
     '["Star"]': () => `收藏`,
     '["Star / unstar agent"]': () => `收藏 / 取消收藏智能体`,
@@ -1170,6 +1202,7 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Title"]': () => `标题`,
     '["Today"]': () => `今天`,
     '["Toggle PR viewer"]': () => `切换 PR 查看器`,
+    '["Toggle compact sidebar"]': () => `切换紧凑侧栏`,
     '["Toggle sidebar"]': () => `显示 / 隐藏侧栏`,
     '["Toggle workspace / all agents"]': () => `切换当前工作区 / 所有智能体`,
     '["Tokens"]': () => `Token`,
@@ -1195,7 +1228,9 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Undo"]': () => `撤销`,
     '["Undo layout change"]': () => `撤销布局更改`,
     '["Unfold"]': () => `展开`,
+    '["Unified"]': () => `统一`,
     '["Unified / split diff"]': () => `统一 / 分栏差异`,
+    '["Unified View"]': () => `统一视图`,
     '["Unknown"]': () => `未知`,
     '["Unknown error"]': () => `未知错误`,
     '["Unresolved only · u"]': () => `仅未解决 · u`,
@@ -1210,9 +1245,12 @@ profile/ID、克隆名称或 command/N，以 launcher list 中的名称为准。
     '["Usage · resets"]': () => `用量 · 重置时间`,
     '["Usage · resets in"]': () => `用量 · 距离重置`,
     '["Usage:"]': () => `用法：`,
-    '["Usage: corgi account COMMAND\\n\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
+    '["Usage: corgi account COMMAND\\n\\n  refresh [-i FILE|- [--readonly NAME]]\\n                                reload the inventory; replace it from FILE or stdin with -i;\\n                                --readonly NAME disables Corgi writes while NAME manages it\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
       (v0, v1) => `用法：corgi account COMMAND
 
+  refresh [-i FILE|- [--readonly NAME]]
+                                重新加载账户清单；用 -i 从文件或标准输入替换清单；
+                                --readonly NAME 在 NAME 管理期间禁止 Corgi 写入
   list                          列出 Corgi 已知的账号及登录用户
   add [PROVIDER] [NAME]         创建并登录新账号；若不指定名称，
                                 则根据登录信息自动命名
@@ -1313,8 +1351,10 @@ ${v1} 使用该账号。
     '["[ P change ]"]': () => `[ P 更改 ]`,
     '["[ S Skip import ]"]': () => `[ S 跳过导入 ]`,
     '["[!] Import stopped · Enter returns to selection"]': () => `[!] 导入已停止 · Enter 返回选择`,
+    '["["," Actions]"]': v0 => `[${v0} 操作]`,
     '["[Add]"]': () => `[添加]`,
     '["[Cancel]"]': () => `[取消]`,
+    '["[Clear]"]': () => `[清除]`,
     '["[Esc Back]"]': () => `[Esc 返回]`,
     '["[Hide alts Ctrl+L]"]': () => `[隐藏备选 Ctrl+L]`,
     '["[Hide command]"]': () => `[隐藏命令]`,
@@ -1349,7 +1389,7 @@ ${v1} 使用该账号。
     '["an update"]': () => `更新`,
     '["another one is being removed"]': () => `正在移除另一个工作树`,
     '["archive"]': () => `归档`,
-    '["as dragged"]': () => `按拖选范围`,
+    '["as dragged"]': () => `按拖动顺序`,
     '["auto"]': () => `自动`,
     '["back"]': () => `返回`,
     '["background session"]': () => `后台会话`,
@@ -1405,6 +1445,8 @@ ${v1} 使用该账号。
     '["focus"]': () => `聚焦`,
     '["focus agents"]': () => `聚焦智能体`,
     '["fold"]': () => `折叠`,
+    '["fold all"]': () => `全部折叠`,
+    '["follow"]': () => `跟随`,
     '["fork"]': () => `派生`,
     '["from"]': () => `基于`,
     '["full file"]': () => `整个文件`,
@@ -1478,9 +1520,6 @@ ${v1} 使用该账号。
     '["pick"]': () => `选择`,
     '["pin"]': () => `固定`,
     '["play"]': () => `游玩`,
-    '["q close  e edit  F follow  space page  g/G top/end"]': () => `q 关闭  e 编辑  F 跟随  space 翻页  g/G 顶部/底部`,
-    '["q close  e edit  z fold  Z fold all  space page  g/G top/end"]': () =>
-      `q 关闭  e 编辑  z 折叠  Z 全部折叠  space 翻页  g/G 顶部/底部`,
     '["rate limited"]': () => `已达速率限制`,
     '["ready"]': () => `就绪`,
     '["reconnecting"]': () => `重新连接中`,
@@ -1533,6 +1572,7 @@ ${v1} 使用该账号。
     '["to search all"]': () => `搜索全部`,
     '["toggle"]': () => `切换`,
     '["top on a portrait window"]': () => `纵向窗口时放在顶部`,
+    '["top/end"]': () => `顶部/底部`,
     '["turn off"]': () => `关闭`,
     '["turn on"]': () => `开启`,
     '["type a path"]': () => `输入路径`,
@@ -1585,8 +1625,10 @@ ${v1} 使用该账号。
       `↑↓ 浏览 · Enter ${v0} · e 审查 · 按住 ⌫ 移除 · r 刷新 · Esc 关闭`,
     '["↑↓ browse · Esc close"]': () => `↑↓ 浏览 · Esc 关闭`,
     '["↑↓ choose"]': () => `↑↓ 选择`,
+    '["↑↓ move  "," select  ↵ open  ",""]': (v0, v1) => `↑↓ 移动  ${v0} 选择  ↵ 打开  ${v1}`,
     '["↑↓ select  ←→ sort  space tag  c tag tree  u untag  esc close"]': () =>
       `↑↓ 选择  ←→ 排序  space 标记  c 标记进程树  u 取消标记  esc 关闭`,
+    '["↑↓ select more  ","/Enter done  Esc cancel"]': v0 => `↑↓ 扩大选择  ${v0}/Enter 完成  Esc 取消`,
     '["→ theme"]': () => `→ 主题`,
     '["↓ "," more"]': v0 => `↓ 另有 ${v0} 个`,
     '["↗ Browser link"]': () => `↗ 浏览器链接`,
@@ -1893,12 +1935,15 @@ ${v1} 使用该账号。
     '["$"," isn\'t a variable; did you mean ","?"]': (v0, v1) => `$${v0}という変数はありません。${v1}ですか？`,
     '[""," reads the clipboard on ","."]': (v0, v1) => `${v0}は${v1}のクリップボードを読み取ります。`,
     '[""," · modified ",""]': (v0, v1) => `${v0} · 更新 ${v1}`,
+    '[""," agents updated · "," skipped · "," failed"]': (v0, v1, v2) =>
+      `${v0} 件更新 · ${v1} 件スキップ · ${v2} 件失敗`,
     '[""," GPU"]': v0 => `GPU ${v0}基`,
     '[""," GPUs"]': v0 => `GPU ${v0}基`,
     '[""," agent"]': v0 => `${v0}エージェント`,
     '[""," agents"]': v0 => `${v0}エージェント`,
     '[""," archived"]': v0 => `アーカイブ済み ${v0} 件`,
     '[""," changed"]': v0 => `${v0}件変更`,
+    '[""," chars"]': v0 => `${v0}文字`,
     '[""," comments · ",""]': (v0, v1) => `コメント ${v0} 件 · ${v1}`,
     '[""," commit"]': v0 => `${v0}コミット`,
     '[""," commits"]': v0 => `${v0}コミット`,
@@ -1909,6 +1954,7 @@ ${v1} 使用该账号。
     '[""," in ",""]': (v0, v1) => `${v1}内に${v0}件`,
     '[""," leading process "," ago"]': (v0, v1) => `上位${v0}プロセス・${v1}前`,
     '[""," leading processes "," ago"]': (v0, v1) => `上位${v0}プロセス・${v1}前`,
+    '[""," lines"]': v0 => `${v0}行`,
     '[""," lines · ",""]': (v0, v1) => `${v0}行 · ${v1}`,
     '[""," more outside "," · tab widens"]': (v0, v1) => `${v1}の外にほか${v0}件 · tabで範囲拡大`,
     '[""," note"]': v0 => `${v0}件のコメント`,
@@ -1918,6 +1964,7 @@ ${v1} 使用该账号。
     '[""," processes on gpu "," "," ago"]': (v0, v1, v2) => `GPU ${v1}の${v0}プロセス・${v2}前`,
     '[""," row"]': v0 => `${v0}行`,
     '[""," rows"]': v0 => `${v0}行`,
+    '[""," selected"]': v0 => `${v0} 件選択`,
     '[""," tagged"]': v0 => `${v0}件選択中`,
     '[""," tagged processes"]': v0 => `${v0}プロセス選択中`,
     '[""," unmodified line"]': v0 => `変更のない${v0}行`,
@@ -1926,6 +1973,7 @@ ${v1} 使用该账号。
     '[""," waiting"]': v0 => `${v0} 件待機中`,
     '[""," worktree"]': v0 => `${v0}ワークツリー`,
     '[""," worktrees"]': v0 => `${v0}ワークツリー`,
+    '[""," · "," hidden"]': (v0, v1) => `${v0} · 非表示 ${v1}`,
     '[""," d"]': v0 => `${v0}日`,
     '[""," for details · "," for everything"]': (v0, v1) => `詳細は ${v0} · すべては ${v1}`,
     '["","/"," done"]': (v0, v1) => `${v0}/${v1}完了`,
@@ -1960,6 +2008,7 @@ ${v1} 使用该账号。
     '[""," twice sends it through."]': v0 => `${v0}を2回押すとそのまま送信します。`,
     '[""," sits between Corgi and your terminal."]': v0 => `Corgiと端末の間で${v0}が動作しています。`,
     '[""," sits in between."]': v0 => `間で${v0}が動作しています。`,
+    '[""," selected agents are no longer available"]': v0 => `選択した ${v0} 件のエージェントは利用できなくなりました`,
     '[""," Right"]': v0 => `${v0} 右へ`,
     '["","; "," had already exited"]': (v0, v1) => `${v0}。うち${v1}プロセスはすでに終了していました`,
     '[""," · "," · empty saves delete"]': (v0, v1) => `${v0} · ${v1} · 空欄で保存すると削除`,
@@ -1987,6 +2036,7 @@ ${v1} 使用该账号。
     '["/"]': () => `/`,
     '["/ search  "]': () => `/ 検索  `,
     '["0 Off"]': () => `0 オフ`,
+    '["1 char"]': () => `1文字`,
     '["100 Bright"]': () => `100 明るい`,
     '["? keymap"]': () => `? キー割り当て`,
     '["@"," (you) · ",""]': (v0, v1) => `@${v0}（あなた） · ${v1}`,
@@ -2010,10 +2060,12 @@ ${v1} 使用该账号。
     '["Account"]': () => `アカウント`,
     '["Account unknown"]': () => `アカウント不明`,
     '["Acknowledgements"]': () => `謝辞`,
+    '["Actions"]': () => `操作`,
     '["Active"]': () => `アクティブ`,
     '["Activity summaries"]': () => `作業状況の要約`,
     '["Activity text stays blank; links say Open Link"]': () =>
       `作業状況は空欄になり、リンクは「リンクを開く」と表示します`,
+    '["Adaptive"]': () => `自動`,
     '["Add $NAME, so each worktree gets a folder of its own"]': () =>
       `ワークツリーごとに別のフォルダーになるよう、$NAMEを含めてください`,
     '["Add a machine with corgi machine add NAME"]': () => `corgi machine add NAME でマシンを追加してください`,
@@ -2030,14 +2082,24 @@ ${v1} 使用该账号。
     '["Agent or new terminal"]': () => `エージェントか新しい端末`,
     '["Agent settings are shared; order and visibility belong to each workspace."]': () =>
       `エージェント設定は共有され、順序と表示設定はワークスペースごとに保存されます。`,
+    '["Agent sort options"]': () => `エージェント並び順`,
     '["Agent states unavailable"]': () => `エージェントの状態は不明です`,
     '["Agents"]': () => `エージェント`,
     '["Agents (",")"]': v0 => `エージェント（${v0}）`,
     '["Agents and processes will stop and release memory. Layout and history stay; unsaved state is lost."]': () =>
       `エージェントとプロセスを停止してメモリを解放します。レイアウトと履歴は残りますが、未保存の状態は失われます。`,
+    '["Agents are managed by "]': () => `エージェントの管理元: `,
+    '["Agents: clear selection"]': () => `エージェント：選択を解除`,
+    '["Agents: extend selection down"]': () => `エージェント：選択範囲を下へ拡張`,
+    '["Agents: extend selection up"]': () => `エージェント：選択範囲を上へ拡張`,
+    '["Agents: select all shown"]': () => `エージェント：表示中の項目を全て選択`,
+    '["Agents: select consecutive agents"]': () => `エージェント：連続するエージェントを選択`,
+    '["Agents: selection actions"]': () => `エージェント：選択項目の操作`,
+    '["Agents: toggle selection"]': () => `エージェント：選択を切り替え`,
     '["All"]': () => `すべて`,
     '["All "," workspaces in this session move together."]': v0 =>
       `このセッションの全${v0}ワークスペースをまとめて移します。`,
+    '["All agents"]': () => `すべてのエージェント`,
     '["All discussion · u"]': () => `すべての議論 · u`,
     '["All files ("," of ",")"]': (v0, v1) => `すべてのファイル (${v1}件中${v0}件)`,
     '["All keys"]': () => `すべてのキー`,
@@ -2088,7 +2150,7 @@ ${v1} 使用该账号。
     '["Build "," built on ",""]': (v0, v1) => `ビルド ${v0}（${v1}）`,
     '["Build: "]': () => `ビルド：`,
     '["Builds"]': () => `ビルド`,
-    '["By activity"]': () => `状態別`,
+    '["By Workspace"]': () => `ワークスペース別`,
     '["COPY"]': () => `コピー`,
     '["CORGI"]': () => `CORGI`,
     '["CORGI_LANG overrides this setting when set."]': () => `CORGI_LANGが設定されていれば優先します。`,
@@ -2109,6 +2171,7 @@ ${v1} 使用该账号。
     '["Check failed"]': () => `確認に失敗しました`,
     '["Check flag quotes; shell operators and expansions aren\'t supported."]': () =>
       `オプションの引用符を確認してください。シェルの演算子や展開は使えません。`,
+    '["Checking again. Try "," in a moment."]': v0 => `再確認中です。少し待ってからもう一度${v0}を押してください。`,
     '["Checking signed-in models…"]': () => `利用可能なモデルを確認中…`,
     '["Checking…"]': () => `確認中…`,
     '["Checks"]': () => `チェック`,
@@ -2196,6 +2259,7 @@ ${v1} 使用该账号。
     '["Corgi and your agents keep running."]': () => `Corgiとエージェントは動作を続けます。`,
     '["Corgi background"]': () => `Corgi の背景`,
     '["Corgi can\'t read your Ghostty config."]': () => `Ghosttyの設定を読み込めません。`,
+    '["Corgi couldn\'t enable image paste."]': () => `Corgiで画像の貼り付けを有効にできませんでした。`,
     '["Corgi keeps your background when it\'s dark and paints its own otherwise."]': () =>
       `背景が暗い場合はそのまま使い、それ以外はCorgiの背景色にします。`,
     '["Corgi pastes PNG, JPEG, GIF and WebP images"]': () => `PNG、JPEG、GIF、WebP画像を貼り付けられます`,
@@ -2257,6 +2321,7 @@ ${v1} 使用该账号。
     '["Download: "]': () => `ダウンロード：`,
     '["Draft"]': () => `ドラフト`,
     '["Drop an agent here"]': () => `ここにエージェントをドロップ`,
+    '["Dual View"]': () => `2ペイン表示`,
     '["Duplicate variable: ",""]': v0 => `変数が重複しています：${v0}`,
     '["EDITED"]': () => `最終編集`,
     '["Edit"]': () => `編集`,
@@ -2277,6 +2342,7 @@ ${v1} 使用该账号。
     '["Esc Back"]': () => `Esc 戻る`,
     '["Esc Back · Space select · E expand"]': () => `Esc 戻る · Space 選択 · E 展開`,
     '["Esc back"]': () => `Esc 戻る`,
+    '["Esc clear"]': () => `Esc 選択解除`,
     '["Esc close"]': () => `Esc 閉じる`,
     '["Esc · Space select · E expand · H handoff"]': () => `Esc · Space 選択 · E 展開 · H 引き継ぎ`,
     '["Escape is reserved for canceling Corgi controls"]': () => `EscapeはCorgiの操作のキャンセル用です`,
@@ -2315,6 +2381,7 @@ ${v1} 使用该账号。
     '["Fork"]': () => `分岐`,
     '["Fork this agent"]': () => `このエージェントを分岐`,
     '["Forking…"]': () => `分岐を作成中…`,
+    '["Forward port"]': () => `ポートを転送`,
     '["Frame pacing"]': () => `フレームの表示間隔`,
     '["Free"]': () => `無料`,
     '["From"]': () => `元`,
@@ -2424,6 +2491,7 @@ ${v1} 使用该账号。
     '["Make the terminal taller to manage agents."]': () => `エージェントを管理するには端末を縦に広げてください。`,
     '["Manage"]': () => `管理`,
     '["Manage agents"]': () => `エージェント管理`,
+    '["Managed by "]': () => `管理元: `,
     '["Manual"]': () => `手動`,
     '["Mark as unread"]': () => `未読にする`,
     '["Mark ready"]': () => `レビュー可能にする`,
@@ -2485,6 +2553,7 @@ ${v1} 使用该账号。
     '["Next pane"]': () => `次のペイン`,
     '["Next tab"]': () => `次のタブ`,
     '["Next workspace"]': () => `次のワークスペース`,
+    '["No active agents"]': () => `稼働中のエージェントなし`,
     '["No active agents or processes."]': () => `稼働中のエージェントやプロセスはありません。`,
     '["No agents yet this session; using your last one"]': () =>
       `このセッションではまだエージェントを使っていないため、前回のものを使用`,
@@ -2515,6 +2584,7 @@ ${v1} 使用该账号。
     '["No notes yet. v selects lines, c comments."]': () => `コメントはまだありません。vで行を選択、cでコメント。`,
     '["No overrides; inherits your environment."]': () => `上書き設定はありません。現在の環境を引き継ぎます。`,
     '["No processes"]': () => `プロセスなし`,
+    '["No ready or idle agents"]': () => `完了・待機中のエージェントなし`,
     '["No related PRs found for these branches"]': () => `これらのブランチに関連するPRはありません`,
     '["No shortcuts"]': () => `ショートカットなし`,
     '["No such workspace"]': () => `ワークスペースが存在しません`,
@@ -2560,6 +2630,8 @@ ${v1} 使用该账号。
     '["Other…"]': () => `その他…`,
     '["Over SSH, images paste only from terminals that send them"]': () =>
       `SSH 接続では、画像を送信できるターミナルからのみ貼り付けられます`,
+    '["Override"]': () => `上書き解除`,
+    '["Override and unlock"]': () => `上書きしてロック解除`,
     '["Overview"]': () => `概要`,
     '["P  Continue with portable Herdr keys"]': () => `P  端末を選ばないHerdrキーで続行`,
     '["P = prefix · Cmd = hold"]': () => `P = プレフィックス · Cmd = 同時押し`,
@@ -2687,6 +2759,7 @@ ${v1} 使用该账号。
       `${v1}で貼り付けるには、${v0}の外でCorgiを起動してください。`,
     '["Running"]': () => `実行中`,
     '["Running a tool"]': () => `ツールを実行中`,
+    '["Running work in these panes will stop."]': () => `これらのペインで実行中の作業は停止します。`,
     '["Runs: "]': () => `実行内容：`,
     '["SCROLL  j/k move  y copy viewport  q exit"]': () => `スクロール  j/k 移動  y 表示範囲をコピー  q 終了`,
     '["SCROLL / COPY"]': () => `スクロール / コピー`,
@@ -2742,7 +2815,8 @@ ${v1} 使用该账号。
     '["Show resources"]': () => `リソースを表示`,
     '["Show startup waits"]': () => `起動待ちを表示`,
     '["Show worktrees"]': () => `ワークツリーを表示`,
-    '["Sidebar"]': () => `サイドバー`,
+    '["Sidebar position"]': () => `サイドバーの位置`,
+    '["Sidebar style"]': () => `サイドバーのスタイル`,
     '["Sign in"]': () => `ログイン`,
     '["Sign in to a model provider through ",""]': v0 => `${v0}からモデルの提供元にログインしてください`,
     '["Signed out"]': () => `未ログイン`,
@@ -2751,7 +2825,6 @@ ${v1} 使用该账号。
     '["Smart Links"]': () => `スマートリンク`,
     '["Some checks have not passed"]': () => `未通過のチェックあり`,
     '["Some pane or tab details couldn\'t be read"]': () => `一部のペインやタブの詳細を読み取れませんでした`,
-    '["Sort"]': () => `並べ替え`,
     '["Sort agents by recent activity"]': () => `最近のアクティビティ順に並べ替え`,
     '["Sort, reverse"]': () => `並べ替え・逆順`,
     '["Source control"]': () => `バージョン管理`,
@@ -2761,6 +2834,7 @@ ${v1} 使用该账号。
     '["Split right"]': () => `右に分割`,
     '["Squash and merge"]': () => `スカッシュしてマージ`,
     '["Stack"]': () => `スタック`,
+    '["Stack trace in server output"]': () => `サーバー出力にスタックトレースがあります`,
     '["Stack · base → dependent PRs"]': () => `スタック · ベース → 依存PR`,
     '["Star"]': () => `スター`,
     '["Star / unstar agent"]': () => `エージェントのスター切り替え`,
@@ -2827,6 +2901,7 @@ ${v1} 使用该账号。
     '["Title"]': () => `タイトル`,
     '["Today"]': () => `今日`,
     '["Toggle PR viewer"]': () => `PRビューアーの表示切替`,
+    '["Toggle compact sidebar"]': () => `コンパクトなサイドバーの切替`,
     '["Toggle sidebar"]': () => `サイドバーの表示切替`,
     '["Toggle workspace / all agents"]': () => `ワークスペース / すべてのエージェントを切り替え`,
     '["Tokens"]': () => `トークン`,
@@ -2852,7 +2927,9 @@ ${v1} 使用该账号。
     '["Undo"]': () => `元に戻す`,
     '["Undo layout change"]': () => `レイアウト変更を元に戻す`,
     '["Unfold"]': () => `展開`,
+    '["Unified"]': () => `統合`,
     '["Unified / split diff"]': () => `統合 / 分割差分`,
+    '["Unified View"]': () => `統合ビュー`,
     '["Unknown"]': () => `不明`,
     '["Unknown error"]': () => `不明なエラー`,
     '["Unresolved only · u"]': () => `未解決のみ · u`,
@@ -2867,23 +2944,25 @@ ${v1} 使用该账号。
     '["Usage · resets"]': () => `使用量 · リセット`,
     '["Usage · resets in"]': () => `使用量 · リセットまで`,
     '["Usage:"]': () => `使い方：`,
-    '["Usage: corgi account COMMAND\\n\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
-      (v0, v1) => `使い方：corgi account COMMAND
+    '["Usage: corgi account COMMAND\\n\\n  refresh [-i FILE|- [--readonly NAME]]\\n                                reload the inventory; replace it from FILE or stdin with -i;\\n                                --readonly NAME disables Corgi writes while NAME manages it\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
+      (v0, v1) => `使い方: corgi account COMMAND
 
-  list                          Corgiに登録されたアカウントとログインユーザーを表示
-  add [PROVIDER] [NAME]         アカウントを作成してログイン。名前を省略すると、
-                                ログイン情報から自動で名前を付けます
-  add PROVIDER NAME --dir DIR   既存のアカウントフォルダーを使用
-  login NAME                    アカウントに再ログイン
-  rename NAME NEW               アカウント名を変更。既定のアカウントにはNAMEに
-                                defaultまたはclaude/defaultを指定できます
-  remove NAME                   アカウントを削除。Corgiが作成したものはログアウトして削除し、
-                                それ以外は登録だけを解除します
+  refresh [-i FILE|- [--readonly NAME]]
+                                インベントリを再読み込み；-i でファイルまたは標準入力から置換；
+                                --readonly NAME で NAME の管理中は Corgi からの書き込みを無効化
+  list                          Corgi が認識しているアカウントとログインユーザーを表示
+  add [PROVIDER] [NAME]         新しいアカウントを作成してサインイン；名前を省略すると
+                                ログイン情報から自動命名
+  add PROVIDER NAME --dir DIR   既存のアカウントフォルダーを追加
+  login NAME                    アカウントに再サインイン
+  rename NAME NEW               アカウント名を変更；既定のアカウントには default または
+                                claude/default を指定可能
+  remove NAME                   アカウントを削除：Corgi が作成したものはサインアウトして削除、
+                                その他は登録のみ解除
 
-PROVIDERには${v0}を指定します。複数の提供元にworkというアカウントがある場合は、
-claude/workのように指定します。ログイン時はアカウントのフォルダーでエージェント自身の
-ログイン処理を実行します。その後はランチャーから起動するか、
-${v1}を設定してそのアカウントを使います。
+PROVIDER は ${v0} のいずれか。複数のプロバイダーに work という名前がある場合は
+claude/work のように指定します。サインインはアカウントのフォルダー内でエージェント自身の
+サインインを実行し、その後はランチャーまたは ${v1} を設定して起動できます。
 `,
     '["Usage: corgi integration COMMAND [","] [--account NAME]\\n\\n  status      show what Corgi has added to each agent\'s settings\\n  install     add what each agent needs to report to Corgi\\n  uninstall   remove everything Corgi added; startup won\'t add it back\\n\\nWithout an agent, a command covers ",", in\\nevery account Corgi knows; --account picks one (\\"default\\" for your own).\\n"]':
       (v0, v1) => `使い方：corgi integration COMMAND [${v0}] [--account NAME]
@@ -2972,8 +3051,10 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["[ P change ]"]': () => `[ P 変更 ]`,
     '["[ S Skip import ]"]': () => `[ S 取り込みをスキップ ]`,
     '["[!] Import stopped · Enter returns to selection"]': () => `[!] 取り込み停止 · Enterで選択に戻る`,
+    '["["," Actions]"]': v0 => `[${v0} 操作]`,
     '["[Add]"]': () => `[追加]`,
     '["[Cancel]"]': () => `[キャンセル]`,
+    '["[Clear]"]': () => `[選択解除]`,
     '["[Esc Back]"]': () => `[Esc 戻る]`,
     '["[Hide alts Ctrl+L]"]': () => `[別の割り当てを隠す Ctrl+L]`,
     '["[Hide command]"]': () => `[コマンドを隠す]`,
@@ -3065,6 +3146,8 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["focus"]': () => `フォーカス`,
     '["focus agents"]': () => `エージェントを選択`,
     '["fold"]': () => `折りたたむ`,
+    '["fold all"]': () => `すべて折りたたむ`,
+    '["follow"]': () => `追従`,
     '["fork"]': () => `分岐`,
     '["from"]': () => `元`,
     '["full file"]': () => `ファイル全体`,
@@ -3138,10 +3221,6 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["pick"]': () => `選択`,
     '["pin"]': () => `固定`,
     '["play"]': () => `遊ぶ`,
-    '["q close  e edit  F follow  space page  g/G top/end"]': () =>
-      `q 閉じる  e 編集  F 追従  space ページ送り  g/G 先頭/末尾`,
-    '["q close  e edit  z fold  Z fold all  space page  g/G top/end"]': () =>
-      `q 閉じる  e 編集  z 折りたたむ  Z すべて折りたたむ  space ページ送り  g/G 先頭/末尾`,
     '["rate limited"]': () => `レート制限中`,
     '["ready"]': () => `準備完了`,
     '["reconnecting"]': () => `再接続中`,
@@ -3194,6 +3273,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["to search all"]': () => `全体を検索`,
     '["toggle"]': () => `切り替え`,
     '["top on a portrait window"]': () => `縦長のウィンドウでは上`,
+    '["top/end"]': () => `先頭/末尾`,
     '["turn off"]': () => `オフにする`,
     '["turn on"]': () => `オンにする`,
     '["type a path"]': () => `パスを入力`,
@@ -3246,8 +3326,10 @@ Corgiに登録された全アカウントが対象になります。--accountで
       `↑↓ 移動 · Enter ${v0} · e レビュー · ⌫長押し 削除 · r 更新 · Esc 閉じる`,
     '["↑↓ browse · Esc close"]': () => `↑↓ 移動 · Esc 閉じる`,
     '["↑↓ choose"]': () => `↑↓ 選択`,
+    '["↑↓ move  "," select  ↵ open  ",""]': (v0, v1) => `↑↓ 移動  ${v0} 選択  ↵ 開く  ${v1}`,
     '["↑↓ select  ←→ sort  space tag  c tag tree  u untag  esc close"]': () =>
       `↑↓ 選択  ←→ 並べ替え  space マーク  c 配下をマーク  u 解除  esc 閉じる`,
+    '["↑↓ select more  ","/Enter done  Esc cancel"]': v0 => `↑↓ 選択を広げる  ${v0}/Enter 完了  Esc キャンセル`,
     '["→ theme"]': () => `→ テーマ`,
     '["↓ "," more"]': v0 => `↓ 残り${v0}件`,
     '["↗ Browser link"]': () => `↗ ブラウザーのリンク`,
@@ -3550,12 +3632,15 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["$"," isn\'t a variable; did you mean ","?"]': (v0, v1) => `$${v0}은(는) 변수가 아닙니다. ${v1}을(를) 뜻했나요?`,
     '[""," reads the clipboard on ","."]': (v0, v1) => `${v0}: ${v1}의 클립보드를 읽습니다.`,
     '[""," · modified ",""]': (v0, v1) => `${v0} · 수정 ${v1}`,
+    '[""," agents updated · "," skipped · "," failed"]': (v0, v1, v2) =>
+      `${v0}개 에이전트 업데이트 · ${v1}개 건너뜀 · ${v2}개 실패`,
     '[""," GPU"]': v0 => `GPU ${v0}개`,
     '[""," GPUs"]': v0 => `GPU ${v0}개`,
     '[""," agent"]': v0 => `에이전트 ${v0}개`,
     '[""," agents"]': v0 => `에이전트 ${v0}개`,
     '[""," archived"]': v0 => `보관됨 ${v0}개`,
     '[""," changed"]': v0 => `${v0}개 변경됨`,
+    '[""," chars"]': v0 => `${v0}자`,
     '[""," comments · ",""]': (v0, v1) => `댓글 ${v0}개 · ${v1}`,
     '[""," commit"]': v0 => `커밋 ${v0}개`,
     '[""," commits"]': v0 => `커밋 ${v0}개`,
@@ -3566,6 +3651,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '[""," in ",""]': (v0, v1) => `${v1}에 ${v0}개`,
     '[""," leading process "," ago"]': (v0, v1) => `상위 프로세스 ${v0}개 · ${v1} 전`,
     '[""," leading processes "," ago"]': (v0, v1) => `상위 프로세스 ${v0}개 · ${v1} 전`,
+    '[""," lines"]': v0 => `${v0}행`,
     '[""," lines · ",""]': (v0, v1) => `${v0}행 · ${v1}`,
     '[""," more outside "," · tab widens"]': (v0, v1) => `${v1} 밖에 ${v0}개 더 · Tab 범위 넓히기`,
     '[""," note"]': v0 => `메모 ${v0}개`,
@@ -3575,6 +3661,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '[""," processes on gpu "," "," ago"]': (v0, v1, v2) => `GPU ${v1}의 프로세스 ${v0}개 · ${v2} 전`,
     '[""," row"]': v0 => `${v0}행`,
     '[""," rows"]': v0 => `${v0}행`,
+    '[""," selected"]': v0 => `${v0}개 선택됨`,
     '[""," tagged"]': v0 => `${v0}개 표시됨`,
     '[""," tagged processes"]': v0 => `표시한 프로세스 ${v0}개`,
     '[""," unmodified line"]': v0 => `변경 없는 ${v0}행`,
@@ -3583,6 +3670,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '[""," waiting"]': v0 => `${v0}개 대기 중`,
     '[""," worktree"]': v0 => `작업 트리 ${v0}개`,
     '[""," worktrees"]': v0 => `작업 트리 ${v0}개`,
+    '[""," · "," hidden"]': (v0, v1) => `${v0} · 숨김 ${v1}`,
     '[""," d"]': v0 => `${v0}일`,
     '[""," for details · "," for everything"]': (v0, v1) => `자세히: ${v0} · 전체: ${v1}`,
     '["","/"," done"]': (v0, v1) => `${v0}/${v1} 완료`,
@@ -3619,6 +3707,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '[""," twice sends it through."]': v0 => `${v0} 키를 두 번 누르면 패널로 전달합니다.`,
     '[""," sits between Corgi and your terminal."]': v0 => `${v0}: Corgi와 터미널 사이에서 실행 중입니다.`,
     '[""," sits in between."]': v0 => `${v0}: 중간에서 실행 중입니다.`,
+    '[""," selected agents are no longer available"]': v0 => `선택한 에이전트 ${v0}개를 더 이상 사용할 수 없습니다`,
     '[""," Right"]': v0 => `${v0} 오른쪽`,
     '["","; "," had already exited"]': (v0, v1) => `${v0}; ${v1}개는 이미 종료됨`,
     '[""," · "," · empty saves delete"]': (v0, v1) => `${v0} · ${v1} · 비워서 저장하면 삭제`,
@@ -3646,6 +3735,7 @@ Corgiに登録された全アカウントが対象になります。--accountで
     '["/"]': () => `/`,
     '["/ search  "]': () => `/ 검색  `,
     '["0 Off"]': () => `0 끄기`,
+    '["1 char"]': () => `1자`,
     '["100 Bright"]': () => `100 밝게`,
     '["? keymap"]': () => `? 키맵`,
     '["@"," (you) · ",""]': (v0, v1) => `@${v0} (나) · ${v1}`,
@@ -3669,10 +3759,12 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Account"]': () => `계정`,
     '["Account unknown"]': () => `계정 알 수 없음`,
     '["Acknowledgements"]': () => `감사의 말`,
+    '["Actions"]': () => `작업`,
     '["Active"]': () => `활성`,
     '["Activity summaries"]': () => `활동 요약`,
     '["Activity text stays blank; links say Open Link"]': () =>
       `활동 요약을 표시하지 않고 링크는 ‘링크 열기’로 표시합니다`,
+    '["Adaptive"]': () => `적응형`,
     '["Add $NAME, so each worktree gets a folder of its own"]': () =>
       `작업 트리마다 폴더를 만들도록 $NAME을 추가하세요`,
     '["Add a machine with corgi machine add NAME"]': () => `corgi machine add NAME으로 컴퓨터를 추가하세요`,
@@ -3688,13 +3780,23 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Agent or new terminal"]': () => `에이전트 또는 새 터미널`,
     '["Agent settings are shared; order and visibility belong to each workspace."]': () =>
       `에이전트 설정은 공유되며 순서와 표시 여부는 작업 공간별로 관리합니다.`,
+    '["Agent sort options"]': () => `에이전트 정렬 옵션`,
     '["Agent states unavailable"]': () => `에이전트 상태를 알 수 없음`,
     '["Agents"]': () => `에이전트`,
     '["Agents (",")"]': v0 => `에이전트 (${v0})`,
     '["Agents and processes will stop and release memory. Layout and history stay; unsaved state is lost."]': () =>
       `에이전트와 프로세스가 중지되고 메모리가 해제됩니다. 레이아웃과 기록은 유지되지만 저장하지 않은 상태는 사라집니다.`,
+    '["Agents are managed by "]': () => `에이전트 관리 주체: `,
+    '["Agents: clear selection"]': () => `에이전트: 선택 해제`,
+    '["Agents: extend selection down"]': () => `에이전트: 선택 범위를 아래로 확장`,
+    '["Agents: extend selection up"]': () => `에이전트: 선택 범위를 위로 확장`,
+    '["Agents: select all shown"]': () => `에이전트: 표시된 항목 모두 선택`,
+    '["Agents: select consecutive agents"]': () => `에이전트: 연속된 에이전트 선택`,
+    '["Agents: selection actions"]': () => `에이전트: 선택 항목 작업`,
+    '["Agents: toggle selection"]': () => `에이전트: 선택 전환`,
     '["All"]': () => `전체`,
     '["All "," workspaces in this session move together."]': v0 => `이 세션의 작업 공간 ${v0}개가 함께 이동합니다.`,
+    '["All agents"]': () => `모든 에이전트`,
     '["All discussion · u"]': () => `전체 토론 · u`,
     '["All files ("," of ",")"]': (v0, v1) => `모든 파일 (총 ${v1}개 중 ${v0}개)`,
     '["All keys"]': () => `모든 키`,
@@ -3746,7 +3848,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Build "," built on ",""]': (v0, v1) => `빌드 ${v0} (${v1})`,
     '["Build: "]': () => `빌드: `,
     '["Builds"]': () => `빌드`,
-    '["By activity"]': () => `활동순`,
+    '["By Workspace"]': () => `작업 공간별`,
     '["COPY"]': () => `복사`,
     '["CORGI"]': () => `CORGI`,
     '["CORGI_LANG overrides this setting when set."]': () => `CORGI_LANG이 설정되어 있으면 이 설정보다 우선합니다.`,
@@ -3767,6 +3869,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Check failed"]': () => `확인 실패`,
     '["Check flag quotes; shell operators and expansions aren\'t supported."]': () =>
       `옵션의 따옴표를 확인하세요. 셸 연산자와 확장은 지원하지 않습니다.`,
+    '["Checking again. Try "," in a moment."]': v0 => `다시 확인 중입니다. 잠시 후 ${v0} 키를 다시 누르세요.`,
     '["Checking signed-in models…"]': () => `로그인 계정의 모델 확인 중…`,
     '["Checking…"]': () => `확인 중…`,
     '["Checks"]': () => `검사`,
@@ -3853,6 +3956,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Corgi and your agents keep running."]': () => `Corgi와 에이전트는 계속 실행됩니다.`,
     '["Corgi background"]': () => `Corgi 배경`,
     '["Corgi can\'t read your Ghostty config."]': () => `Corgi가 Ghostty 설정을 읽을 수 없습니다.`,
+    '["Corgi couldn\'t enable image paste."]': () => `Corgi에서 이미지 붙여넣기를 활성화하지 못했습니다.`,
     '["Corgi keeps your background when it\'s dark and paints its own otherwise."]': () =>
       `터미널 배경이 어두우면 유지하고, 그렇지 않으면 Corgi의 배경을 사용합니다.`,
     '["Corgi pastes PNG, JPEG, GIF and WebP images"]': () =>
@@ -3914,6 +4018,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Download: "]': () => `다운로드: `,
     '["Draft"]': () => `초안`,
     '["Drop an agent here"]': () => `에이전트를 여기로 끌어오세요`,
+    '["Dual View"]': () => `두 패널 보기`,
     '["Duplicate variable: ",""]': v0 => `중복 변수: ${v0}`,
     '["EDITED"]': () => `수정됨`,
     '["Edit"]': () => `편집`,
@@ -3933,6 +4038,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Esc Back"]': () => `Esc 뒤로`,
     '["Esc Back · Space select · E expand"]': () => `Esc 뒤로 · Space 선택 · E 펼치기`,
     '["Esc back"]': () => `Esc 뒤로`,
+    '["Esc clear"]': () => `Esc 선택 해제`,
     '["Esc close"]': () => `Esc 닫기`,
     '["Esc · Space select · E expand · H handoff"]': () => `Esc · Space 선택 · E 펼치기 · H 인계`,
     '["Escape is reserved for canceling Corgi controls"]': () => `Escape는 Corgi 조작을 취소하는 전용 키입니다`,
@@ -3972,6 +4078,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Fork"]': () => `분기`,
     '["Fork this agent"]': () => `이 에이전트에서 분기`,
     '["Forking…"]': () => `분기 생성 중…`,
+    '["Forward port"]': () => `포트 포워딩`,
     '["Frame pacing"]': () => `프레임 타이밍`,
     '["Free"]': () => `무료`,
     '["From"]': () => `기준`,
@@ -4081,6 +4188,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Make the terminal taller to manage agents."]': () => `에이전트를 관리하려면 터미널 높이를 늘려 주세요.`,
     '["Manage"]': () => `관리`,
     '["Manage agents"]': () => `에이전트 관리`,
+    '["Managed by "]': () => `관리 주체: `,
     '["Manual"]': () => `수동`,
     '["Mark as unread"]': () => `읽지 않음으로 표시`,
     '["Mark ready"]': () => `검토 준비 완료`,
@@ -4142,6 +4250,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Next pane"]': () => `다음 패널`,
     '["Next tab"]': () => `다음 탭`,
     '["Next workspace"]': () => `다음 작업 공간`,
+    '["No active agents"]': () => `활성 에이전트 없음`,
     '["No active agents or processes."]': () => `활성 에이전트나 프로세스가 없습니다.`,
     '["No agents yet this session; using your last one"]': () => `이번 세션에 에이전트가 없어 마지막 선택을 사용합니다`,
     '["No archived chats"]': () => `보관된 채팅이 없습니다`,
@@ -4171,6 +4280,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["No notes yet. v selects lines, c comments."]': () => `아직 메모가 없습니다. v로 행을 선택하고 c로 메모하세요.`,
     '["No overrides; inherits your environment."]': () => `재정의 없이 현재 환경을 상속합니다.`,
     '["No processes"]': () => `프로세스 없음`,
+    '["No ready or idle agents"]': () => `준비되거나 유휴인 에이전트 없음`,
     '["No related PRs found for these branches"]': () => `이 브랜치에 관련된 PR이 없습니다`,
     '["No shortcuts"]': () => `단축키 없음`,
     '["No such workspace"]': () => `해당 작업 공간이 없습니다`,
@@ -4215,6 +4325,8 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Other…"]': () => `기타…`,
     '["Over SSH, images paste only from terminals that send them"]': () =>
       `SSH에서는 이미지를 전송하는 터미널에서만 이미지를 붙여넣을 수 있습니다`,
+    '["Override"]': () => `잠금 해제`,
+    '["Override and unlock"]': () => `재정의 및 잠금 해제`,
     '["Overview"]': () => `개요`,
     '["P  Continue with portable Herdr keys"]': () => `P  어디서나 쓰는 Herdr 키로 계속`,
     '["P = prefix · Cmd = hold"]': () => `P = 접두 키 · Cmd = 길게 누르기`,
@@ -4341,6 +4453,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
       `${v0} 밖에서 Corgi를 실행하면 ${v1} 키로 붙여넣을 수 있습니다.`,
     '["Running"]': () => `실행 중`,
     '["Running a tool"]': () => `도구 사용 중`,
+    '["Running work in these panes will stop."]': () => `이 창에서 실행 중인 작업이 중지됩니다.`,
     '["Runs: "]': () => `실행: `,
     '["SCROLL  j/k move  y copy viewport  q exit"]': () => `스크롤  j/k 이동  y 화면 복사  q 종료`,
     '["SCROLL / COPY"]': () => `스크롤 / 복사`,
@@ -4396,7 +4509,8 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Show resources"]': () => `리소스 표시`,
     '["Show startup waits"]': () => `시작 대기 표시`,
     '["Show worktrees"]': () => `작업 트리 표시`,
-    '["Sidebar"]': () => `사이드바`,
+    '["Sidebar position"]': () => `사이드바 위치`,
+    '["Sidebar style"]': () => `사이드바 스타일`,
     '["Sign in"]': () => `로그인`,
     '["Sign in to a model provider through ",""]': v0 => `${v0}에서 모델 제공업체에 로그인하세요`,
     '["Signed out"]': () => `로그아웃됨`,
@@ -4405,7 +4519,6 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Smart Links"]': () => `스마트 링크`,
     '["Some checks have not passed"]': () => `일부 검사가 통과하지 못했습니다`,
     '["Some pane or tab details couldn\'t be read"]': () => `일부 패널 또는 탭 정보를 읽지 못함`,
-    '["Sort"]': () => `정렬`,
     '["Sort agents by recent activity"]': () => `최근 활동순으로 에이전트 정렬`,
     '["Sort, reverse"]': () => `정렬, 역순`,
     '["Source control"]': () => `소스 제어`,
@@ -4415,6 +4528,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Split right"]': () => `오른쪽으로 분할`,
     '["Squash and merge"]': () => `스쿼시 병합`,
     '["Stack"]': () => `스택`,
+    '["Stack trace in server output"]': () => `서버 출력에 스택 추적이 있습니다`,
     '["Stack · base → dependent PRs"]': () => `스택 · 기반 → 종속 PR`,
     '["Star"]': () => `즐겨찾기`,
     '["Star / unstar agent"]': () => `에이전트 즐겨찾기 / 해제`,
@@ -4481,6 +4595,7 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Title"]': () => `제목`,
     '["Today"]': () => `오늘`,
     '["Toggle PR viewer"]': () => `PR 뷰어 표시 전환`,
+    '["Toggle compact sidebar"]': () => `간결한 사이드바 전환`,
     '["Toggle sidebar"]': () => `사이드바 표시 / 숨기기`,
     '["Toggle workspace / all agents"]': () => `작업 공간 / 모든 에이전트 전환`,
     '["Tokens"]': () => `토큰`,
@@ -4506,7 +4621,9 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Undo"]': () => `실행 취소`,
     '["Undo layout change"]': () => `레이아웃 변경 실행 취소`,
     '["Unfold"]': () => `펼치기`,
+    '["Unified"]': () => `통합`,
     '["Unified / split diff"]': () => `통합 / 분할 diff`,
+    '["Unified View"]': () => `통합 보기`,
     '["Unknown"]': () => `알 수 없음`,
     '["Unknown error"]': () => `알 수 없는 오류`,
     '["Unresolved only · u"]': () => `미해결만 · u`,
@@ -4521,23 +4638,25 @@ profile/ID, 복제본 이름 또는 command/N이며 launcher list에 표시된 �
     '["Usage · resets"]': () => `사용량 · 초기화`,
     '["Usage · resets in"]': () => `사용량 · 초기화까지`,
     '["Usage:"]': () => `사용법:`,
-    '["Usage: corgi account COMMAND\\n\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
+    '["Usage: corgi account COMMAND\\n\\n  refresh [-i FILE|- [--readonly NAME]]\\n                                reload the inventory; replace it from FILE or stdin with -i;\\n                                --readonly NAME disables Corgi writes while NAME manages it\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
       (v0, v1) => `사용법: corgi account COMMAND
 
-  list                          Corgi에 등록된 계정과 로그인한 사용자 표시
-  add [PROVIDER] [NAME]         새 계정을 만들고 로그인합니다. 이름을 생략하면
-                                로그인 정보를 바탕으로 이름을 정합니다
-  add PROVIDER NAME --dir DIR   기존 계정 폴더 사용
+  refresh [-i FILE|- [--readonly NAME]]
+                                인벤토리 다시 읽기; -i로 파일이나 표준 입력에서 교체;
+                                --readonly NAME으로 NAME이 관리하는 동안 Corgi 쓰기 비활성화
+  list                          Corgi가 알고 있는 계정과 로그인 사용자 표시
+  add [PROVIDER] [NAME]         새 계정을 만들고 로그인; 이름을 생략하면
+                                로그인 정보에서 자동으로 이름 지정
+  add PROVIDER NAME --dir DIR   이미 있는 계정 폴더 사용
   login NAME                    계정에 다시 로그인
-  rename NAME NEW               계정 이름 변경. 기본 계정은 NAME에 default
-                                또는 claude/default를 지정할 수 있습니다
-  remove NAME                   계정 제거. Corgi가 만든 계정은 로그아웃하고 삭제하며,
-                                그 외의 계정은 등록만 해제합니다
+  rename NAME NEW               계정 이름 변경; 기본 계정에는 default 또는
+                                claude/default 사용 가능
+  remove NAME                   계정 제거: Corgi가 만든 계정은 로그아웃 후 삭제,
+                                그 외 계정은 목록에서만 제거
 
-PROVIDER는 ${v0}입니다. 두 제공업체에 모두 work라는 계정이 있으면
-claude/work처럼 지정하세요. 로그인할 때는 계정 폴더에서 에이전트 자체의 로그인 절차를
-실행합니다. 이후 실행기에서 에이전트를 시작하거나,
-${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
+PROVIDER는 ${v0} 중 하나입니다. 두 제공자에 모두 work 계정이 있으면
+claude/work처럼 지정하세요. 로그인은 계정 폴더에서 에이전트 자체 로그인을 실행하며,
+이후 런처에서 시작하거나 ${v1}를 설정해 사용할 수 있습니다.
 `,
     '["Usage: corgi integration COMMAND [","] [--account NAME]\\n\\n  status      show what Corgi has added to each agent\'s settings\\n  install     add what each agent needs to report to Corgi\\n  uninstall   remove everything Corgi added; startup won\'t add it back\\n\\nWithout an agent, a command covers ",", in\\nevery account Corgi knows; --account picks one (\\"default\\" for your own).\\n"]':
       (v0, v1) => `사용법: corgi integration COMMAND [${v0}] [--account NAME]
@@ -4627,8 +4746,10 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["[ P change ]"]': () => `[ P 변경 ]`,
     '["[ S Skip import ]"]': () => `[ S 가져오기 건너뛰기 ]`,
     '["[!] Import stopped · Enter returns to selection"]': () => `[!] 가져오기 중지됨 · Enter로 선택 화면`,
+    '["["," Actions]"]': v0 => `[${v0} 작업]`,
     '["[Add]"]': () => `[추가]`,
     '["[Cancel]"]': () => `[취소]`,
+    '["[Clear]"]': () => `[해제]`,
     '["[Esc Back]"]': () => `[Esc 뒤로]`,
     '["[Hide alts Ctrl+L]"]': () => `[다른 키 숨기기 Ctrl+L]`,
     '["[Hide command]"]': () => `[명령 숨기기]`,
@@ -4663,7 +4784,7 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["an update"]': () => `업데이트`,
     '["another one is being removed"]': () => `다른 작업 트리를 제거 중입니다`,
     '["archive"]': () => `보관함`,
-    '["as dragged"]': () => `드래그한 범위`,
+    '["as dragged"]': () => `드래그 순서`,
     '["auto"]': () => `자동`,
     '["back"]': () => `뒤로`,
     '["background session"]': () => `백그라운드 세션`,
@@ -4720,6 +4841,8 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["focus"]': () => `포커스`,
     '["focus agents"]': () => `에이전트 포커스`,
     '["fold"]': () => `접기`,
+    '["fold all"]': () => `모두 접기`,
+    '["follow"]': () => `따라가기`,
     '["fork"]': () => `분기`,
     '["from"]': () => `기준`,
     '["full file"]': () => `전체 파일`,
@@ -4793,10 +4916,6 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["pick"]': () => `선택`,
     '["pin"]': () => `고정`,
     '["play"]': () => `플레이`,
-    '["q close  e edit  F follow  space page  g/G top/end"]': () =>
-      `q 닫기  e 편집  F 따라가기  space 페이지  g/G 처음/끝`,
-    '["q close  e edit  z fold  Z fold all  space page  g/G top/end"]': () =>
-      `q 닫기  e 편집  z 접기  Z 모두 접기  space 페이지  g/G 처음/끝`,
     '["rate limited"]': () => `요청 제한됨`,
     '["ready"]': () => `준비됨`,
     '["reconnecting"]': () => `재연결 중`,
@@ -4849,6 +4968,7 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["to search all"]': () => `전체 검색`,
     '["toggle"]': () => `전환`,
     '["top on a portrait window"]': () => `세로 창에서는 위쪽`,
+    '["top/end"]': () => `처음/끝`,
     '["turn off"]': () => `끄기`,
     '["turn on"]': () => `켜기`,
     '["type a path"]': () => `경로 입력`,
@@ -4901,8 +5021,10 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
       `↑↓ 탐색 · Enter ${v0} · e 리뷰 · ⌫ 길게 눌러 제거 · r 새로고침 · Esc 닫기`,
     '["↑↓ browse · Esc close"]': () => `↑↓ 탐색 · Esc 닫기`,
     '["↑↓ choose"]': () => `↑↓ 선택`,
+    '["↑↓ move  "," select  ↵ open  ",""]': (v0, v1) => `↑↓ 이동  ${v0} 선택  ↵ 열기  ${v1}`,
     '["↑↓ select  ←→ sort  space tag  c tag tree  u untag  esc close"]': () =>
       `↑↓ 선택  ←→ 정렬  space 표시  c 트리 표시  u 표시 해제  esc 닫기`,
+    '["↑↓ select more  ","/Enter done  Esc cancel"]': v0 => `↑↓ 선택 확장  ${v0}/Enter 완료  Esc 취소`,
     '["→ theme"]': () => `→ 테마`,
     '["↓ "," more"]': v0 => `↓ ${v0}개 더`,
     '["↗ Browser link"]': () => `↗ 브라우저 링크`,
@@ -5147,12 +5269,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[" Save · Ctrl+S "]': () => ` Сохранить · Ctrl+S `,
     '[" Search "," agent"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return ` Найти ${v0} агента`;
         case "few":
           return ` Найти ${v0} агентов`;
         case "many":
           return ` Найти ${v0} агентов`;
+        case "one":
+          return ` Найти ${v0} агента`;
         case "other":
           return ` Найти ${v0} агента`;
         default:
@@ -5161,12 +5283,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[" Search "," agents"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return ` Найти ${v0} агента`;
         case "few":
           return ` Найти ${v0} агентов`;
         case "many":
           return ` Найти ${v0} агентов`;
+        case "one":
+          return ` Найти ${v0} агента`;
         case "other":
           return ` Найти ${v0} агента`;
         default:
@@ -5226,12 +5348,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[" z: files "]': () => ` z: файлы `,
     '[" · "," new"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return ` · ${v0} новая строка`;
         case "few":
           return ` · ${v0} новые строки`;
         case "many":
           return ` · ${v0} новых строк`;
+        case "one":
+          return ` · ${v0} новая строка`;
         case "other":
           return ` · ${v0} новой строки`;
         default:
@@ -5244,12 +5366,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[" · release to cancel"]': () => ` · отпустите для отмены`,
     '[" … "," more characters"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return ` … ещё ${v0} символ`;
         case "few":
           return ` … ещё ${v0} символа`;
         case "many":
           return ` … ещё ${v0} символов`;
+        case "one":
+          return ` … ещё ${v0} символ`;
         case "other":
           return ` … ещё ${v0} символа`;
         default:
@@ -5259,12 +5381,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[" ⇧⌘-click opens · click copies "]': () => ` ⇧⌘-клик открыть · клик скопировать `,
     '[" ⋯ "," lines "]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return ` ⋯ ${v0} строка `;
         case "few":
           return ` ⋯ ${v0} строки `;
         case "many":
           return ` ⋯ ${v0} строк `;
+        case "one":
+          return ` ⋯ ${v0} строка `;
         case "other":
           return ` ⋯ ${v0} строки `;
         default:
@@ -5276,16 +5398,18 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
       `$${v0} — не переменная; возможно, вы имели в виду ${v1}?`,
     '[""," reads the clipboard on ","."]': (v0, v1) => `${v0} читает буфер обмена на ${v1}.`,
     '[""," · modified ",""]': (v0, v1) => `${v0} · изменено ${v1}`,
+    '[""," agents updated · "," skipped · "," failed"]': (v0, v1, v2) =>
+      `Обновлено: ${v0} · пропущено: ${v1} · ошибок: ${v2}`,
     '[""," GPU"]': v0 => `${v0} GPU`,
     '[""," GPUs"]': v0 => `${v0} GPU`,
     '[""," agent"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} агент`;
         case "few":
           return `${v0} агента`;
         case "many":
           return `${v0} агентов`;
+        case "one":
+          return `${v0} агент`;
         case "other":
           return `${v0} агента`;
         default:
@@ -5294,12 +5418,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," agents"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} агент`;
         case "few":
           return `${v0} агента`;
         case "many":
           return `${v0} агентов`;
+        case "one":
+          return `${v0} агент`;
         case "other":
           return `${v0} агента`;
         default:
@@ -5308,15 +5432,29 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," archived"]': v0 => `В архиве: ${v0}`,
     '[""," changed"]': v0 => `изменено: ${v0}`,
+    '[""," chars"]': v0 => {
+      switch (plural("ru", Number(v0))) {
+        case "few":
+          return `${v0} символа`;
+        case "many":
+          return `${v0} символов`;
+        case "one":
+          return `${v0} символ`;
+        case "other":
+          return `${v0} символа`;
+        default:
+          return `${v0} символа`;
+      }
+    },
     '[""," comments · ",""]': (v0, v1) => `Комментарии: ${v0} · ${v1}`,
     '[""," commit"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} коммит`;
         case "few":
           return `${v0} коммита`;
         case "many":
           return `${v0} коммитов`;
+        case "one":
+          return `${v0} коммит`;
         case "other":
           return `${v0} коммита`;
         default:
@@ -5325,12 +5463,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," commits"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} коммит`;
         case "few":
           return `${v0} коммита`;
         case "many":
           return `${v0} коммитов`;
+        case "one":
+          return `${v0} коммит`;
         case "other":
           return `${v0} коммита`;
         default:
@@ -5339,12 +5477,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," file"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} файл`;
         case "few":
           return `${v0} файла`;
         case "many":
           return `${v0} файлов`;
+        case "one":
+          return `${v0} файл`;
         case "other":
           return `${v0} файла`;
         default:
@@ -5353,12 +5491,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," files"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} файл`;
         case "few":
           return `${v0} файла`;
         case "many":
           return `${v0} файлов`;
+        case "one":
+          return `${v0} файл`;
         case "other":
           return `${v0} файла`;
         default:
@@ -5367,12 +5505,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," hunk"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} блок изменений`;
         case "few":
           return `${v0} блока изменений`;
         case "many":
           return `${v0} блоков изменений`;
+        case "one":
+          return `${v0} блок изменений`;
         case "other":
           return `${v0} блока изменений`;
         default:
@@ -5381,12 +5519,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," hunks"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} блок изменений`;
         case "few":
           return `${v0} блока изменений`;
         case "many":
           return `${v0} блоков изменений`;
+        case "one":
+          return `${v0} блок изменений`;
         case "other":
           return `${v0} блока изменений`;
         default:
@@ -5396,12 +5534,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[""," in ",""]': (v0, v1) => `${v1} · ${v0}`,
     '[""," leading process "," ago"]': (v0, v1) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} ведущий процесс ${v1} назад`;
         case "few":
           return `${v0} ведущих процесса ${v1} назад`;
         case "many":
           return `${v0} ведущих процессов ${v1} назад`;
+        case "one":
+          return `${v0} ведущий процесс ${v1} назад`;
         case "other":
           return `${v0} ведущих процесса ${v1} назад`;
         default:
@@ -5410,26 +5548,40 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," leading processes "," ago"]': (v0, v1) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} ведущий процесс ${v1} назад`;
         case "few":
           return `${v0} ведущих процесса ${v1} назад`;
         case "many":
           return `${v0} ведущих процессов ${v1} назад`;
+        case "one":
+          return `${v0} ведущий процесс ${v1} назад`;
         case "other":
           return `${v0} ведущих процесса ${v1} назад`;
         default:
           return `${v0} ведущих процесса ${v1} назад`;
       }
     },
+    '[""," lines"]': v0 => {
+      switch (plural("ru", Number(v0))) {
+        case "few":
+          return `${v0} строки`;
+        case "many":
+          return `${v0} строк`;
+        case "one":
+          return `${v0} строка`;
+        case "other":
+          return `${v0} строки`;
+        default:
+          return `${v0} строки`;
+      }
+    },
     '[""," lines · ",""]': (v0, v1) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} строка · ${v1}`;
         case "few":
           return `${v0} строки · ${v1}`;
         case "many":
           return `${v0} строк · ${v1}`;
+        case "one":
+          return `${v0} строка · ${v1}`;
         case "other":
           return `${v0} строки · ${v1}`;
         default:
@@ -5439,12 +5591,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[""," more outside "," · tab widens"]': (v0, v1) => `Ещё ${v0} вне области «${v1}» · tab расширить`,
     '[""," note"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} заметка`;
         case "few":
           return `${v0} заметки`;
         case "many":
           return `${v0} заметок`;
+        case "one":
+          return `${v0} заметка`;
         case "other":
           return `${v0} заметки`;
         default:
@@ -5453,12 +5605,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," notes"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} заметка`;
         case "few":
           return `${v0} заметки`;
         case "many":
           return `${v0} заметок`;
+        case "one":
+          return `${v0} заметка`;
         case "other":
           return `${v0} заметки`;
         default:
@@ -5467,12 +5619,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," process on gpu "," "," ago"]': (v0, v1, v2) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} процесс на GPU ${v1} ${v2} назад`;
         case "few":
           return `${v0} процесса на GPU ${v1} ${v2} назад`;
         case "many":
           return `${v0} процессов на GPU ${v1} ${v2} назад`;
+        case "one":
+          return `${v0} процесс на GPU ${v1} ${v2} назад`;
         case "other":
           return `${v0} процесса на GPU ${v1} ${v2} назад`;
         default:
@@ -5481,12 +5633,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," processes"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} процесс`;
         case "few":
           return `${v0} процесса`;
         case "many":
           return `${v0} процессов`;
+        case "one":
+          return `${v0} процесс`;
         case "other":
           return `${v0} процесса`;
         default:
@@ -5495,12 +5647,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," processes on gpu "," "," ago"]': (v0, v1, v2) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} процесс на GPU ${v1} ${v2} назад`;
         case "few":
           return `${v0} процесса на GPU ${v1} ${v2} назад`;
         case "many":
           return `${v0} процессов на GPU ${v1} ${v2} назад`;
+        case "one":
+          return `${v0} процесс на GPU ${v1} ${v2} назад`;
         case "other":
           return `${v0} процесса на GPU ${v1} ${v2} назад`;
         default:
@@ -5509,12 +5661,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," row"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} строка`;
         case "few":
           return `${v0} строки`;
         case "many":
           return `${v0} строк`;
+        case "one":
+          return `${v0} строка`;
         case "other":
           return `${v0} строки`;
         default:
@@ -5523,27 +5675,28 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," rows"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} строка`;
         case "few":
           return `${v0} строки`;
         case "many":
           return `${v0} строк`;
+        case "one":
+          return `${v0} строка`;
         case "other":
           return `${v0} строки`;
         default:
           return `${v0} строки`;
       }
     },
+    '[""," selected"]': v0 => `Выбрано: ${v0}`,
     '[""," tagged"]': v0 => `отмечено: ${v0}`,
     '[""," tagged processes"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} отмеченный процесс`;
         case "few":
           return `${v0} отмеченных процесса`;
         case "many":
           return `${v0} отмеченных процессов`;
+        case "one":
+          return `${v0} отмеченный процесс`;
         case "other":
           return `${v0} отмеченных процесса`;
         default:
@@ -5552,12 +5705,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," unmodified line"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} неизменённая строка`;
         case "few":
           return `${v0} неизменённые строки`;
         case "many":
           return `${v0} неизменённых строк`;
+        case "one":
+          return `${v0} неизменённая строка`;
         case "other":
           return `${v0} неизменённой строки`;
         default:
@@ -5566,12 +5719,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," unmodified lines"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} неизменённая строка`;
         case "few":
           return `${v0} неизменённые строки`;
         case "many":
           return `${v0} неизменённых строк`;
+        case "one":
+          return `${v0} неизменённая строка`;
         case "other":
           return `${v0} неизменённой строки`;
         default:
@@ -5582,12 +5735,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[""," waiting"]': v0 => `Ожидают: ${v0}`,
     '[""," worktree"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} рабочее дерево`;
         case "few":
           return `${v0} рабочих дерева`;
         case "many":
           return `${v0} рабочих деревьев`;
+        case "one":
+          return `${v0} рабочее дерево`;
         case "other":
           return `${v0} рабочего дерева`;
         default:
@@ -5596,18 +5749,19 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," worktrees"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `${v0} рабочее дерево`;
         case "few":
           return `${v0} рабочих дерева`;
         case "many":
           return `${v0} рабочих деревьев`;
+        case "one":
+          return `${v0} рабочее дерево`;
         case "other":
           return `${v0} рабочего дерева`;
         default:
           return `${v0} рабочего дерева`;
       }
     },
+    '[""," · "," hidden"]': (v0, v1) => `${v0} · скрыто ${v1}`,
     '[""," d"]': v0 => `${v0} дн.`,
     '[""," for details · "," for everything"]': (v0, v1) => `${v0} — подробности · ${v1} — все команды`,
     '["","/"," done"]': (v0, v1) => `готово ${v0}/${v1}`,
@@ -5636,12 +5790,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[""," isn\'t connected"]': v0 => `${v0}: нет подключения`,
     '[""," · "," worktree"]': (v0, v1) => {
       switch (plural("ru", Number(v1))) {
-        case "one":
-          return `${v0} · ${v1} рабочее дерево`;
         case "few":
           return `${v0} · ${v1} рабочих дерева`;
         case "many":
           return `${v0} · ${v1} рабочих деревьев`;
+        case "one":
+          return `${v0} · ${v1} рабочее дерево`;
         case "other":
           return `${v0} · ${v1} рабочего дерева`;
         default:
@@ -5650,12 +5804,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     },
     '[""," · "," worktrees"]': (v0, v1) => {
       switch (plural("ru", Number(v1))) {
-        case "one":
-          return `${v0} · ${v1} рабочее дерево`;
         case "few":
           return `${v0} · ${v1} рабочих дерева`;
         case "many":
           return `${v0} · ${v1} рабочих деревьев`;
+        case "one":
+          return `${v0} · ${v1} рабочее дерево`;
         case "other":
           return `${v0} · ${v1} рабочего дерева`;
         default:
@@ -5668,6 +5822,7 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '[""," twice sends it through."]': v0 => `Двойное нажатие ${v0} передаёт его в терминал.`,
     '[""," sits between Corgi and your terminal."]': v0 => `${v0} находится между Corgi и вашим терминалом.`,
     '[""," sits in between."]': v0 => `Между ними работает ${v0}.`,
+    '[""," selected agents are no longer available"]': v0 => `Выбранные агенты больше недоступны: ${v0}`,
     '[""," Right"]': v0 => `${v0} Вправо`,
     '["","; "," had already exited"]': (v0, v1) => `${v0}; уже завершились: ${v1}`,
     '[""," · "," · empty saves delete"]': (v0, v1) => `${v0} · ${v1} · сохраните пустым для удаления`,
@@ -5690,12 +5845,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["+"," more"]': v0 => `ещё ${v0}`,
     '["+"," more commands"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `ещё ${v0} команда`;
         case "few":
           return `ещё ${v0} команды`;
         case "many":
           return `ещё ${v0} команд`;
+        case "one":
+          return `ещё ${v0} команда`;
         case "other":
           return `ещё ${v0} команды`;
         default:
@@ -5706,12 +5861,12 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["+","+ more commands"]': v0 => `ещё команд: ${v0}+`,
     '["... "," more agents"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `... ещё ${v0} агент`;
         case "few":
           return `... ещё ${v0} агента`;
         case "many":
           return `... ещё ${v0} агентов`;
+        case "one":
+          return `... ещё ${v0} агент`;
         case "other":
           return `... ещё ${v0} агента`;
         default:
@@ -5721,6 +5876,7 @@ ${v1} 환경 변수를 설정하여 해당 계정을 사용할 수 있습니다.
     '["/"]': () => `/`,
     '["/ search  "]': () => `/ поиск  `,
     '["0 Off"]': () => `0 Выкл.`,
+    '["1 char"]': () => `1 символ`,
     '["100 Bright"]': () => `100 Ярко`,
     '["? keymap"]': () => `? клавиши`,
     '["@"," (you) · ",""]': (v0, v1) => `@${v0} (вы) · ${v1}`,
@@ -5744,10 +5900,12 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Account"]': () => `Аккаунт`,
     '["Account unknown"]': () => `Аккаунт неизвестен`,
     '["Acknowledgements"]': () => `Благодарности`,
+    '["Actions"]': () => `Действия`,
     '["Active"]': () => `Активные`,
     '["Activity summaries"]': () => `Описания действий`,
     '["Activity text stays blank; links say Open Link"]': () =>
       `Действия не описываются; ссылки подписаны «Открыть ссылку»`,
+    '["Adaptive"]': () => `Адаптивно`,
     '["Add $NAME, so each worktree gets a folder of its own"]': () =>
       `Добавьте $NAME, чтобы у каждого рабочего дерева была своя папка`,
     '["Add a machine with corgi machine add NAME"]': () => `Добавьте компьютер командой corgi machine add NAME`,
@@ -5763,14 +5921,24 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Agent or new terminal"]': () => `Агент или новый терминал`,
     '["Agent settings are shared; order and visibility belong to each workspace."]': () =>
       `Настройки агентов общие; порядок и видимость задаются отдельно для каждого пространства.`,
+    '["Agent sort options"]': () => `Сортировка агентов`,
     '["Agent states unavailable"]': () => `Состояния агентов неизвестны`,
     '["Agents"]': () => `Агенты`,
     '["Agents (",")"]': v0 => `Агенты (${v0})`,
     '["Agents and processes will stop and release memory. Layout and history stay; unsaved state is lost."]': () =>
       `Агенты и процессы будут остановлены, а память освобождена. Раскладка и история сохранятся; несохранённое состояние будет потеряно.`,
+    '["Agents are managed by "]': () => `Агентами управляет `,
+    '["Agents: clear selection"]': () => `Агенты: снять выделение`,
+    '["Agents: extend selection down"]': () => `Агенты: расширить выделение вниз`,
+    '["Agents: extend selection up"]': () => `Агенты: расширить выделение вверх`,
+    '["Agents: select all shown"]': () => `Агенты: выбрать все показанные`,
+    '["Agents: select consecutive agents"]': () => `Агенты: выбрать несколько подряд`,
+    '["Agents: selection actions"]': () => `Агенты: действия с выделением`,
+    '["Agents: toggle selection"]': () => `Агенты: переключить выделение`,
     '["All"]': () => `Все`,
     '["All "," workspaces in this session move together."]': v0 =>
       `Все пространства этого сеанса (${v0}) переносятся вместе.`,
+    '["All agents"]': () => `Все агенты`,
     '["All discussion · u"]': () => `Все обсуждения · u`,
     '["All files ("," of ",")"]': (v0, v1) => `Все файлы (${v0} из ${v1})`,
     '["All keys"]': () => `Все клавиши`,
@@ -5822,7 +5990,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Build "," built on ",""]': (v0, v1) => `Сборка ${v0} от ${v1}`,
     '["Build: "]': () => `Сборка: `,
     '["Builds"]': () => `Сборки`,
-    '["By activity"]': () => `По активности`,
+    '["By Workspace"]': () => `По пространствам`,
     '["COPY"]': () => `КОПИРОВАТЬ`,
     '["CORGI"]': () => `CORGI`,
     '["CORGI_LANG overrides this setting when set."]': () =>
@@ -5844,6 +6012,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Check failed"]': () => `Проверка не удалась`,
     '["Check flag quotes; shell operators and expansions aren\'t supported."]': () =>
       `Проверьте кавычки во флагах; операторы и подстановки оболочки не поддерживаются.`,
+    '["Checking again. Try "," in a moment."]': v0 => `Проверяем ещё раз. Через несколько секунд нажмите ${v0}.`,
     '["Checking signed-in models…"]': () => `Проверка доступных моделей…`,
     '["Checking…"]': () => `Проверка…`,
     '["Checks"]': () => `Проверки`,
@@ -5911,12 +6080,12 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Copied"]': () => `Скопировано`,
     '["Copied "," note."]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `Скопирована ${v0} заметка.`;
         case "few":
           return `Скопированы ${v0} заметки.`;
         case "many":
           return `Скопировано ${v0} заметок.`;
+        case "one":
+          return `Скопирована ${v0} заметка.`;
         case "other":
           return `Скопировано ${v0} заметки.`;
         default:
@@ -5925,12 +6094,12 @@ profile/ID, имя копии или command/N — как в выводе launch
     },
     '["Copied "," notes."]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `Скопирована ${v0} заметка.`;
         case "few":
           return `Скопированы ${v0} заметки.`;
         case "many":
           return `Скопировано ${v0} заметок.`;
+        case "one":
+          return `Скопирована ${v0} заметка.`;
         case "other":
           return `Скопировано ${v0} заметки.`;
         default:
@@ -5957,6 +6126,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Corgi and your agents keep running."]': () => `Corgi и ваши агенты продолжают работать.`,
     '["Corgi background"]': () => `Фон Corgi`,
     '["Corgi can\'t read your Ghostty config."]': () => `Corgi не может прочитать настройки Ghostty.`,
+    '["Corgi couldn\'t enable image paste."]': () => `Corgi не удалось включить вставку изображений.`,
     '["Corgi keeps your background when it\'s dark and paints its own otherwise."]': () =>
       `Corgi сохраняет тёмный фон терминала, иначе использует свой.`,
     '["Corgi pastes PNG, JPEG, GIF and WebP images"]': () => `Corgi вставляет изображения PNG, JPEG, GIF и WebP`,
@@ -6019,6 +6189,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Download: "]': () => `Скачать: `,
     '["Draft"]': () => `Черновик`,
     '["Drop an agent here"]': () => `Перетащите агента сюда`,
+    '["Dual View"]': () => `Две панели`,
     '["Duplicate variable: ",""]': v0 => `Повторяющаяся переменная: ${v0}`,
     '["EDITED"]': () => `ИЗМЕНЕНО`,
     '["Edit"]': () => `Изменить`,
@@ -6039,6 +6210,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Esc Back"]': () => `Esc Назад`,
     '["Esc Back · Space select · E expand"]': () => `Esc Назад · Space выбрать · E развернуть`,
     '["Esc back"]': () => `Esc назад`,
+    '["Esc clear"]': () => `Esc сбросить`,
     '["Esc close"]': () => `Esc закрыть`,
     '["Esc · Space select · E expand · H handoff"]': () => `Esc · Space выбрать · E развернуть · H передать`,
     '["Escape is reserved for canceling Corgi controls"]': () => `Escape зарезервирован для отмены действий в Corgi`,
@@ -6079,6 +6251,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Fork"]': () => `Ответвить`,
     '["Fork this agent"]': () => `Ответвить диалог`,
     '["Forking…"]': () => `Ответвление диалога…`,
+    '["Forward port"]': () => `Пробросить порт`,
     '["Frame pacing"]': () => `Плавность кадров`,
     '["Free"]': () => `Бесплатно`,
     '["From"]': () => `Из`,
@@ -6189,17 +6362,18 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Make the terminal taller to manage agents."]': () => `Увеличьте высоту терминала для управления агентами.`,
     '["Manage"]': () => `Управление`,
     '["Manage agents"]': () => `Управление агентами`,
+    '["Managed by "]': () => `Управляет `,
     '["Manual"]': () => `Вручную`,
     '["Mark as unread"]': () => `Отметить непрочитанным`,
     '["Mark ready"]': () => `Готово к ревью`,
     '["Mentioned in "," more"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `Упоминается ещё в ${v0} беседе`;
         case "few":
           return `Упоминается ещё в ${v0} беседах`;
         case "many":
           return `Упоминается ещё в ${v0} беседах`;
+        case "one":
+          return `Упоминается ещё в ${v0} беседе`;
         case "other":
           return `Упоминается ещё в ${v0} беседы`;
         default:
@@ -6263,6 +6437,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Next pane"]': () => `Следующая панель`,
     '["Next tab"]': () => `Следующая вкладка`,
     '["Next workspace"]': () => `Следующее пространство`,
+    '["No active agents"]': () => `Нет активных агентов`,
     '["No active agents or processes."]': () => `Нет активных агентов или процессов.`,
     '["No agents yet this session; using your last one"]': () =>
       `В этом сеансе ещё нет агентов; используется последний`,
@@ -6294,6 +6469,7 @@ profile/ID, имя копии или command/N — как в выводе launch
       `Заметок пока нет. v — выделить строки, c — комментировать.`,
     '["No overrides; inherits your environment."]': () => `Нет переопределений; используется ваше окружение.`,
     '["No processes"]': () => `Нет процессов`,
+    '["No ready or idle agents"]': () => `Нет готовых или ожидающих агентов`,
     '["No related PRs found for these branches"]': () => `Для этих веток связанные PR не найдены`,
     '["No shortcuts"]': () => `Нет сочетаний`,
     '["No such workspace"]': () => `Нет такого пространства`,
@@ -6339,6 +6515,8 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Other…"]': () => `Другое…`,
     '["Over SSH, images paste only from terminals that send them"]': () =>
       `Через SSH вставка изображений доступна только из терминалов, которые их отправляют`,
+    '["Override"]': () => `Разблокировать`,
+    '["Override and unlock"]': () => `Переопределить и разблокировать`,
     '["Overview"]': () => `Обзор`,
     '["P  Continue with portable Herdr keys"]': () => `P  Использовать переносимые клавиши Herdr`,
     '["P = prefix · Cmd = hold"]': () => `P = префикс · Cmd = удерживать`,
@@ -6467,6 +6645,7 @@ profile/ID, имя копии или command/N — как в выводе launch
       `Запустите Corgi вне ${v0} для вставки через ${v1}.`,
     '["Running"]': () => `Выполняется`,
     '["Running a tool"]': () => `Выполняет инструмент`,
+    '["Running work in these panes will stop."]': () => `Работа в этих панелях будет остановлена.`,
     '["Runs: "]': () => `Запуск: `,
     '["SCROLL  j/k move  y copy viewport  q exit"]': () => `ПРОКРУТКА  j/k движение  y копировать экран  q выход`,
     '["SCROLL / COPY"]': () => `ПРОКРУТКА / КОПИЯ`,
@@ -6491,12 +6670,12 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Send to agent"]': () => `Отправить агенту`,
     '["Sent "," note to ",". Enter there submits them."]': (v0, v1) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `Агенту ${v1} отправлена ${v0} заметка. Нажмите Enter в его панели для отправки запроса.`;
         case "few":
           return `Агенту ${v1} отправлены ${v0} заметки. Нажмите Enter в его панели для отправки запроса.`;
         case "many":
           return `Агенту ${v1} отправлено ${v0} заметок. Нажмите Enter в его панели для отправки запроса.`;
+        case "one":
+          return `Агенту ${v1} отправлена ${v0} заметка. Нажмите Enter в его панели для отправки запроса.`;
         case "other":
           return `Агенту ${v1} отправлено ${v0} заметки. Нажмите Enter в его панели для отправки запроса.`;
         default:
@@ -6505,12 +6684,12 @@ profile/ID, имя копии или command/N — как в выводе launch
     },
     '["Sent "," notes to ",". Enter there submits them."]': (v0, v1) => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `Агенту ${v1} отправлена ${v0} заметка. Нажмите Enter в его панели для отправки запроса.`;
         case "few":
           return `Агенту ${v1} отправлены ${v0} заметки. Нажмите Enter в его панели для отправки запроса.`;
         case "many":
           return `Агенту ${v1} отправлено ${v0} заметок. Нажмите Enter в его панели для отправки запроса.`;
+        case "one":
+          return `Агенту ${v1} отправлена ${v0} заметка. Нажмите Enter в его панели для отправки запроса.`;
         case "other":
           return `Агенту ${v1} отправлено ${v0} заметки. Нажмите Enter в его панели для отправки запроса.`;
         default:
@@ -6546,7 +6725,8 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Show resources"]': () => `Показать ресурсы`,
     '["Show startup waits"]': () => `Показать ожидающие запуски`,
     '["Show worktrees"]': () => `Показать рабочие деревья`,
-    '["Sidebar"]': () => `Боковая панель`,
+    '["Sidebar position"]': () => `Положение боковой панели`,
+    '["Sidebar style"]': () => `Стиль боковой панели`,
     '["Sign in"]': () => `Войти`,
     '["Sign in to a model provider through ",""]': v0 => `Войдите в аккаунт провайдера через ${v0}`,
     '["Signed out"]': () => `Выход выполнен`,
@@ -6555,7 +6735,6 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Smart Links"]': () => `Умные ссылки`,
     '["Some checks have not passed"]': () => `Некоторые проверки не пройдены`,
     '["Some pane or tab details couldn\'t be read"]': () => `Не удалось прочитать часть данных о панелях или вкладках`,
-    '["Sort"]': () => `Сортировка`,
     '["Sort agents by recent activity"]': () => `Сортировать агентов по недавней активности`,
     '["Sort, reverse"]': () => `Сортировать, обратить`,
     '["Source control"]': () => `Контроль версий`,
@@ -6565,6 +6744,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Split right"]': () => `Разделить вправо`,
     '["Squash and merge"]': () => `Объединить коммиты и слить`,
     '["Stack"]': () => `Стек`,
+    '["Stack trace in server output"]': () => `Трассировка стека в выводе сервера`,
     '["Stack · base → dependent PRs"]': () => `Стек · база → зависимые PR`,
     '["Star"]': () => `В избранное`,
     '["Star / unstar agent"]': () => `Добавить / убрать агента из избранного`,
@@ -6631,6 +6811,7 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Title"]': () => `Заголовок`,
     '["Today"]': () => `Сегодня`,
     '["Toggle PR viewer"]': () => `Показать / скрыть PR`,
+    '["Toggle compact sidebar"]': () => `Переключить компактную боковую панель`,
     '["Toggle sidebar"]': () => `Показать / скрыть боковую панель`,
     '["Toggle workspace / all agents"]': () => `Переключить агентов рабочего пространства / всех агентов`,
     '["Tokens"]': () => `Токены`,
@@ -6656,7 +6837,9 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Undo"]': () => `Отменить`,
     '["Undo layout change"]': () => `Отменить изменение раскладки`,
     '["Unfold"]': () => `Развернуть`,
+    '["Unified"]': () => `Единый`,
     '["Unified / split diff"]': () => `Единый / раздельный diff`,
+    '["Unified View"]': () => `Единый вид`,
     '["Unknown"]': () => `Неизвестно`,
     '["Unknown error"]': () => `Неизвестная ошибка`,
     '["Unresolved only · u"]': () => `Только нерешённые · u`,
@@ -6671,23 +6854,25 @@ profile/ID, имя копии или command/N — как в выводе launch
     '["Usage · resets"]': () => `Использование · сброс`,
     '["Usage · resets in"]': () => `Использование · сброс через`,
     '["Usage:"]': () => `Использование:`,
-    '["Usage: corgi account COMMAND\\n\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
+    '["Usage: corgi account COMMAND\\n\\n  refresh [-i FILE|- [--readonly NAME]]\\n                                reload the inventory; replace it from FILE or stdin with -i;\\n                                --readonly NAME disables Corgi writes while NAME manages it\\n  list                          the accounts Corgi knows and who signed in\\n  add [PROVIDER] [NAME]         make a new account and sign in to it; it\'s\\n                                named from the login unless you name it\\n  add PROVIDER NAME --dir DIR   use an account folder you already have\\n  login NAME                    sign in to an account again\\n  rename NAME NEW               call an account something else; NAME can be\\n                                default, or claude/default, for the default\\n  remove NAME                   remove an account: one Corgi made is signed\\n                                out and deleted, another forgotten\\n\\nPROVIDER is ",". Name an account claude/work when two\\nproviders both have one called work. Signing in runs the agent\'s own sign-in\\nin the account\'s folder; agents then start there from the launcher, or with\\n"," set.\\n"]':
       (v0, v1) => `Использование: corgi account COMMAND
 
-  list                          показать известные Corgi аккаунты и вошедших пользователей
-  add [PROVIDER] [NAME]         создать аккаунт и войти в него; если имя не задано,
-                                оно определяется по данным входа
+  refresh [-i FILE|- [--readonly NAME]]
+                                перечитать инвентарь; с -i заменить его из FILE или stdin;
+                                --readonly NAME запрещает запись из Corgi под управлением NAME
+  list                          известные Corgi аккаунты и вошедшие пользователи
+  add [PROVIDER] [NAME]         создать новый аккаунт и войти в него; без имени
+                                оно выбирается по данным входа
   add PROVIDER NAME --dir DIR   использовать существующую папку аккаунта
   login NAME                    повторно войти в аккаунт
-  rename NAME NEW               переименовать аккаунт; для основного аккаунта NAME
-                                может быть default или claude/default
-  remove NAME                   удалить аккаунт: созданный Corgi — с выходом и удалением папки,
-                                остальные — только из списка Corgi
+  rename NAME NEW               переименовать аккаунт; для основного используйте
+                                default или claude/default
+  remove NAME                   удалить аккаунт: созданный Corgi выйдет и удалится,
+                                остальные просто исчезнут из списка
 
-PROVIDER — ${v0}. Если у двух провайдеров есть аккаунт work,
-укажите его как claude/work. Вход выполняется средствами самого агента в папке аккаунта;
-затем запускайте агента из меню запуска или задайте
-${v1}, чтобы использовать этот аккаунт.
+PROVIDER — ${v0}. Если у двух провайдеров есть аккаунт work, укажите
+claude/work. Вход запускает собственный вход агента в папке аккаунта; далее
+агенты запускаются там из лаунчера или с переменной ${v1}.
 `,
     '["Usage: corgi integration COMMAND [","] [--account NAME]\\n\\n  status      show what Corgi has added to each agent\'s settings\\n  install     add what each agent needs to report to Corgi\\n  uninstall   remove everything Corgi added; startup won\'t add it back\\n\\nWithout an agent, a command covers ",", in\\nevery account Corgi knows; --account picks one (\\"default\\" for your own).\\n"]':
       (v0, v1) => `Использование: corgi integration COMMAND [${v0}] [--account NAME]
@@ -6776,8 +6961,10 @@ ${v1}, чтобы использовать этот аккаунт.
     '["[ P change ]"]': () => `[ P изменить ]`,
     '["[ S Skip import ]"]': () => `[ S Пропустить импорт ]`,
     '["[!] Import stopped · Enter returns to selection"]': () => `[!] Импорт остановлен · Enter вернуться к выбору`,
+    '["["," Actions]"]': v0 => `[${v0} Действия]`,
     '["[Add]"]': () => `[Добавить]`,
     '["[Cancel]"]': () => `[Отмена]`,
+    '["[Clear]"]': () => `[Сбросить]`,
     '["[Esc Back]"]': () => `[Esc Назад]`,
     '["[Hide alts Ctrl+L]"]': () => `[Скрыть варианты Ctrl+L]`,
     '["[Hide command]"]': () => `[Скрыть команду]`,
@@ -6836,12 +7023,12 @@ ${v1}, чтобы использовать этот аккаунт.
     '["comment"]': () => `комментарий`,
     '["comment on "," row"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `комментарий к ${v0} строке`;
         case "few":
           return `комментарий к ${v0} строкам`;
         case "many":
           return `комментарий к ${v0} строкам`;
+        case "one":
+          return `комментарий к ${v0} строке`;
         case "other":
           return `комментарий к ${v0} строки`;
         default:
@@ -6850,12 +7037,12 @@ ${v1}, чтобы использовать этот аккаунт.
     },
     '["comment on "," rows"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `комментарий к ${v0} строке`;
         case "few":
           return `комментарий к ${v0} строкам`;
         case "many":
           return `комментарий к ${v0} строкам`;
+        case "one":
+          return `комментарий к ${v0} строке`;
         case "other":
           return `комментарий к ${v0} строки`;
         default:
@@ -6896,6 +7083,8 @@ ${v1}, чтобы использовать этот аккаунт.
     '["focus"]': () => `перейти`,
     '["focus agents"]': () => `к агентам`,
     '["fold"]': () => `свернуть`,
+    '["fold all"]': () => `свернуть всё`,
+    '["follow"]': () => `следить`,
     '["fork"]': () => `ответвить`,
     '["from"]': () => `из`,
     '["full file"]': () => `весь файл`,
@@ -6969,10 +7158,6 @@ ${v1}, чтобы использовать этот аккаунт.
     '["pick"]': () => `выбрать`,
     '["pin"]': () => `закрепить`,
     '["play"]': () => `играть`,
-    '["q close  e edit  F follow  space page  g/G top/end"]': () =>
-      `q закрыть  e правка  F следить  space страница  g/G начало/конец`,
-    '["q close  e edit  z fold  Z fold all  space page  g/G top/end"]': () =>
-      `q закрыть  e правка  z свернуть  Z свернуть всё  space страница  g/G начало/конец`,
     '["rate limited"]': () => `лимит запросов`,
     '["ready"]': () => `готово`,
     '["reconnecting"]': () => `переподключение`,
@@ -7025,6 +7210,7 @@ ${v1}, чтобы использовать этот аккаунт.
     '["to search all"]': () => `искать везде`,
     '["toggle"]': () => `переключить`,
     '["top on a portrait window"]': () => `сверху в вертикальном окне`,
+    '["top/end"]': () => `начало/конец`,
     '["turn off"]': () => `выключить`,
     '["turn on"]': () => `включить`,
     '["type a path"]': () => `введите путь`,
@@ -7064,12 +7250,12 @@ ${v1}, чтобы использовать этот аккаунт.
       `←→ источники · ↑↓ выбор · PgUp/PgDn прокрутка · R обновить · S пропустить`,
     '["↑ "," unpushed commit"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `↑ ${v0} неотправленный коммит`;
         case "few":
           return `↑ ${v0} неотправленных коммита`;
         case "many":
           return `↑ ${v0} неотправленных коммитов`;
+        case "one":
+          return `↑ ${v0} неотправленный коммит`;
         case "other":
           return `↑ ${v0} неотправленных коммита`;
         default:
@@ -7078,12 +7264,12 @@ ${v1}, чтобы использовать этот аккаунт.
     },
     '["↑ "," unpushed commits"]': v0 => {
       switch (plural("ru", Number(v0))) {
-        case "one":
-          return `↑ ${v0} неотправленный коммит`;
         case "few":
           return `↑ ${v0} неотправленных коммита`;
         case "many":
           return `↑ ${v0} неотправленных коммитов`;
+        case "one":
+          return `↑ ${v0} неотправленный коммит`;
         case "other":
           return `↑ ${v0} неотправленных коммита`;
         default:
@@ -7103,8 +7289,10 @@ ${v1}, чтобы использовать этот аккаунт.
       `↑↓ выбор · Enter ${v0} · e изменения · удерживать ⌫ удалить · r обновить · Esc закрыть`,
     '["↑↓ browse · Esc close"]': () => `↑↓ выбор · Esc закрыть`,
     '["↑↓ choose"]': () => `↑↓ выбрать`,
+    '["↑↓ move  "," select  ↵ open  ",""]': (v0, v1) => `↑↓ переход  ${v0} выбрать  ↵ открыть  ${v1}`,
     '["↑↓ select  ←→ sort  space tag  c tag tree  u untag  esc close"]': () =>
       `↑↓ выбор  ←→ сортировка  space отметить  c дерево  u снять  esc закрыть`,
+    '["↑↓ select more  ","/Enter done  Esc cancel"]': v0 => `↑↓ расширить выбор  ${v0}/Enter готово  Esc отмена`,
     '["→ theme"]': () => `→ тема`,
     '["↓ "," more"]': v0 => `↓ ещё ${v0}`,
     '["↗ Browser link"]': () => `↗ Ссылка для браузера`,

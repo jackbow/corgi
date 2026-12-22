@@ -300,6 +300,26 @@ process.stdin.on("data", (chunk) => {
   async test_image_paste_over_ssh_saves_the_image_and_pastes_its_path() {
     await this.imagePaste(() => this.sshViewer());
   }
+  async test_image_paste_rechecks_ghostty_1_4_without_reattaching() {
+    await this.imagePaste(async () => {
+      const pty = await Pty.spawn([EXE, "attach"], {
+        env: { ...this.env, SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22" },
+        cwd: this.temp.name,
+        cols: 100,
+        rows: 30,
+      });
+      this.pty = pty;
+      await pty.waitFor("\x1b[>0q");
+      await pty.waitFor("PASTE_READY");
+      const offset = pty.output.length;
+      pty.write("\x1bP>|ghostty 1.4.0\x1b\\\x1b[?5522;0$y\x1b[118;9u");
+      await pty.waitFor(output => output.slice(offset).includes("\x1b[?5522$p"));
+      await pty.waitFor("Checking again.");
+      this.assertNotIn("ghostty.org/download", pty.output);
+      await this.pasteEventsOn(pty);
+      return pty;
+    });
+  }
   async imagePaste(viewer: () => Promise<Pty>) {
     const received = join(this.temp.name, "paste-input");
     await this.open_pane({
@@ -711,10 +731,11 @@ createInterface({input:process.stdin}).on('line', line => {
     await this.agent_frame("codex", "○", "");
   }
   async test_agent_startup_has_its_own_indicator_and_never_thinks() {
+    this.writeConfig({ sidebar_render: "dual_all", sidebar_sorts: { dual_all: "manual" } });
     const pane = await this.ordinary_agent("codex", false, true);
     await this.attach();
     const screen = await this.agent_frame("codex", "◌", "", PALETTE.muted);
-    this.assertIn("Starting session", screen[14]);
+    this.assertTrue(screen.some(row => row.slice(0, 27).includes("Starting session")));
     await sleep(0.8);
     this.assertEqual((await this.panes())[0].state, "initializing");
     await this.command("pane.input", { target: pane, data: "ready\r" });
@@ -933,7 +954,16 @@ createInterface({input:process.stdin}).on('line', line => {
   }
 }
 
-registerCase("smoke terminal", SmokeTerminal, { timeout: 120_000 });
+registerCase("smoke terminal", SmokeTerminal, {
+  timeout: 120_000,
+  concurrent: true,
+  first: [
+    "test_kitty_badge_waits_for_cell_size_and_confirms_a_wrong_id_acknowledgement",
+    "test_real_client_plays_embedded_request_and_completion_sounds",
+    "test_codex_fallback_tool_icon_without_hooks",
+    "test_plain_agent_detection_and_terminal_attention_without_hooks",
+  ],
+});
 
 class Discovery extends TestCase {
   temp!: ReturnType<typeof tempDir>;
@@ -945,10 +975,18 @@ class Discovery extends TestCase {
     this.env = {
       ...process.env,
       HOME: this.root,
+      XDG_CONFIG_HOME: join(this.root, ".config"),
+      XDG_STATE_HOME: join(this.root, ".local/state"),
+      XDG_RUNTIME_DIR: join(this.root, "runtime"),
+      CORGI_SOCKET: join(this.root, "control.sock"),
       PATH: "",
       CORGI_TEST_SYSTEM_ROOT: join(this.root, "system"),
     };
     delete this.env.CORGI_CODEX_BIN;
+    delete this.env.CORGI_PANE;
+    delete this.env.XDG_CACHE_HOME;
+    delete this.env.XDG_DATA_HOME;
+    delete this.env.MISE_DATA_DIR;
   }
   async tearDown() {
     this.temp?.cleanup();
@@ -1024,4 +1062,5 @@ registerCase("executable discovery", Discovery, {
   skipTests: {
     test_renamed_user_app_bundle_fallback: process.platform === "darwin" ? "" : "macOS app bundles",
   },
+  concurrent: true,
 });

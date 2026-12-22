@@ -43,6 +43,12 @@ import * as r_0a015b06dd9f from "./revisions/20261209_012229_0a015b06dd9f_add_th
 import * as r_9917d88f72fb from "./revisions/20261209_012909_9917d88f72fb_preserve_paused_turns_and_recovery_events_across";
 import * as r_7a581dc83991 from "./revisions/20261209_015320_7a581dc83991_preserve_active_task_waits_during_live_handoff";
 import * as r_5a7b20b69bc1 from "./revisions/20261211_212220_5a7b20b69bc1_guard_pending_fork_messages_during_live_handoff";
+import * as r_798cbfec397e from "./revisions/20261222_083025_798cbfec397e_persist_compact_sidebar_recent_agent_order";
+import * as r_a42f83b9186a from "./revisions/20261222_083025_a42f83b9186a_bind_the_dual_sidebar_order_to_its_workspace_sco";
+import * as r_738680b45c00 from "./revisions/20261209_152201_738680b45c00_move_account_registrations_into_the_keyed_accoun";
+import * as r_28c68cc7785f from "./revisions/20261212_014254_28c68cc7785f_add_readonly_inventory_owner_to_account_state";
+import * as r_84d97856cce7 from "./revisions/20261222_083025_84d97856cce7_store_sidebar_sort_per_view";
+import * as r_e45372a7e88f from "./revisions/20261213_205505_e45372a7e88f_keep_account_configuration_and_local_metadata_in";
 
 export const revisions = [
   r_1dfaa1773956.revision,
@@ -88,13 +94,20 @@ export const revisions = [
   r_9917d88f72fb.revision,
   r_7a581dc83991.revision,
   r_5a7b20b69bc1.revision,
+  r_798cbfec397e.revision,
+  r_a42f83b9186a.revision,
+  r_738680b45c00.revision,
+  r_28c68cc7785f.revision,
+  r_84d97856cce7.revision,
+  r_e45372a7e88f.revision,
 ];
 export const heads = {
-  state: r_5a7b20b69bc1.revision.id,
+  accounts: r_e45372a7e88f.revision.id,
+  state: r_798cbfec397e.revision.id,
   checkpoint: r_1dfaa1773956.revision.id,
   handoff: r_3a005bd21b0d.revision.id,
   workspaces: r_f4c12b1642bd.revision.id,
-  viewer: r_63755426cdf3.revision.id,
+  viewer: r_84d97856cce7.revision.id,
 };
 export const current = heads.state;
 const histories = formats.histories(heads, revisions);
@@ -103,3 +116,4 @@ export const checkpoint = histories.checkpoint;
 export const handoff = histories.handoff;
 export const workspaces = histories.workspaces;
 export const viewer = histories.viewer;
+export const accounts = histories.accounts;

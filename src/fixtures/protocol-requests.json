@@ -413,6 +413,8 @@
     "ack": 2,
     "sequence": 1
   },
+  "account.refresh": {},
+  "account.unlock": {},
   "account.restore": {
     "provider": "claude",
     "account": "/accounts/work"

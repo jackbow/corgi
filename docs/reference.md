@@ -45,13 +45,27 @@ Click a tab, pane or sidebar agent to focus it. Drag split dividers to resize.
 Right-click tabs, panes and agents for their actions; hold Shift when an
 application captures the mouse. Drag workspace rows to reorder them.
 
-The agent list defaults to manual order, matching the numbered tabs. Dragging
+In manual order, the agent list matches the numbered tabs. Dragging
 a tab or a sidebar agent updates both orders; the last move wins. Split panes
 stay together in their tab. **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle forward
 and backward through the numbered tabs, wrapping at either end.
-Choose Sort: By activity
-in the "agents: … ▾" menu to group agents by what they are doing: working
-(including those waiting on you, in warm, and paused ones), ready to read,
+The sidebar defaults to **⊟ Dual View → By Workspace** with **Adaptive** order for new installations.
+Open the dropdown next to **agents** and hover a view or move with ↑/↓ to preview it.
+Click a view or press Enter to keep it, or click a view's inline sort state (`Adaptive ▶ ● ○ ›` / `Manual ›`)
+or press → to slide to **Agent sort options** for that view. Each view remembers its own sticky sort preference. Esc or ← slides back to the views; Esc dismisses the menu.
+In **Corgi setup → UI Style**, **Sidebar position** selects Left, Top, or Auto.
+**Sidebar style** offers the same views and per-view **Agent sort options** (**Adaptive** or **Manual**) as the agents dropdown.
+
+Under **Unified View**, **By Workspace** shows every workspace and its agents in one tree.
+With **Adaptive** order, each workspace shows starred agents first, followed by working, ready,
+idle, and done agents without section headers. **Unified View → All agents** shows one row per agent across
+workspaces—grouped by activity sections under **Adaptive** order, or by workspace under **Manual** order.
+As you scroll, the workspace name stays above its agents, with the linked worktree name beneath it
+when applicable. Click a workspace heading to fold or expand it. Ctrl-click to apply the same change
+to all workspaces on that machine. Drag agents within their activity group in Adaptive order.
+
+Under **⊟ Dual View**, **By Workspace** shows the current workspace's agents; with **Adaptive** order,
+they are grouped by activity: working (including those waiting on you, in warm, and paused ones), ready to read,
 idle and done. A new agent stays dimmed in working through startup and idle,
 until its first prompt starts work. Each section keeps the order you drag it
 into; an agent that enters one goes on top. Agents next to each other in a linked worktree share a ⌥
@@ -63,9 +77,12 @@ their section; it never stars or unstars them. Stars and order are shared
 and saved with the workspace; stars and activity sorting don't move tabs. Stars follow conversations
 when closed and resumed in that workspace, and show beside their titles in
 its new-tab history.
-Sort: Manual in the "agents: … ▾" menu keeps the dragged order and marks starred
-agents with ★. Starring does not change the selected sort.
-The default sort stays out of the preferences file until you choose a sort.
+**Dual View → All agents** shows agents from all workspaces under their workspace headings
+without activity section headers—with starred and recent agents first under **Adaptive** order,
+or in your dragged order under **Manual** order.
+Under **Manual** order, **By Workspace** and **All agents** show agents in your dragged order and mark starred agents with ★.
+New agents go on top, or first in their existing linked worktree group. Starring does not change the selected order.
+On upgrade, previous **This workspace** and **All** choices migrate to the matching **Dual View** layout.
 
 Choose **Move tab to workspace…** on a tab or agent to move its whole tab,
 including splits and running processes, and follow it to the chosen workspace.
@@ -75,7 +92,37 @@ Use **prefix w** to choose a workspace, **prefix a** to choose an agent, and
 **prefix g** to search agents in the Corgi preset; in the focused agent list,
 `/` searches and Esc returns to the list. Arrow focus crosses between
 the sidebar, panes and review panel. **prefix b** hides or shows the sidebar.
+Opening an agent from a tab, search, or a shortcut keeps the sidebar still
+if its name is visible. Otherwise, Corgi unfolds its group if needed and
+centers the agent as far as the list allows. Offscreen ↑ and ↓ badges include
+agents inside folded groups, sections, and machines; click a badge to unfold
+them if needed and center the nearest agents it counts without changing focus.
 [Workspace activity and worktrees](workspaces.md) explains its indicators.
+
+In **Dual View** and **Unified View**, focus the agent list with **prefix a**.
+Use **Space** to toggle individual agents or **Shift+↑/↓** to extend a range.
+Press **m** to star, unstar, mark unread, or close the [selected agents](agent-selection.md).
+Switching layouts keeps the selection, including agents hidden in the new view.
+
+You can also switch layouts with `corgi action compact-sidebar`.
+In **Unified View**, click a workspace's bar (outside its Git and worktree controls)
+to fold or unfold it (or select an empty workspace in **By Workspace**), or drag it to reorder workspaces.
+From the keyboard, Left folds an agent's workspace and Right unfolds a folded line.
+With remote machines, a shaded line names each machine above its workspaces;
+click it to fold them.
+An agent's line shows its status glyph. In terminals that show images, it also
+shows the agent's logo. Hover an agent's line for its activity. Hover a
+workspace's line for its resource readings. Each discovered server link has its own
+row at the bottom of the expanded workspace bar. Click the link or press Enter
+to open its URL. Click the tab number and name on the right, or press Right on
+the row, to focus the pane running the server. A warm **!** replaces **↗** when recent server output contains a
+stack trace. Hover the row for the reason and full URL. A folded workspace
+shows how many links need attention, such as **2!**. The mark clears as fresh
+output pushes the trace out of the last 24 lines. Servers that write to the
+same pane can share a warning. Servers with separate log files are checked independently.
+Archived workspaces appear in **Dual View**.
+With the sidebar on top, wide bands split the agent list into two independently scrolling columns: workspaces keep sticky column assignments in **Unified View → By Workspace**, **Unified View → All agents (Manual)** and **Dual View → All agents**, activity-sectioned views (**Dual View → By Workspace** and **Unified View → All agents** in **Adaptive** order) put starred and working agents on the left and ready, idle and done agents on the right, and a single workspace in **Manual** order absorbs promotions with boundary slack while hover pauses automatic reorders.
+**Dual View** puts workspaces beside the agent columns. The same layout choice applies on the left and on top.
 
 Drag terminal text to copy it; hold Shift over mouse-aware applications.
 The wheel enters scroll mode. There, `j/k`, PageUp/PageDown and `g/G` move,
@@ -252,6 +299,12 @@ tmux tab numbering starts at zero; other presets start at one.
 | Find agent | `prefix g` | `prefix G` | `prefix f` | `Cmd+Shift+P`, `prefix g` |
 | Choose agent | `prefix a` |  |  | `prefix a` |
 | Toggle workspace / all agents | `Cmd+Shift+A` | `Cmd+Shift+A` | `Cmd+Shift+A` | `Cmd+Shift+A` |
+| Agents: toggle selection | `Space` | `Space` | `Space` | `Space` |
+| Agents: select consecutive agents | `v` | `v` | `v` | `v` |
+| Agents: select all shown | `a` | `a` | `a` | `a` |
+| Agents: extend selection up | `Shift+↑` | `Shift+↑` | `Shift+↑` | `Shift+↑` |
+| Agents: extend selection down | `Shift+↓` | `Shift+↓` | `Shift+↓` | `Shift+↓` |
+| Agents: selection actions | `m` | `m` | `m` | `m` |
 | Next agent | `prefix ]` |  |  | `prefix ]` |
 | Previous agent | `prefix [` |  |  | `prefix [` |
 | Last visited agent | `prefix Tab` |  |  | `prefix Tab` |
@@ -585,19 +638,17 @@ to `~/.local/state/corgi`:
 
 | File or folder | Purpose |
 | --- | --- |
-| `viewer.json` | What viewers remember: setup completion, sidebar and review panel sizes, agent list scroll and order, the prompt's last model |
+| `viewer.json` | Setup completion, sidebar and review panel sizes, agent list scroll, workspace order, and the prompt's last model |
 | `workspaces.json` | Saved workspace configuration |
 | `settings.json` | Runtime settings, including `shell`, `scrollback_limit` (default `10mb`, or `"unlimited"`), and inference choices |
 | `recovery/` | Saved layout, terminal output and agent recovery context |
 | `account-previews/`, `limit-history/` | Each account's latest usage reading, and its limit and spend history |
-| `accounts.json`, `accounts/` | Provider accounts besides the default, and the folders Corgi made for them; shared by every environment. A new one waits in a private `corgi-account-*` folder in the temporary directory until it's signed in |
+| `accounts.json` | The [account inventory](agent-launcher.md#import-an-account-inventory), launch settings, presets and local records of directories Corgi created or forgot. All environments share this file. |
+| `accounts/` | Folders Corgi created for accounts. Each new account waits in a private `corgi-account-*` folder in the temporary directory until sign-in completes. |
 
-Settings you choose, including shortcuts, live in `config.json` under
-`$XDG_CONFIG_HOME/corgi`, defaulting to `~/.config/corgi`. Corgi moves those
-you changed there from an older `viewer.json`; a `config.json` already there,
-such as one restored from dotfiles, wins. `viewer.json` then contains only
-viewer state. Close older viewers before upgrading; they read settings from
-the old file. Downgrading requires a reverse migration.
+Settings you choose, including shortcuts and sidebar style, live in `config.json` under `$XDG_CONFIG_HOME/corgi`, defaulting to `~/.config/corgi`. Corgi moves settings from an older `viewer.json` on startup. A `config.json` already there, such as one restored from dotfiles, takes precedence.
+
+When you roll back to the December 2 release, Corgi moves the active sidebar scope and sort order back to `viewer.json`. That release uses two lists, so a unified view becomes a dual view with the same scope and order. Sort choices for inactive views are discarded. On the next upgrade, Corgi uses the choices you made in the older viewer.
 
 An explicit `CORGI_SOCKET` selects another runtime; its workspace/settings
 files live beside the socket. Viewer preferences remain shared. Developer

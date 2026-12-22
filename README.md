@@ -55,12 +55,12 @@ feature list and behavior changes.
 - **Compact viewer:** conversations start directly beside or below the sidebar
   without a tab bar. Switch through the sidebar or existing keyboard shortcuts.
 - The clickable bottom ribbon opens viewer tools. Cmd+Shift+/ toggles it. Cmd+Option+A opens **Automations** anywhere to check schedules or open a brief. The popup fits the available jobs, including the Friday wiki cleanup. Standalone Codex tasks such as automated PR reviews default to “Approve for me” unless their launcher selects a permission mode or profile.
-- **Codex titles:** Corgi follows session names across busy workspaces and supports renaming from an empty composer with a wrapped status line.
+- **Codex titles:** Corgi supports renaming from an empty composer with a wrapped status line.
 - **Conversation handoffs:** Claude and Codex save a side-chat recap with decisions, rationale, verification and next steps before idle cache expiry. Opening an expired chat with a summary shows a wider Markdown dialog with conversation token counts and estimated input costs beside the footer actions. The conversation hover also shows its cold input cost. Enter or Esc dismisses it for this visit. C clears that summary permanently. F starts fresh with the summary. Click another sidebar chat to switch, or click the conversation behind the dialog to read it. Excerpt-only chats open directly.
 - **Resume search:** agent-launched helpers are hidden by default. In the
   expanded Cmd+T Resume list, press Ctrl+G to include or hide them.
 - **Workspace and agent navigation:** move tabs between workspaces, keep tab
-  and agent ordering aligned, and switch agent scope with Cmd+Shift+A.
+  and agent ordering aligned, and switch agent scope within Dual or Unified View with Cmd+Shift+A.
   Workspace status and unlabeled CPU and memory readings share one line.
   Cmd+Shift+E toggles recent activity sorting with working agents first.
   Drag conversations or group headers using stationary drop highlights:

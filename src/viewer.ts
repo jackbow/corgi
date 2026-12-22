@@ -98,6 +98,8 @@ export function close(view: Controller): void {
   view.closeMoonlander();
   view.launch_previews.disconnect();
   if (view.onboarding) view.onboarding.close();
+  view.corgi_setup?.close();
+  view.corgi_setup = null;
   view.dismissName();
   view.clearEffects();
   view.runtime.destroy();
@@ -240,10 +242,12 @@ async function checkControl(
   } catch {
     // Unanswered, it asks again a moment later.
     check.state = "there";
+    check.at = performance.now();
     return;
   }
   if (machine.control_check !== check) return;
   check.state = there ? "there" : "gone";
+  check.at = performance.now();
   view.wake();
 }
 /** The `open-url` controls at the front of `controls`, past any this viewer
@@ -284,7 +288,7 @@ export async function receive(
       const check = machine.control_check?.seq === seq ? machine.control_check : null;
       if (check?.state !== "gone") {
         machine.waiting_controls = controls.slice(i);
-        if (!check || (check.state !== "asking" && performance.now() - check.at >= control_check_ms))
+        if (!check || (check.state !== "asking" && performance.now() - check.at >= machine.timeout(control_check_ms)))
           void checkControl(view, machine, control, seq);
         break;
       }
@@ -528,7 +532,7 @@ async function deliverClipboard(view: ClipboardView, clipboard: ClipboardState, 
     }
   flushClipboard(clipboard);
 }
-function flushClipboard(clipboard: ClipboardState): void {
+export function flushClipboard(clipboard: ClipboardState): void {
   const out = clipboard.takeOutput();
   if (out.length > 0) writeAll(out);
 }
