@@ -235,14 +235,14 @@ tab in the workspace whose folder holds it (`--workspace` to choose). Without
 
 ## Find past conversations
 
-`corgi grep` searches the workspace holding the current directory: its folder,
+`corgi rg` (alias for `corgi grep`) searches the workspace holding the current directory: its folder,
 subdirectories and git worktrees.
 `--workspace` takes another workspace's name or ID, a directory, or `'*'` for
 all. The private index refreshes automatically; no setup or socket commands.
 Find a topic, then narrow to its returned `provider:session` for exact evidence:
 
 ```sh
-corgi grep --max-age 7d -i 'unicode.*tab|emoji'
+corgi rg --max-age 7d -i 'unicode.*tab|emoji'
 corgi grep --session PROVIDER:ID -o 'https://github\.com/[^\s"<>)]*/pull/[0-9]+'
 corgi grep --session PROVIDER:ID --tools -iC2 'branch|worktree|bun test'
 ```

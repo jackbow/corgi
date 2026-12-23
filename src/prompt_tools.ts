@@ -32,13 +32,13 @@ export function toolLine(input: unknown): string {
 /** For a session whose model runs Corgi in its own shell, where nothing says
  * which chat a command runs for: the flag that does. */
 export function chatFlag(chat: number): string {
-  return `Add \`--chat ${chat}\` to every \`corgi memory\` and \`corgi grep\` command, so each reports to this chat.`;
+  return `Add \`--chat ${chat}\` to every \`corgi memory\`, \`corgi grep\` or \`corgi rg\` command, so each reports to this chat.`;
 }
 
 /** Journals may clip the command's tail; classification needs only its prefix. */
 export function searchTool(line: string, binary: string): boolean {
-  return ["corgi", binary, `'${binary}'`, `"${binary}"`].some(
-    executable => line === executable + " grep" || line.startsWith(executable + " grep "),
+  return ["corgi", binary, `'${binary}'`, `"${binary}"`].some(executable =>
+    ["grep", "rg"].some(command => line === `${executable} ${command}` || line.startsWith(`${executable} ${command} `)),
   );
 }
 /** How the model drives Corgi, for its instructions: what's particular to

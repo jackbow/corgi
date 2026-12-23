@@ -1,7 +1,15 @@
 import { test, expect } from "bun:test";
-import { chatFlag, instructions, tool, toolArgs, toolLine, where } from "./prompt_tools";
+import { chatFlag, instructions, searchTool, tool, toolArgs, toolLine, where } from "./prompt_tools";
 
 const bin = "/Users/me/.local/bin/corgi";
+test("both conversation search names report progress", () => {
+  for (const name of ["grep", "rg"]) {
+    expect(searchTool("corgi " + name, bin)).toBe(true);
+    expect(searchTool(`"${bin}" ${name} -i needle`, bin)).toBe(true);
+    expect(chatFlag(7)).toContain("corgi " + name);
+  }
+  expect(searchTool("corgi rgx", bin)).toBe(false);
+});
 test("the instructions carry the reply format, then the Corgi skill, and each message names its viewer", () => {
   const text = instructions(bin);
   expect(text.slice(0, text.indexOf("<corgi_skill>"))).toContain(

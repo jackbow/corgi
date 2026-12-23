@@ -188,6 +188,7 @@ async function searchSkill(): Promise<string> {
   return section.trim();
 }
 export const usage = `corgi grep [--workspace NAME|ID|DIR|'*'] [OPTIONS] REGEX
+corgi rg   [--workspace NAME|ID|DIR|'*'] [OPTIONS] REGEX
 Search conversations, newest first. Reuses a private index and refreshes changed
 transcripts automatically; no setup needed.
 

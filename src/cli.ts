@@ -38,6 +38,7 @@ const groups = new Set([
   "focus",
   "message",
   "grep",
+  "rg",
   "log",
   "history",
   "resume",
@@ -149,7 +150,7 @@ export function handles(args: string[]): boolean {
 }
 /** Help flags in a full command line before `--`, excluding its option values. */
 export function asksHelp(args: string[]): boolean {
-  if (args[0] === "grep") return false; // grep parses regex option values itself.
+  if (args[0] === "grep" || args[0] === "rg") return false; // Search parses regex option values itself.
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--") return false;
@@ -1054,7 +1055,7 @@ async function keepsMemory(daemon: rpc_http.Daemon, chat: number): Promise<boole
  * the daemon sent it. */
 export async function run(daemon: rpc_http.Daemon, args: string[], agent = false): Promise<void> {
   const group = args[0];
-  if (group === "grep") {
+  if (group === "grep" || group === "rg") {
     await (await import("./grep_command")).run(args.slice(1), daemon);
     return;
   }

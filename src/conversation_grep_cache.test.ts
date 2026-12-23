@@ -540,6 +540,53 @@ test("a conversation decoded by an older version is indexed again when a search 
   expect(await refresh(w.cache, tools, undefined, w.locations)).toMatchObject({ refreshed: 0 });
 });
 
+test("a literal skips absent lanes and still matches escaped text, context and tool messages", async () => {
+  const w = world("literal"),
+    file = w.source("lit"),
+    phrase = 'é "quote"\\x',
+    query = { ...options, tools: true, context: 1 };
+  fs.appendFileSync(
+    file,
+    message("before") +
+      message(phrase) +
+      JSON.stringify({ type: "response_item", payload: { type: "function_call_output", output: "tool-only" } }) +
+      "\n",
+  );
+  const { sources } = await refresh(w.cache, query, undefined, w.locations);
+  const lanes = await grep.cached(w.cache, sources[0], true, Buffer.from("absent"));
+  expect(lanes).toEqual({ text: [], tools: [] });
+  const results = async (patterns: string[], extra: Partial<Options> = {}) =>
+    (await search(w.cache, sources, { ...query, patterns, ...extra })).flatMap(m => m.hits.map(h => h.text));
+  expect(await results([phrase], { fixed: true })).toEqual(["before", phrase]);
+  expect(await results(["tool-only"])).toContain("tool-only");
+  expect(await results(["tool.on.y"])).toContain("tool-only");
+  expect(await results(["TOOL-ONLY"], { case: "insensitive" })).toContain("tool-only");
+  expect(await results(["missing", "tool-only"])).toContain("tool-only");
+});
+
+test("a literal search validates an older cache once and repairs a later same-length edit", async () => {
+  const w = world("upgrade"),
+    file = w.source("one"),
+    index = path.join(w.cache, "index.json");
+  fs.appendFileSync(file, message("needle"));
+  await refresh(w.cache, options, undefined, w.locations);
+  const legacy = await Bun.file(index).json();
+  delete legacy.sources[0].text_hash;
+  fs.writeFileSync(index, JSON.stringify(legacy));
+  const found = async () => {
+    const session = await open(w.cache, options, undefined, w.locations);
+    const matches = await search(w.cache, session.sources, { ...options, open: session.messages });
+    session.save();
+    expect(matches[0].hits[0].text).toBe("needle");
+    return session.manifest.refreshed;
+  };
+  expect(await found()).toBe(0);
+  expect((await Bun.file(index).json()).sources[0].text_hash).toBeString();
+  const cached = path.join(w.cache, legacy.sources[0].file);
+  fs.writeFileSync(cached, fs.readFileSync(cached, "utf8").replace("needle", "absent"));
+  expect(await found()).toBe(1);
+});
+
 test("a search repairs cache files that are gone, cut short or don't parse, and an index it can't read", async () => {
   const w = world("heal"),
     names = ["gone", "empty", "garbled", "kept"];

@@ -95,7 +95,7 @@ export type Session = {
   /** Whether the source's cache files hold what this search reads. */
   fresh(source: Source): boolean;
   /** The source's messages by lane, from the transcript just indexed or its cache. */
-  messages(source: Source): Promise<Lanes | null>;
+  messages(source: Source, needle?: Buffer): Promise<Lanes | null>;
   /** Retires removed transcripts' files and saves what was indexed. */
   save(): void;
 };
@@ -147,7 +147,8 @@ export async function open(
     changed = candidates.filter(behind).length,
     unreadable = new Set<Source>();
   manifest.reused = candidates.length - changed;
-  let reported = performance.now();
+  let reported = performance.now(),
+    checksummed = false;
   if (changed) await progress?.(0, changed, "indexing");
 
   /** A transcript that only grew since it was indexed, as a live agent's does:
@@ -227,12 +228,12 @@ export async function open(
     sources: candidates,
     update,
     fresh: source => !behind(source),
-    async messages(source) {
+    async messages(source, needle) {
       let normalized = await update(source);
       if (normalized === undefined) {
         try {
-          const lanes = await cached(cache, source, options.tools);
-          if (lanes.text.length === source.messages) return lanes;
+          if (needle && (!source.text_hash || (options.tools && !source.tools_hash))) checksummed = true;
+          return await cached(cache, source, options.tools, needle);
         } catch {}
         // Its cache files are gone, cut short or don't parse: the transcript
         // is read again. One the lock holder retired is gone too, and is skipped.
@@ -243,7 +244,7 @@ export async function open(
       return { text: normalized.messages, ...(options.tools ? { tools: normalized.tools } : {}) };
     },
     save() {
-      if (readOnly || !(discovered || manifest.refreshed || unreadable.size)) return;
+      if (readOnly || !(discovered || checksummed || manifest.refreshed || unreadable.size)) return;
       if (unreadable.size) manifest.sources = sources.filter(s => !unreadable.has(s));
       // Retire files only after discovering a removed transcript. Never touch provider stores.
       const retained = new Set(manifest.sources.map(s => s.key));

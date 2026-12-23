@@ -1,5 +1,7 @@
 # Corgi changes
 
+- `corgi rg` is an alias for `corgi grep`. Both skip decoding cached messages and tool output when a case-sensitive literal is absent.
+
 - `corgi message --fork TARGET "question"` forks an agent pane, waits for a distinct provider session before delivering the first question, and reports the child pane for ordinary follow-ups. Add `--wait` to collect the response.
 
 Application changes added during development.

@@ -23,8 +23,8 @@ const env = {
   CORGI_SOCKET: path.join(dir, "no-corgi.sock"),
   ...(process.env.CORGI_NATIVE_ROOT ? { CORGI_NATIVE_ROOT: process.env.CORGI_NATIVE_ROOT } : {}),
 };
-async function run(args: string[]) {
-  const child = Bun.spawn([process.execPath, main, "grep", ...args], { stdout: "pipe", stderr: "pipe", env });
+async function run(args: string[], name = "grep") {
+  const child = Bun.spawn([process.execPath, main, name, ...args], { stdout: "pipe", stderr: "pipe", env });
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -98,6 +98,16 @@ test("short flags preserve values and regex", () => {
     "-iC7",
   ]);
   expect(expandShort(["-ie", "-x"])).toEqual(["-i", "-e", "-x"]);
+});
+test("rg shares grep's help, regex option parsing, results and exit codes", async () => {
+  expect((await run(["--help"], "rg")).stdout).toContain("corgi rg");
+  expect((await run(["--skill"], "rg")).stdout).toContain("corgi rg");
+  const args = ["--workspace", "/work", "--json", "-iC1", "NEED.LE|NEEDLE"];
+  const found = await run(args, "rg");
+  expect(found.code).toBe(0);
+  expect(found.stdout).toBe((await run(args)).stdout);
+  expect((await run(["--workspace", "/work", "-e", "--help"], "rg")).code).toBe(1);
+  expect((await run(["--workspace", "/work", "["], "rg")).code).toBe(2);
 });
 test("canonical line context is asymmetric and max-count retains trailing context", async () => {
   const r = await search("-B1", "-A2", "-m1", "needle");

@@ -30,10 +30,10 @@ async function run(job: Search): Promise<GrepSummary> {
     const matches = await grep.search(job.cache, session.sources, {
       ...job.options,
       ready: session.fresh,
-      open: async source => {
+      open: async (source, needle) => {
         stop();
         const indexed = !session.fresh(source),
-          lanes = await session.messages(source);
+          lanes = await session.messages(source, needle);
         // A worker stopped mid-search keeps what it indexed up to a second ago.
         if (indexed && performance.now() - saved >= 1000) {
           session.save();

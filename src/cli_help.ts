@@ -47,7 +47,7 @@ export function overview(
         ["message", '4 "keep going"', i18n.t`Prompt an agent through its own channel`],
         ["launcher", "edit claude", "list, hide, show, move, edit, clone, add"],
         ["history", "[--limit 20]", i18n.t`Past conversations, newest first`],
-        ["grep", '[-i] "flaky test"', i18n.t`Search conversation text`],
+        ["grep|rg", '[-i] "flaky test"', i18n.t`Search conversation text`],
         ["resume", "claude <session>", i18n.t`Reopen a past conversation`],
       ],
     ],
@@ -158,6 +158,8 @@ export function commands(): string {
     i18n.t`  corgi focus TARGET --viewer ID  select in exactly one viewer`,
     i18n.t`  corgi history [--limit N] [--json]  past conversations, newest first`,
     "  corgi grep [--workspace NAME|ID|DIR|'*'] [--max-age 7d] [--tools] [-iC2] REGEX",
+    i18n.t`    search conversation text; --session PROVIDER:ID narrows, -o extracts matches`,
+    "  corgi rg [--workspace NAME|ID|DIR|'*'] [--max-age 7d] [--tools] [-iC2] REGEX",
     i18n.t`    search conversation text; --session PROVIDER:ID narrows, -o extracts matches`,
     i18n.t`  corgi resume PROVIDER SESSION [--viewer ID] [--workspace ID]  show it: focus
     the pane already showing it, or resume it in a tab where its folder belongs`,

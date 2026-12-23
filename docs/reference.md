@@ -537,7 +537,8 @@ corgi launcher hide codex claude/work --workspace 1
 corgi focus 3 --viewer 1
 ```
 
-`corgi grep --max-age 7d -i 'branch|pull/[0-9]+'` searches past conversation
+`corgi rg` is an alias for `corgi grep`. Both use Corgi's JavaScript regex engine and private cache.
+`corgi rg --max-age 7d -i 'branch|pull/[0-9]+'` searches past conversation
 text in the workspace holding the current directory, its git worktrees included,
 newest first. `--workspace` takes another workspace's name or ID, or a directory;
 use `'*'` for all workspaces, `--tools` for commands and tool results, `-C2` for

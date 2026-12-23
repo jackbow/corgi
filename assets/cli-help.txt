@@ -58,6 +58,8 @@ Agent controls (--json prints the daemon's reply as JSON):
   corgi history [--limit N] [--json]  past conversations, newest first
   corgi grep [--workspace NAME|ID|DIR|'*'] [--max-age 7d] [--tools] [-iC2] REGEX
     search conversation text; --session PROVIDER:ID narrows, -o extracts matches
+  corgi rg [--workspace NAME|ID|DIR|'*'] [--max-age 7d] [--tools] [-iC2] REGEX
+    search conversation text; --session PROVIDER:ID narrows, -o extracts matches
   corgi resume PROVIDER SESSION [--viewer ID] [--workspace ID]  show it: focus
     the pane already showing it, or resume it in a tab where its folder belongs
   corgi launcher list [--workspace ID] [--json]  agents each launcher shows

@@ -24,6 +24,9 @@ type Source = Found & {
   text_bytes: number;
   indexed_stamp?: string;
   tools_stamp?: string;
+  /** Checksums of the JSONL files, so a damaged file can't hide a literal hit. */
+  text_hash?: string;
+  tools_hash?: string;
   /** The decoding its cache files were written with, as `versions` gives it. */
   indexed_version?: string;
   tools_version?: string;
@@ -80,7 +83,7 @@ type Options = grepRegex.Flags & {
   asOf: number;
   progress?: (matches: Match[], scanned: number, total: number, limited: boolean) => Promise<void>;
   /** Where the search gets a conversation's messages; null skips it. */
-  open?: (source: Source) => Promise<Lanes | null>;
+  open?: (source: Source, needle?: Buffer) => Promise<Lanes | null>;
   /** Whether `open` just reads a conversation's saved copy, so it can start
    * early; one it would index waits until the search reaches it. Every one
    * for the default `open`, none for another without this. */
@@ -129,10 +132,33 @@ function* lines(messages: Iterable<Message>, skip?: (text: string) => boolean): 
   }
 }
 /** A conversation's messages from its cache files. */
-async function cached(cache: string, source: Source, tools = false): Promise<{ text: Message[]; tools?: Message[] }> {
-  const text = records(await Bun.file(path.join(cache, source.file)).text());
+async function cached(
+  cache: string,
+  source: Source,
+  tools = false,
+  needle?: Buffer,
+): Promise<{ text: Message[]; tools?: Message[] }> {
+  async function lane(file: string, key: "text_hash" | "tools_hash"): Promise<Message[]> {
+    function decode(data: string): Message[] {
+      const messages = records(data);
+      if (key === "text_hash" && messages.length !== source.messages) throw Error("Incomplete conversation cache");
+      return messages;
+    }
+    const input = Bun.file(path.join(cache, file));
+    if (!needle) return decode(await input.text());
+    const bytes = Buffer.from(await input.arrayBuffer());
+    const checksum = Bun.hash(bytes).toString(16);
+    if (source[key] !== undefined) {
+      if (source[key] !== checksum) throw Error("Conversation cache changed");
+      if (!bytes.includes(needle)) return [];
+    }
+    const messages = decode(bytes.toString());
+    source[key] = checksum;
+    return messages;
+  }
+  const text = await lane(source.file, "text_hash");
   if (!tools) return { text };
-  return { text, tools: records(await Bun.file(path.join(cache, source.key + ".tools.jsonl")).text()) };
+  return { text, tools: await lane(source.key + ".tools.jsonl", "tools_hash") };
 }
 /** Records a conversation's extent and last message time on its source. */
 function measure(source: Source, messages: Message[]): void {
@@ -148,16 +174,17 @@ function measure(source: Source, messages: Message[]): void {
   if (latest !== null) source.updated_at = latest;
 }
 /** Replaced whole, so a search that reads without the index lock never sees half a file. */
-function replace(file: string, text: string): void {
+function replace(file: string, text: string): string {
   fs.writeFileSync(file + ".new", text, { mode: 0o600 });
   fs.renameSync(file + ".new", file);
+  return Bun.hash(text).toString(16);
 }
 /** Writes a conversation's cache files and records their extent on its source. */
 function store(cache: string, source: Source, normalized: Normalized): void {
   const { messages, tools } = normalized;
   measure(source, messages);
-  replace(path.join(cache, source.file), serialize(messages));
-  if (tools) replace(path.join(cache, source.key + ".tools.jsonl"), serialize(tools));
+  source.text_hash = replace(path.join(cache, source.file), serialize(messages));
+  if (tools) source.tools_hash = replace(path.join(cache, source.key + ".tools.jsonl"), serialize(tools));
 }
 /** A conversation's messages, read by its provider. */
 async function read(source: Source, tools = false): Promise<Normalized> {
@@ -361,7 +388,17 @@ async function search(cache: string, sources: Source[], options: Options): Promi
     around = !regexQuery.fixed && regexQuery.patterns.some(p => /\(\?<?!|\\[1-9]|\\k</.test(p)),
     skip = regexQuery.before || regexQuery.after || around ? undefined : (text: string) => !whole.test(text),
     matches: Match[] = [],
-    open = options.open ?? (source => cached(cache, source, options.tools)),
+    // A literal in a message must also occur in its JSON-escaped form on disk.
+    [pattern] = options.patterns,
+    needle =
+      pattern &&
+      options.patterns.length === 1 &&
+      !regex.ignoreCase &&
+      (options.fixed || !/[\\^$.*+?()[\]{}|]/.test(pattern))
+        ? Buffer.from(JSON.stringify(pattern).slice(1, -1))
+        : undefined,
+    open = (source: Source) =>
+      options.open ? options.open(source, needle) : cached(cache, source, options.tools, needle),
     limited = () => !!options.limit && matches.length >= options.limit,
     ready = options.ready ?? (() => !options.open),
     reading = new Map<number, Promise<Lanes | null>>();
