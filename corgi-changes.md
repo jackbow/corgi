@@ -1,6 +1,6 @@
 # Corgi changes
 
-Review recent work with `corgi inbox [--workspace ID] [--limit N] [--json]` or press I in Automations (Cmd+Option+A). The inbox shows tracked outcomes and recent chats, elapsed task time, available evidence and conversation usage. Cold input estimates exclude output and discounts. Enter resumes the selected chat without sending a prompt. Commands are never replayed.
+Review recent work with `corgi inbox [--workspace ID] [--limit N] [--json]` or press I in Automations (Cmd+Option+A). The inbox shows tracked tasks only, elapsed task time, available evidence and conversation usage. Cold input estimates exclude output and discounts. Enter resumes the selected chat without sending a prompt. Commands are never replayed.
 
 - `corgi rg` is an alias for `corgi grep`. Both skip decoding cached messages and tool output when a case-sensitive literal is absent.
 

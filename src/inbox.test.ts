@@ -42,17 +42,17 @@ test("inbox keeps interrupted tasks and command evidence without a replay action
   b.state = "running";
   expect(items([b], [], now)).toEqual([]);
 });
-test("inbox only includes recent reviewable chats and scrolls with hit testing", () => {
-  const now = Date.now();
-  expect(items([], [chat], now + 8 * 86400000)).toHaveLength(0);
-  const rows = items(
-    [],
-    Array.from({ length: 20 }, (_, i) => ({
-      ...chat,
-      agent: { ...chat.agent, name: "Work " + i, session: String(i) },
-    })),
-    now,
-  );
+test("inbox excludes untracked chats and scrolls with hit testing", () => {
+  const now = Date.now(),
+    registry = new Registry();
+  expect(items([], [chat], now)).toEqual([]);
+  const tasks = Array.from({ length: 20 }, (_, i) => {
+    const task = registry.add({ workspace: 1, kind: "command", name: "Work " + i });
+    task.state = "completed";
+    task.updated = now - i;
+    return task;
+  });
+  const rows = items(tasks, [chat], now);
   const popup = new Popup();
   popup.toggleInbox();
   popup.inbox = rows;

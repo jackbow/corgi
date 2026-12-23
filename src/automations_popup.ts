@@ -147,9 +147,7 @@ export class Popup {
         this.message ||
           (!n
             ? "Inbox empty"
-            : "↑↓ select   " +
-              (selected.chat ? "↵ resume chat   " : "") +
-              (selected.task ? "corgi task get " + selected.task : "")),
+            : "↑↓ select   " + (selected.chat ? "↵ resume chat   " : "") + ("corgi task get " + selected.task)),
         "accent",
       );
       w.write("\x1b[0m\x1b[?25l");

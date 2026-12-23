@@ -1,22 +1,18 @@
 import { shellQuote } from "./os";
 import { Args, id } from "./cli";
 import { stringify } from "./json";
-import { Provider } from "./providers";
+import type { Provider } from "./providers";
 import type { Daemon } from "./rpc_http";
 import { decode, stopped, type Task } from "./task_registry";
 import { inputCost } from "./usage/context_cost";
 
 type Chat = {
-  workspace: number;
   model: string;
   context: { used: number; window: number; at: number };
   usage: { known: boolean; partial: boolean; tokens: { input: number; output: number } };
   agent: {
     provider: Provider | null;
     session: string;
-    state: string;
-    attention: string;
-    name: string;
     last_message_at: number;
     activity: string;
     recent_activity: string;
@@ -24,12 +20,12 @@ type Chat = {
   };
 };
 export type Item = {
-  task: string | null;
+  task: string;
   workspace: number;
   name: string;
   status: string;
   updated: number;
-  elapsed: number | null;
+  elapsed: number;
   evidence: string;
   resources: string;
   chat: { provider: Provider; session: string } | null;
@@ -59,8 +55,7 @@ function activity(c: Chat) {
 }
 export function items(tasks: Task[], chats: Chat[], now: number, workspace = 0) {
   const rows: Item[] = [],
-    byChat = new Map<string, Chat>(),
-    seen = new Map<string, number>();
+    byChat = new Map<string, Chat>();
   for (const c of chats) {
     const a = c.agent,
       key = a.provider + ":" + a.session;
@@ -71,7 +66,6 @@ export function items(tasks: Task[], chats: Chat[], now: number, workspace = 0) 
     if (workspace && t.workspace !== workspace) continue;
     const identity = t.kind === "agent" ? t.identity : null,
       key = identity?.provider + ":" + identity?.session;
-    if (identity) seen.set(key, Math.max(seen.get(key) ?? 0, t.updated));
     if (!stopped(t.state) || t.state === "cancelled") continue;
     const c = byChat.get(key);
     const evidence = [
@@ -94,30 +88,6 @@ export function items(tasks: Task[], chats: Chat[], now: number, workspace = 0) 
       chat: identity?.session ? { provider: identity.provider, session: identity.session } : null,
     });
   }
-  for (const [key, c] of byChat) {
-    const a = c.agent,
-      updated = a.last_message_at,
-      provider = Provider.parse(a.provider);
-    if (
-      !provider ||
-      (workspace && workspace !== c.workspace) ||
-      updated < now - 7 * 86400000 ||
-      updated <= (seen.get(key) ?? 0)
-    )
-      continue;
-    if (a.attention === "none" && a.state !== "done" && a.state !== "blocked" && a.state !== "idle") continue;
-    rows.push({
-      task: null,
-      workspace: c.workspace,
-      name: clean(a.name || provider),
-      status: a.attention === "none" ? a.state : a.attention,
-      updated,
-      elapsed: null,
-      evidence: activity(c),
-      resources: resources(c),
-      chat: { provider, session: a.session },
-    });
-  }
   return rows.sort((a, b) => b.updated - a.updated);
 }
 export async function load(daemon: Daemon, workspace = 0) {
@@ -128,9 +98,7 @@ export async function load(daemon: Daemon, workspace = 0) {
   return items(decode(snapshot).tasks, result.conversations, Date.now(), workspace);
 }
 export function summary(i: Item) {
-  return [i.task, "ws:" + i.workspace, i.status, i.elapsed === null ? "" : Math.round(i.elapsed / 1000) + "s", i.name]
-    .filter(Boolean)
-    .join("  ");
+  return [i.task, "ws:" + i.workspace, i.status, Math.round(i.elapsed / 1000) + "s", i.name].filter(Boolean).join("  ");
 }
 export async function run(daemon: Daemon, words: string[]) {
   const args = new Args(words),
@@ -144,14 +112,7 @@ export async function run(daemon: Daemon, words: string[]) {
   for (const i of rows) {
     const open = i.chat ? "corgi resume " + i.chat.provider + " " + shellQuote(i.chat.session) : "";
     process.stdout.write(
-      [
-        summary(i),
-        new Date(i.updated).toISOString(),
-        i.evidence,
-        i.resources,
-        i.task ? "corgi task get " + i.task : "",
-        open,
-      ]
+      [summary(i), new Date(i.updated).toISOString(), i.evidence, i.resources, "corgi task get " + i.task, open]
         .filter(Boolean)
         .join("\n  ") + "\n",
     );
