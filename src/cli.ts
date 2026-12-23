@@ -39,6 +39,7 @@ const groups = new Set([
   "message",
   "grep",
   "rg",
+  "inbox",
   "log",
   "history",
   "resume",
@@ -1063,6 +1064,7 @@ export async function run(daemon: rpc_http.Daemon, args: string[], agent = false
     process.stdout.write(helpFor(agent ? help : localizedHelp(), args, agent));
     return;
   }
+  if (group === "inbox") return (await import("./inbox")).run(daemon, args.slice(1));
   if (["run", "wait", "task", "message"].includes(group)) {
     const tasks = await import("./task_cli");
     if (tasks.handles(args)) return tasks.run(daemon, args);

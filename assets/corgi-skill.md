@@ -10,6 +10,8 @@ running terminals; tabs hold split trees. Each attached viewer owns its selectio
 
 ## Run tasks and delegate
 
+Review recent work with `corgi inbox [--workspace ID] [--limit N] [--json]` or press I in Automations (Cmd+Option+A). The inbox shows tracked outcomes and recent chats, elapsed task time, available evidence and conversation usage. Cold input estimates exclude output and discounts. Enter resumes the selected chat without sending a prompt. Commands are never replayed.
+
 ```sh
 corgi run --name tests -- bun test
 corgi run --bg --agent codex --name reviewer "Review this branch"

@@ -467,7 +467,44 @@ export class Controller {
   private ribbonPage() {
     return toolRibbon.items(this.width, this.ribbon_start, this.prefs.bindings());
   }
+  private async toggleInbox() {
+    const popup = this.automations;
+    if (!popup) return;
+    popup.toggleInbox();
+    const request = popup.inbox;
+    if (!request) return;
+    this.dirty = true;
+    const daemon = this.machines.find(m => !m.remote)?.connection.daemon;
+    try {
+      if (!daemon) throw Error();
+      const rows = await (await import("./inbox")).load(daemon);
+      if (popup.inbox === request) {
+        popup.inbox = rows;
+        popup.message = "";
+      }
+    } catch {
+      if (popup.inbox === request) popup.message = "Local inbox unavailable";
+    }
+    this.dirty = true;
+    this.wake();
+  }
   private async openBrief(index: number) {
+    if (this.automations?.inbox) {
+      const popup = this.automations,
+        chat = popup.inbox?.[index]?.chat,
+        local = this.machines.find(m => !m.remote);
+      if (!chat || !local?.connection.daemon || !local.viewer_id) return;
+      try {
+        await (
+          await import("./cli")
+        ).openConversation(local.connection.daemon, { ...chat, workspace: null, viewer: local.viewer_id }, null);
+        if (this.automations === popup) this.closeMenu();
+      } catch {
+        popup.message = "Could not resume chat";
+      }
+      this.dirty = true;
+      return;
+    }
     const popup = this.automations,
       run = popup?.jobs[index]?.run;
     if (!popup || !run) return;
@@ -9579,8 +9616,10 @@ export class Controller {
   private async key(byte: number, literal = false, event: keyboard.Key = { codepoint: byte, mods: {} }): Promise<void> {
     if (this.automations) {
       if (byte === 27) this.closeMenu();
+      else if (byte === 105 || byte === 73) void this.toggleInbox();
       else if (byte === 13) await this.openBrief(this.automations.selected);
-      else if (byte >= 49 && byte <= 57 && byte - 49 < this.automations.jobs.length) await this.openBrief(byte - 49);
+      else if (byte >= 49 && byte <= 57 && !this.automations.inbox && byte - 49 < this.automations.jobs.length)
+        await this.openBrief(byte - 49);
       else if (byte === 9 || byte === 14) this.automations.move(1);
       else if (byte === 16) this.automations.move(-1);
       this.dirty = true;
@@ -11288,6 +11327,12 @@ export class Controller {
       const box = this.automations.bounds(this.width, this.height),
         hit = this.automations.hit(box, x, y);
       this.pointer = { x, y };
+      if (release && button === 0 && y === box.y + 1 && x >= box.x + 2 && x < box.x + box.w - 13) {
+        this.automation_pressed = null;
+        void this.toggleInbox();
+        this.dirty = true;
+        return;
+      }
       if (!release && button === 0) this.automation_pressed = hit;
       if (!release && hit !== null && (button === 0 || button === 35)) this.automations.selected = hit;
       if (release && button === 0) {
