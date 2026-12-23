@@ -10,7 +10,7 @@ Terminal multiplexer for humans (and agents). Powered by
 
 ## How this fork differs from upstream
 
-Review recent work with `corgi inbox [--workspace ID] [--limit N] [--json]` or press I in Automations (Cmd+Option+A). The inbox shows tracked tasks only, elapsed task time, available evidence and conversation usage. Cold input estimates exclude output and discounts. Enter resumes the selected chat without sending a prompt. Commands are never replayed.
+Use `corgi inbox [--workspace ID] [--limit N] [--json]` or press I in Automations (Cmd+Option+A) to see completed PR reviews and scheduled briefs. Each row shows opening status (● new, ○ opened, ? unknown before tracking), type, topic and local completion time. Enter opens the conversation. The local viewer remembers visits in briefs and pr-review.
 
 `corgi message --fork pane:ID "question" --wait` asks in a separate conversation and reports its pane for follow-ups.
 

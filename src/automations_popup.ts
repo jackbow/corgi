@@ -43,7 +43,7 @@ export class Popup {
     this.checked = 0;
   }
   private visible(b: Rect) {
-    return Math.max(1, Math.floor((b.h - 5) / 3));
+    return Math.max(1, b.h - 5);
   }
   private offset(b: Rect) {
     const count = this.visible(b);
@@ -91,7 +91,7 @@ export class Popup {
   }
   hit(b: Rect, x: number, y: number) {
     if (this.inbox) {
-      const row = Math.floor((y - b.y - 3) / 3),
+      const row = y - b.y - 3,
         i = this.offset(b) + row;
       return x > b.x &&
         x < b.x + b.w - 1 &&
@@ -129,26 +129,26 @@ export class Popup {
       put(
         2,
         1,
-        "Review inbox   " + (n ? this.selected + 1 : 0) + "/" + n + "     I  Automations     Esc  close",
+        "Inbox   " + (n ? this.selected + 1 : 0) + "/" + n + "     I  Automations     Esc  close",
         "strong",
         true,
       );
+      if (b.w >= 64) put(b.w - 15, 1, "Completed", "muted");
       this.inbox.slice(first, first + this.visible(b)).forEach((item, j) => {
-        const y = 3 + j * 3,
-          active = j + first === this.selected;
-        put(2, y, (active ? "› " : "  ") + summary(item), active ? "accent" : "strong", active);
-        put(4, y + 1, item.evidence || "No recorded output", "muted");
-        put(4, y + 2, new Date(item.updated).toLocaleString() + "   " + item.resources, "faint");
+        const active = j + first === this.selected;
+        put(
+          2,
+          3 + j,
+          (active ? "› " : "  ") + summary(item, b.w - 6),
+          active ? "accent" : item.opened === false ? "strong" : "muted",
+          active || item.opened === false,
+        );
       });
-      const selected = this.inbox[this.selected];
       put(
         2,
         b.h - 2,
-        this.message ||
-          (!n
-            ? "Inbox empty"
-            : "↑↓ select   " + (selected.chat ? "↵ resume chat   " : "") + ("corgi task get " + selected.task)),
-        "accent",
+        this.message || (!n ? "Inbox empty" : "● New   ○ Opened   ? Unknown       ↑↓ select   ↵ open"),
+        "muted",
       );
       w.write("\x1b[0m\x1b[?25l");
       return b;

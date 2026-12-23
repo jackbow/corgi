@@ -1,3 +1,4 @@
+import { visits as inboxVisits } from "./inbox";
 import * as automationsPopup from "./automations_popup";
 import * as toolRibbon from "./tool_ribbon";
 import { handoffFigures } from "./usage/context_cost";
@@ -497,7 +498,7 @@ export class Controller {
       try {
         await (
           await import("./cli")
-        ).openConversation(local.connection.daemon, { ...chat, workspace: null, viewer: local.viewer_id }, null);
+        ).openConversation(local.connection.daemon, { ...chat, viewer: local.viewer_id }, null);
         if (this.automations === popup) this.closeMenu();
       } catch {
         popup.message = "Could not resume chat";
@@ -4116,6 +4117,8 @@ export class Controller {
   private rememberViewedChat(): void {
     const pane = this.focused();
     if (!pane?.agent.provider || !pane.agent.session) return;
+    if (!this.machine.remote && this.input_state.watched && !this.automations && pane.agent.provider === "codex")
+      inboxVisits.observe(this.current().name, pane.agent.session);
     this.chat_visits.observe({
       ...launcherResume.historyEntry({
         provider: pane.agent.provider,

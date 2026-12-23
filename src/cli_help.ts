@@ -46,7 +46,7 @@ export function overview(
         ["--skill", "corgi grep --skill", i18n.t`Print the ${skillFile} for the command`],
         ["message", '4 "keep going"', i18n.t`Prompt an agent through its own channel`],
         ["launcher", "edit claude", "list, hide, show, move, edit, clone, add"],
-        ["inbox", "[--limit 20]", "Review recent work and resume chats"],
+        ["inbox", "[--limit 20]", "Completed PR reviews and scheduled briefs"],
         ["history", "[--limit 20]", i18n.t`Past conversations, newest first`],
         ["grep|rg", '[-i] "flaky test"', i18n.t`Search conversation text`],
         ["resume", "claude <session>", i18n.t`Reopen a past conversation`],

@@ -1,104 +1,172 @@
-import { shellQuote } from "./os";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { Args, id } from "./cli";
 import { stringify } from "./json";
-import type { Provider } from "./providers";
+import { run as execute } from "./subprocess";
 import type { Daemon } from "./rpc_http";
-import { decode, stopped, type Task } from "./task_registry";
-import { inputCost } from "./usage/context_cost";
+import { decode, type Task } from "./task_registry";
+import { displayWidth, ellipsis } from "./text";
 
-type Chat = {
-  model: string;
-  context: { used: number; window: number; at: number };
-  usage: { known: boolean; partial: boolean; tokens: { input: number; output: number } };
-  agent: {
-    provider: Provider | null;
-    session: string;
-    last_message_at: number;
-    activity: string;
-    recent_activity: string;
-    pull_requests: { url: string }[];
-  };
-};
+const kinds = { meeting: "Meeting prep", daily: "Daily review", direction: "Strategy", sweep: "Wiki cleanup" };
+type Brief = { kind: keyof typeof kinds; title: string; session: string; ready: string };
 export type Item = {
-  task: string;
-  workspace: number;
-  name: string;
-  status: string;
-  updated: number;
-  elapsed: number;
-  evidence: string;
-  resources: string;
-  chat: { provider: Provider; session: string } | null;
+  kind: string;
+  topic: string;
+  completed: number;
+  opened: boolean | null;
+  chat: { provider: "codex"; session: string; workspace: number };
 };
 const clean = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
-function resources(c?: Chat) {
-  if (!c) return "";
-  const { context, usage, model } = c,
-    parts: string[] = [];
-  if (context.at && context.window) {
-    parts.push("context " + context.used + "/" + context.window);
-    const cost = inputCost(model, Number(context.used));
-    if (cost) parts.push("cold input ~" + cost);
+const folder = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "corgi", "inbox");
+const valid = (id: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+
+export class Visits {
+  private last = "";
+  constructor(private dir = folder) {}
+  observe(workspace: string, session: string) {
+    if (!["briefs", "pr-review"].includes(workspace) || !valid(session) || session === this.last) return;
+    this.last = session;
+    try {
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(this.dir, session + ".seen"), "", { flag: "wx", mode: 0o600 });
+    } catch {
+      /* Another viewer may already have recorded the visit. */
+    }
   }
-  if (usage.known)
-    parts.push(
-      (usage.partial ? "partial " : "") + "chat tokens " + usage.tokens.input + " in, " + usage.tokens.output + " out",
+  reader() {
+    let since = Infinity;
+    try {
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      since = statSync(this.dir).birthtimeMs || Infinity;
+    } catch {}
+    return (session: string, at: number) =>
+      valid(session) && existsSync(join(this.dir, session + ".seen")) ? true : at >= since ? false : null;
+  }
+}
+export const visits = new Visits();
+export function briefs(file: string): Brief[] {
+  if (!existsSync(file)) return [];
+  const db = new Database(file, { readonly: true });
+  try {
+    return db
+      .query<Brief, []>(
+        `SELECT r.kind,r.title,r.session,min(h.at) ready FROM runs r
+     JOIN history h ON r.id=h.run WHERE h.status='ready' AND r.session IS NOT NULL
+     AND r.kind IN ('meeting','daily','direction','sweep') GROUP BY r.id ORDER BY r.id DESC`,
+      )
+      .all();
+  } finally {
+    db.close();
+  }
+}
+type Review = { repo: string; number: string; session: string; completed: number };
+export async function titles(requests: Review[], run = execute): Promise<string[]> {
+  if (!requests.length) return [];
+  const query =
+    "{" +
+    requests
+      .map(
+        ({ repo, number }, i) =>
+          "p" +
+          i +
+          ':repository(owner:"Whatnot-Inc",name:' +
+          JSON.stringify(repo) +
+          "){pullRequest(number:" +
+          number +
+          "){title}}",
+      )
+      .join(" ") +
+    "}";
+  try {
+    const reply = await run(
+      ["gh", "api", "graphql", "--hostname", "github.com", "--cache", "24h", "-f", "query=" + query],
+      { timeout_ms: 4000 },
     );
-  return parts.join(" · ");
-}
-function activity(c: Chat) {
-  const a = c.agent;
-  return clean([a.recent_activity || a.activity, a.pull_requests.at(-1)?.url].filter(Boolean).join(" · ")).slice(
-    0,
-    320,
-  );
-}
-export function items(tasks: Task[], chats: Chat[], now: number, workspace = 0) {
-  const rows: Item[] = [],
-    byChat = new Map<string, Chat>();
-  for (const c of chats) {
-    const a = c.agent,
-      key = a.provider + ":" + a.session;
-    if (a.session && a.provider && (!byChat.has(key) || byChat.get(key)!.agent.last_message_at < a.last_message_at))
-      byChat.set(key, c);
+    const data = JSON.parse(reply.stdout.toString()).data;
+    return requests.map((_, i) => {
+      const label = data?.["p" + i]?.pullRequest?.title;
+      return typeof label === "string" ? label : "";
+    });
+  } catch {
+    return [];
   }
-  for (const t of tasks) {
-    if (workspace && t.workspace !== workspace) continue;
-    const identity = t.kind === "agent" ? t.identity : null,
-      key = identity?.provider + ":" + identity?.session;
-    if (!stopped(t.state) || t.state === "cancelled") continue;
-    const c = byChat.get(key);
-    const evidence = [
-      t.reason,
-      t.exit_code === null ? "" : "exit " + t.exit_code,
-      clean(t.output.slice(-300)),
-      c && c.agent.last_message_at <= t.updated ? activity(c) : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    rows.push({
-      task: "task:" + t.id,
-      workspace: t.workspace,
-      name: clean(t.name || t.kind),
-      status: t.state,
-      updated: t.updated,
-      elapsed: Math.max(0, (t.state === "blocked" ? now : t.updated) - t.created),
-      evidence: clean(evidence),
-      resources: resources(c),
-      chat: identity?.session ? { provider: identity.provider, session: identity.session } : null,
+}
+export async function items(
+  tasks: Task[],
+  runs: Brief[],
+  workspaces: { id: number; name: string }[],
+  opened: ReturnType<Visits["reader"]>,
+  lookup: (requests: Review[]) => Promise<string[]>,
+  workspace = 0,
+) {
+  const rows = new Map<string, Item>();
+  function add(ws: number, session: string, kind: string, topic: string, completed: number) {
+    if (!valid(session) || !Number.isFinite(completed) || !ws || (workspace && workspace !== ws) || rows.has(session))
+      return;
+    rows.set(session, {
+      kind,
+      topic: clean(topic),
+      completed,
+      opened: opened(session, completed),
+      chat: { provider: "codex", session, workspace: ws },
     });
   }
-  return rows.sort((a, b) => b.updated - a.updated);
+  const ws = (name: string) => workspaces.find(w => w.name === name)?.id ?? 0;
+  for (const run of runs) {
+    const topic = run.title.split(" · ").slice(1).join(" · ");
+    add(ws("briefs"), run.session, kinds[run.kind], topic || run.title, Date.parse(run.ready));
+  }
+  const review = ws("pr-review");
+  const reviews: Review[] = [];
+  for (const t of tasks) {
+    if (
+      t.workspace !== review ||
+      t.state !== "completed" ||
+      t.identity?.provider !== "codex" ||
+      (workspace && workspace !== review)
+    )
+      continue;
+    const m = /^review-Whatnot-Inc-([\w.-]+)-([1-9]\d*)-[a-f0-9]{8}$/i.exec(t.name);
+    if (!m) continue;
+    reviews.push({ repo: m[1], number: m[2], session: t.identity.session, completed: t.updated });
+  }
+  const labels = await lookup(reviews);
+  reviews.forEach(({ repo, number, session, completed }, i) =>
+    add(review, session, "PR review", "#" + number + " " + (labels[i] || repo), completed),
+  );
+  return [...rows.values()].sort((a, b) => b.completed - a.completed);
 }
 export async function load(daemon: Daemon, workspace = 0) {
   const [{ snapshot }, { result }] = await Promise.all([
     daemon.call("task.list", { workspace }),
     daemon.call("session.list"),
   ]);
-  return items(decode(snapshot).tasks, result.conversations, Date.now(), workspace);
+  const runs = briefs(join(homedir(), "wiki/.daily/automations.sqlite"));
+  return items(decode(snapshot).tasks, runs, result.workspaces, visits.reader(), titles, workspace);
 }
-export function summary(i: Item) {
-  return [i.task, "ws:" + i.workspace, i.status, Math.round(i.elapsed / 1000) + "s", i.name].filter(Boolean).join("  ");
+export function time(ms: number) {
+  const d = new Date(ms),
+    two = (v: number) => String(v).padStart(2, "0");
+  return (
+    d.toLocaleString("en-US", { month: "short" }) +
+    " " +
+    String(d.getDate()).padStart(2) +
+    " " +
+    two(d.getHours()) +
+    ":" +
+    two(d.getMinutes())
+  );
+}
+export function marker(i: Item) {
+  return i.opened === null ? "?" : i.opened ? "○" : "●";
+}
+export function summary(i: Item, width: number) {
+  const left = marker(i) + "  " + i.kind.padEnd(14),
+    right = time(i.completed);
+  const topic = ellipsis(i.topic, Math.max(0, width - left.length - right.length - 2));
+  return left + topic + " ".repeat(Math.max(2, width - left.length - right.length - displayWidth(topic))) + right;
 }
 export async function run(daemon: Daemon, words: string[]) {
   const args = new Args(words),
@@ -108,13 +176,8 @@ export async function run(daemon: Daemon, words: string[]) {
   args.end();
   const rows = (await load(daemon, workspace === null ? 0 : id(workspace))).slice(0, limit);
   if (json) return void process.stdout.write(stringify({ items: rows }) + "\n");
-  if (!rows.length) process.stdout.write("Inbox empty\n");
-  for (const i of rows) {
-    const open = i.chat ? "corgi resume " + i.chat.provider + " " + shellQuote(i.chat.session) : "";
-    process.stdout.write(
-      [summary(i), new Date(i.updated).toISOString(), i.evidence, i.resources, "corgi task get " + i.task, open]
-        .filter(Boolean)
-        .join("\n  ") + "\n",
-    );
-  }
+  if (!rows.length) return void process.stdout.write("Inbox empty\n");
+  const width = Math.max(48, Math.min(120, process.stdout.columns || 96));
+  process.stdout.write("● New   ○ Opened   ? Unknown\n");
+  for (const i of rows) process.stdout.write(summary(i, width) + "\n");
 }
